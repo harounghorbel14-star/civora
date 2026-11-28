@@ -199,6 +199,7 @@ export class Catalogue {
   /** Four-eyes approval: the database refuses the author; the content QA must pass; the canonical content is signed in the HSM. */
   async approve(e: Editor, serviceId: string, version: number): Promise<{ content_digest: string; signature: string }> {
     this.require(e, ROLES.approver);
+    this.hsm(); // a cell without the content key refuses approvals before anything else (doc phase-5/01 §4)
     const canonical = await this.repo.canonical(serviceId, version);
     if (!canonical) throw new CatalogueError('not-found', 'no such version');
     const blocks = blocking(await this.findings(canonical));
