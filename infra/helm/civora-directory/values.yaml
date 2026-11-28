@@ -1,0 +1,55 @@
+# Default values: production-shaped and secure by default. Environments override in values-<env>.yaml.
+image:
+  repository: registry.civora.invalid/civora/directory   # replaced per environment; images are signed (ADR-027)
+  tag: ""                                                 # defaults to .Chart.AppVersion; CI deploys by digest
+  digest: ""                                              # when set, takes precedence over tag
+  pullPolicy: IfNotPresent
+
+environment: staging          # dev | staging | pilot | prod
+countryPack: tn
+
+replicaCount: 2
+
+# The core as reached inside the cell (its Service), read every intervalSeconds: a published version reaches the public
+# pages within that interval (doc phase-5/06 §1). Polling keeps the public pages independent of the editors' tools.
+core:
+  url: http://civora-core
+  intervalSeconds: 300
+
+# The public origin of the pages (canonical links, sitemap, schema.org). An https origin without a path. A placeholder
+# until the cell's domain is chosen (G5, Phase 3 doc 18).
+origin: https://www.civora-cell.invalid
+
+# The daily check of the official sources' links (P5-T2, doc phase-5/05 §2). It needs HTTPS to the internet, which the
+# network policy then allows on port 443 to public addresses only; off where the cell has no internet access.
+linkCheck:
+  enabled: true
+  intervalSeconds: 86400
+  egressCidr: 0.0.0.0/0
+  egressExcept: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  ingressFromNamespaces: ["ingress"]       # the gateway (doc phase-5/06; gateway routes /<lang>/services/, /<lang>/offices/)
+  metricsFromNamespaces: ["observability"]
+  # The core's pods (same namespace unless coreNamespace is set) and the port they listen on.
+  corePodSelector: { app.kubernetes.io/name: civora-core }
+  coreNamespace: ""
+  corePort: 3000
+
+service:
+  port: 80
+  targetPort: 8080
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+topologySpreadAcrossNodes: true

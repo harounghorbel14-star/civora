@@ -1,0 +1,10 @@
+apiVersion: v2
+name: civora-directory
+description: The public Government Services Directory (Phase 5, doc phase-5/06). Serves the verified, generated site from memory, rebuilt when the core's published set changes, and runs the daily check of the official sources' links. Deployed per country cell next to civora-core.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+annotations:
+  civora.io/phase: "5"
+  civora.io/data-classification: "T3 public reference data (published procedures and offices); no personal data"

@@ -18,5 +18,7 @@
   loop:
     - "{{ argocd_bootstrap_repo_path }}/infra/argocd/project.yaml"
     - "{{ argocd_bootstrap_repo_path }}/infra/argocd/apps/{{ civora_environment }}-{{ civora_country | lower }}.yaml"
+    # The public directory (Phase 5) next to the core, in the same namespace.
+    - "{{ argocd_bootstrap_repo_path }}/infra/argocd/apps/directory-{{ civora_environment }}-{{ civora_country | lower }}.yaml"
   register: argocd_bootstrap_apps
   changed_when: "'configured' in argocd_bootstrap_apps.stdout or 'created' in argocd_bootstrap_apps.stdout"

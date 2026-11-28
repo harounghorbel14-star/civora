@@ -81,6 +81,9 @@ networkPolicy:
   enabled: true
   ingressFromNamespaces: ["ingress"]       # namespace label kubernetes.io/metadata.name values allowed to call the API
   metricsFromNamespaces: ["observability"]
+  # Pods of the cell, in the release's namespace, that read the core: the public directory (Phase 5, doc phase-5/06).
+  ingressFromPods:
+    - { app.kubernetes.io/name: civora-directory }
   databaseCidrs: []                         # dedicated PostgreSQL nodes (Patroni + pgBackRest, ADR-003/ADR-029)
   databasePodSelector: {}                   # in-cluster PostgreSQL pods (dev and rehearsal only)
   databaseNamespace: ""                     # defaults to the release namespace

@@ -1,0 +1,11 @@
+# Staging cell (TN). Applied by Argo CD from infra/argocd/apps/directory-staging-tn.yaml.
+# The hosting provider is NOT selected yet (Phase 1 evidence E-07, quotes pending); registry and domain are placeholders.
+image:
+  repository: registry.staging.civora.invalid/civora/directory
+  digest: ""                 # set by the release pipeline to the signed image digest
+environment: staging
+countryPack: tn
+origin: https://www.staging.civora.invalid
+networkPolicy:
+  ingressFromNamespaces: ["ingress"]
+  metricsFromNamespaces: ["observability"]

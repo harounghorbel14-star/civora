@@ -1,0 +1,14 @@
+# Local k3s cell used by infra/scripts/deploy-from-scratch.sh (O-T3 rehearsal). Synthetic data only.
+image:
+  repository: civora-directory
+  tag: dev
+  pullPolicy: Never          # image is imported into the node, never pulled
+environment: dev
+replicaCount: 2
+core:
+  intervalSeconds: 10
+linkCheck:
+  enabled: false             # no internet access in the rehearsal
+networkPolicy:
+  ingressFromNamespaces: ["civora-smoke"]
+  metricsFromNamespaces: []
