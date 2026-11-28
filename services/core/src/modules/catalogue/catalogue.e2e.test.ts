@@ -165,6 +165,49 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
       'the reasons stay readable on the QA route (problem responses never echo messages)');
   });
 
+  it('the editors\' screens read the work in progress (P5-D2): worklist, one version with its draft and log, the sources; the published one is not in the list', async () => {
+    const list = await http('GET', '/v1/admin/services', await editor());
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    const rows = (list.body as { code: string; version: number; state: string; last_decision: string | null }[]).filter((r) => r.code.startsWith('TN-TST-'));
+    assert.ok(rows.some((r) => r.code === 'TN-TST-009' && r.version === 1 && r.state === 'in-review' && r.last_decision === 'submitted'), JSON.stringify(rows));
+    assert.ok(!rows.some((r) => r.code === 'TN-TST-002' && r.version === 1), 'a published version is not work in progress');
+    const blocked = rows.find((r) => r.code === 'TN-TST-009') as unknown as { service_id: string };
+    const v = await http('GET', `/v1/admin/services/${blocked.service_id}/versions/1`, await approver());
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    assert.equal(v.body.state, 'in-review');
+    assert.deepEqual(v.body.missing, [], 'complete for the database (the QA is what blocks it)');
+    assert.equal(v.body.draft.change_note, 'incomplete');
+    assert.deepEqual(v.body.draft.requirements.map((r: { kind: string; source_ids: string[] }) => `${r.kind}:${r.source_ids.join()}`), [`document:${sourceId}`, `fee:${sourceId}`, `step:${sourceId}`]);
+    assert.deepEqual(v.body.reviews.map((r: { decision: string }) => r.decision), ['submitted']);
+    // The approver sends it back: it is a draft again, with the comment on the worklist and in the log.
+    assert.equal((await http('POST', `/v1/admin/services/${blocked.service_id}/versions/1:request-changes`, await approver(), { comment: 'Le montant des frais manque.' })).status, 200);
+    const again = (await http('GET', '/v1/admin/services', await editor())).body.find((r: { code: string }) => r.code === 'TN-TST-009');
+    assert.equal(again.state, 'draft');
+    assert.equal(again.last_decision, 'changes-requested');
+    assert.equal(again.last_comment, 'Le montant des frais manque.');
+    // The editor fixes the draft (the shape the version route gave is what PUT takes) and it reads back.
+    const fixed = { ...v.body.draft, summary: ar('ملخص بالعربية', 'Résumé corrigé'),
+      requirements: v.body.draft.requirements.map((r: { kind: string }) => (r.kind === 'fee' ? { ...r, amount_tnd: 2 } : r)) };
+    assert.equal((await http('PUT', `/v1/admin/services/${blocked.service_id}/versions/1`, await editor(), fixed)).status, 200);
+    assert.equal((await http('GET', `/v1/admin/services/${blocked.service_id}/versions/1/qa`, await editor())).body.findings.filter((f: { severity: string }) => f.severity === 'block').length, 0);
+    const published = await http('GET', `/v1/admin/services/${serviceId}/versions/1`, await editor());
+    assert.equal(published.body.state, 'published');
+    assert.deepEqual(published.body.reviews.map((r: { decision: string }) => r.decision), ['submitted', 'approved', 'published']);
+    // The sources a draft can cite.
+    const sources = await http('GET', '/v1/admin/sources', await editor());
+    assert.equal(sources.status, 200);
+    assert.ok(sources.body.some((x: { id: string; url: string }) => x.id === sourceId && x.url === 'https://example.invalid/catalogue-e2e'));
+    // Not for anyone else: a citizen, staff of another institution, staff without a catalogue role; and no such version.
+    for (const who of [await sign(`citizen-${randomUUID()}`), await sign(`staff-${randomUUID()}`, { tenant: randomUUID(), roles: ['catalogue-editor'] }),
+      await sign(`staff-${randomUUID()}`, { tenant: OPERATOR, roles: [] })]) {
+      assert.equal((await http('GET', '/v1/admin/services', who)).status, 403);
+      assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/1`, who)).status, 403);
+      assert.equal((await http('GET', '/v1/admin/sources', who)).status, 403);
+    }
+    assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/99`, await editor())).status, 404);
+    assert.equal((await http('GET', '/v1/admin/services', undefined)).status, 401);
+  });
+
   it('the public page carries steps, documents, fees, sources, last verified; its signature verifies with the published key (P5-F1, SEC3)', async () => {
     const p = await http('GET', '/v1/services/test-extract');
     assert.equal(p.status, 200);

@@ -96,6 +96,12 @@ export class CatalogueRepository {
       .map((r) => ({ id: r.id, kind: r.kind, title: r.title, publisher: r.publisher, url: r.url, jortReference: r.jort_reference, language: r.language, accessedOn: String(r.accessed_on instanceof Date ? r.accessed_on.toISOString().slice(0, 10) : r.accessed_on) }));
   }
 
+  /** The registered sources, newest first, for the editors citing them (P5-D2). */
+  async allSources(limit: number): Promise<{ id: string; kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }[]> {
+    return (await this.q('select * from catalogue.source_ref order by accessed_on desc, title, id limit $1', [limit]))
+      .map((r) => ({ id: r.id, kind: r.kind, title: r.title, publisher: r.publisher, url: r.url, jortReference: r.jort_reference, language: r.language, accessedOn: String(r.accessed_on instanceof Date ? r.accessed_on.toISOString().slice(0, 10) : r.accessed_on) }));
+  }
+
   /** P5-API2 / P5-F2: offices, optionally by governorate. */
   async offices(governorate?: string): Promise<Record<string, unknown>[]> {
     // Each office with the official source it is listed from (P5-F2: every fact cited); its id is what drafts cite.
@@ -176,6 +182,16 @@ export class CatalogueRepository {
 
   async decideErrorReport(id: string, actor: string, decision: 'accepted' | 'rejected', note: string | null): Promise<void> {
     await this.q('select catalogue.decide_error_report($1, $2, $3, $4)', [id, actor, decision, note]);
+  }
+
+  /** The work in progress for the editors' screens (P5-D2): drafts, versions in review, approved versions. */
+  async worklist(limit: number): Promise<Record<string, unknown>[]> {
+    return this.q('select * from catalogue.editor_worklist($1)', [limit]);
+  }
+
+  /** One version in any state, with its draft as PUT takes it and its editorial log; null when there is none. */
+  async editorVersion(serviceId: string, version: number): Promise<Record<string, unknown> | null> {
+    return (await this.q<{ v: Record<string, unknown> | null }>('select catalogue.editor_version($1, $2) as v', [serviceId, version]))[0]?.v ?? null;
   }
 
   async close(): Promise<void> {

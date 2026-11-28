@@ -25,8 +25,11 @@ export default async function LangLayout({ children, params }: { children: React
     const me = await core<{ accessibility?: Record<string, unknown> }>(session, '/v1/me', path).catch(() => null);
     a11y = me?.status === 200 ? me.body.accessibility ?? {} : {};
   }
-  const nav: [string, string][] = config().appMode === 'verifier'
+  const mode = config().appMode;
+  const nav: [string, string][] = mode === 'verifier'
     ? (session ? [['', 'nav.home'], ['verifier', 'nav.verifier']] : [['', 'nav.home']])
+    : mode === 'editor'
+      ? (session ? [['', 'nav.home'], ['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] : [['', 'nav.home']])
     : session
       ? [['', 'nav.home'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
       : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];

@@ -118,6 +118,11 @@ node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generate
 fs.writeFileSync(process.argv[1],k.privateKey.export({type:"pkcs8",format:"pem"}),{mode:0o600});
 fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),kid:"civora-web-1",use:"sig",alg:"ES256"}]}));' \
   "$work/web-client.pem" "$work/web-client.jwks.json"
+# The same for the staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07): its own key.
+node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generateKeyPairSync("ec",{namedCurve:"P-256"});
+fs.writeFileSync(process.argv[1],k.privateKey.export({type:"pkcs8",format:"pem"}),{mode:0o600});
+fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),kid:"civora-staff-web-1",use:"sig",alg:"ES256"}]}));' \
+  "$work/staff-web-client.pem" "$work/staff-web-client.jwks.json"
 echo "Live realms (after import and policy):"
 for p in citizens staff; do
   curl -sf --noproxy '*' -X POST -H "Authorization: Bearer $KC_ADMIN_TOKEN" "$kc/admin/realms/civora-$p/partial-export?exportClients=true&exportGroupsAndRoles=true" > "$work/$p.imported.json"
@@ -125,7 +130,7 @@ for p in citizens staff; do
   echo "  info civora-$p as imported, before policy: $before rule(s) not met (Keycloak's built-in defaults)"
   extra=(--smtp-host kr-mail --smtp-port 1025 --sms-sender simulated)
   [ "$p" = citizens ] && extra+=(--provisioner-secret-out "$work/provisioner.secret" --pairwise-out "$work/pairwise.json" --web-client-jwks "$work/web-client.jwks.json")
-  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret")
+  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret" --web-client-jwks "$work/staff-web-client.jwks.json")
   [ "$p" = staff ] && extra+=(--approved-keys "$approved")
   python3 "$repo/infra/keycloak/apply-realm-policy.py" --server "$kc" --realm "civora-$p" --profile "$p" --export "$work/$p.live.json" "${extra[@]}" | sed 's/^/  /'
   if out=$(python3 "$checker" "$work/$p.live.json" --profile "$p" --live --require-approved-keys --self-test); then

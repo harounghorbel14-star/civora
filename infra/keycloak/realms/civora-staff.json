@@ -308,6 +308,14 @@
         "description": "Public-sector officer (Government track)"
       },
       {
+        "name": "catalogue-editor",
+        "description": "Services directory (Phase 5): writes drafts, registers sources and offices, decides readers' error reports. The cell operator's staff only (checked by the core)"
+      },
+      {
+        "name": "catalogue-approver",
+        "description": "Services directory (Phase 5): approves (four-eyes, never their own version; the content is signed), requests changes, publishes. The cell operator's staff only"
+      },
+      {
         "name": "default-roles-civora-staff",
         "description": "Roles every account of this realm receives",
         "composite": true,
@@ -341,6 +349,60 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "https://workspace.civora-cell.invalid/*",
         "civora.client-kind": "first-party"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience civora-core",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "civora-core",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "civora-staff-web",
+      "name": "CIVORA web app for staff (directory editors, verifiers)",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "https://editor.civora-cell.invalid/*",
+        "https://verify.civora-cell.invalid/*"
+      ],
+      "webOrigins": [
+        "https://editor.civora-cell.invalid",
+        "https://verify.civora-cell.invalid"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://editor.civora-cell.invalid/*##https://verify.civora-cell.invalid/*",
+        "civora.client-kind": "first-party",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "",
+        "token.endpoint.auth.signing.alg": "ES256",
+        "require.pushed.authorization.requests": "true",
+        "dpop.bound.access.tokens": "true"
       },
       "protocolMappers": [
         {

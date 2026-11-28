@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { Notice } from '@/components/Notice';
-import { currentSession } from '@/server/context';
+import { config, currentSession } from '@/server/context';
 
 export default async function Home({ params, searchParams }: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang } = await params;
@@ -18,7 +18,9 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         <>
           <p data-testid="signed-in">{t.t('home.signedIn')}</p>
           <ul className="cards">
-            {(['profile', 'security', 'identity', 'mandates'] as const).map((p) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(`nav.${p}`)}</a></li>)}
+            {config().appMode === 'editor'
+              ? ([['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] as const).map(([p, k]) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(k)}</a></li>)
+              : (['profile', 'security', 'identity', 'mandates'] as const).map((p) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(`nav.${p}`)}</a></li>)}
           </ul>
         </>
       ) : (

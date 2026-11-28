@@ -252,6 +252,10 @@ def audience_core(c):
                for m in c.get("protocolMappers", []))
 
 
+# The web app's clients (backend-for-frontend), per realm profile: held to the same rules (private_key_jwt, PAR, DPoP).
+WEB_CLIENTS = {("civora-web", "citizens"), ("civora-staff-web", "staff")}
+
+
 def violations(r, profile="dev", live=False, require_approved_keys=False):
     UNKNOWN.clear()
     v = _violations(r, profile, require_approved_keys)
@@ -260,8 +264,8 @@ def violations(r, profile="dev", live=False, require_approved_keys=False):
             for m in c.get("protocolMappers", []):
                 if m.get("protocolMapper") == "oidc-sha256-pairwise-sub-mapper" and not m.get("config", {}).get("pairwiseSubAlgorithmSalt"):
                     v.append(f"{c.get('clientId')}: pairwise subject without a salt (run apply-realm-policy.py)")
-            if c.get("clientId") == "civora-web" and profile == "citizens" and not c.get("attributes", {}).get("jwks.string"):
-                v.append("civora-web: no public key for its client assertions (run apply-realm-policy.py --web-client-jwks)")
+            if (c.get("clientId"), profile) in WEB_CLIENTS and not c.get("attributes", {}).get("jwks.string"):
+                v.append(f"{c.get('clientId')}: no public key for its client assertions (run apply-realm-policy.py --web-client-jwks)")
     v += [f"flow step {x}: unknown authenticator, add it to the checker before use" for x in sorted(UNKNOWN)]
     return v
 
@@ -392,20 +396,21 @@ def _violations(r, profile, require_approved_keys=False):
                 v.append(f"{cid}: attribute civora.client-kind must be first-party, relying-party or service")
             if kind == "first-party" and not audience_core(c):
                 v.append(f"{cid}: first-party client needs the civora-core audience")
-            if cid == "civora-web" and profile == "citizens":
+            if (cid, profile) in WEB_CLIENTS:
                 # The web app (a backend-for-frontend) at ASVS 5.0 L3 (Phase 3 doc 14): confidential client with
                 # private_key_jwt, pushed authorization requests only, DPoP-bound access tokens (V10.3.5, V10.4.12-16).
+                # The same for the staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07).
                 a = c.get("attributes", {})
                 if c.get("publicClient") or c.get("clientAuthenticatorType") != "client-jwt":
-                    v.append("civora-web: must be a confidential client authenticating with a signed JWT (private_key_jwt)")
+                    v.append(f"{cid}: must be a confidential client authenticating with a signed JWT (private_key_jwt)")
                 if a.get("token.endpoint.auth.signing.alg") not in ("ES256", "PS256", "EdDSA"):
-                    v.append("civora-web: client assertions signed with ES256, PS256 or EdDSA")
+                    v.append(f"{cid}: client assertions signed with ES256, PS256 or EdDSA")
                 if a.get("use.jwks.url") == "true":
-                    v.append("civora-web: the client's public key is pinned in the client (jwks.string), not fetched from a URL")
+                    v.append(f"{cid}: the client's public key is pinned in the client (jwks.string), not fetched from a URL")
                 if a.get("require.pushed.authorization.requests") != "true":
-                    v.append("civora-web: pushed authorization requests (PAR) required")
+                    v.append(f"{cid}: pushed authorization requests (PAR) required")
                 if a.get("dpop.bound.access.tokens") != "true":
-                    v.append("civora-web: access tokens bound to the client's key (DPoP)")
+                    v.append(f"{cid}: access tokens bound to the client's key (DPoP)")
             if cid == "civora-mobile" and profile == "citizens":
                 # The mobile app is a public (native) client: PAR and DPoP-bound tokens are required as for the web app;
                 # it cannot keep a client secret, so no client authentication (ASVS V10.4.16 deviation, Phase 3 doc 14).
@@ -568,6 +573,12 @@ def mutations(profile, live=False, approved=False):
             mobile = lambda r: first(r, lambda c: c.get("clientId") == "civora-mobile")
             m["mobile app without PAR"] = lambda r: mobile(r)["attributes"].pop("require.pushed.authorization.requests")
             m["mobile app without DPoP"] = lambda r: mobile(r)["attributes"].pop("dpop.bound.access.tokens")
+        if profile == "staff":
+            sweb = lambda r: first(r, lambda c: c.get("clientId") == "civora-staff-web")
+            m["staff web app with a client secret"] = lambda r: sweb(r).update(clientAuthenticatorType="client-secret")
+            m["staff web app without PAR"] = lambda r: sweb(r)["attributes"].pop("require.pushed.authorization.requests")
+            m["staff web app without DPoP"] = lambda r: sweb(r)["attributes"].update({"dpop.bound.access.tokens": "false"})
+            m["staff web app without the tenant claim"] = lambda r: sweb(r).update(protocolMappers=[x for x in sweb(r)["protocolMappers"] if x["name"] != "tenant"])
         m["sign-in events not stored"] = lambda r: r.update(eventsEnabled=False)
         m["sign-in events kept forever"] = lambda r: r.pop("eventsExpiration", None)
         m["failed sign-ins not recorded"] = lambda r: r.update(enabledEventTypes=["LOGIN"])

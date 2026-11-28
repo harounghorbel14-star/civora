@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--approved-keys", help="JSON file listing the approved security-key models ([{\"aaguid\": ..., \"model\": ...}]); "
                     "their vendor attestation roots must be in Keycloak's truststore (conf/truststores)")
     ap.add_argument("--web-client-jwks", help="JSON key set with the web app's public key(s) for its client assertions "
-                    "(private_key_jwt); set on the civora-web client (deployment setting, not in Git)")
+                    "(private_key_jwt); set on the realm's web app client: civora-web (citizens) or civora-staff-web (staff); a deployment setting, not in Git")
     ap.add_argument("--pairwise-out", help="write the relying parties' pairwise sectors and salts (JSON, mode 0600) for the core's "
                     "mirror of pairwise ids (P3-DB6); a deployment secret, never in Git")
     ap.add_argument("--sms-sender", choices=["simulated"], help="SMS sender for the SMS sign-in step (extension civora-keycloak-sms, doc "
@@ -105,10 +105,11 @@ def main():
         keys = json.load(open(a.web_client_jwks))
         if not isinstance(keys, dict) or not keys.get("keys") or any("d" in k or k.get("kty") not in ("EC", "OKP", "RSA") for k in keys["keys"]):
             sys.exit("--web-client-jwks: a JSON key set of public keys")
-        for c in call(a.server, token, "GET", f"/admin/realms/{realm}/clients?clientId=civora-web"):
+        web_client = "civora-staff-web" if a.profile == "staff" else "civora-web"  # the web app's client in this realm
+        for c in call(a.server, token, "GET", f"/admin/realms/{realm}/clients?clientId={web_client}"):
             c.setdefault("attributes", {}).update({"use.jwks.url": "false", "use.jwks.string": "true", "jwks.string": json.dumps(keys)})
             call(a.server, token, "PUT", f"/admin/realms/{realm}/clients/{c['id']}", c)
-            print(f"  policy: civora-web: {len(keys['keys'])} public key(s) for its client assertions")
+            print(f"  policy: {web_client}: {len(keys['keys'])} public key(s) for its client assertions")
     if a.pairwise_out:
         from urllib.parse import urlparse
         sectors = []

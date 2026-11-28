@@ -51,15 +51,18 @@ chmod 644 .generated/identity-digest.key
 # The web app's signing key for its client assertions (private_key_jwt; Phase 3 doc 14): dev only, made once; the
 # policy below pins its public half on civora-web. A web app run against this cell uses
 # OIDC_CLIENT_KEY_FILE=infra/compose/.generated/web-client.pem.
-if [ ! -s .generated/web-client.pem ]; then
-  openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out .generated/web-client.pem
-fi
-chmod 600 .generated/web-client.pem
-openssl pkey -in .generated/web-client.pem -pubout -outform DER | python3 -c 'import sys, json, base64
+# The staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07) has its own key, pinned on
+# civora-staff-web: OIDC_CLIENT_KEY_FILE=infra/compose/.generated/staff-web-client.pem, OIDC_CLIENT_KEY_ID=civora-staff-web-1.
+for w in web:civora-web-1 staff-web:civora-staff-web-1; do
+  f=".generated/${w%%:*}-client"
+  [ -s "$f.pem" ] || openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$f.pem"
+  chmod 600 "$f.pem"
+  openssl pkey -in "$f.pem" -pubout -outform DER | python3 -c 'import sys, json, base64
 d = sys.stdin.buffer.read(); assert len(d) == 91 and d[-65] == 4, "not an uncompressed P-256 public key"
 b = lambda x: base64.urlsafe_b64encode(x).rstrip(b"=").decode()
-print(json.dumps({"keys": [{"kty": "EC", "crv": "P-256", "x": b(d[-64:-32]), "y": b(d[-32:]), "kid": "civora-web-1", "use": "sig", "alg": "ES256"}]}))' \
-  > .generated/web-client.jwks.json
+print(json.dumps({"keys": [{"kty": "EC", "crv": "P-256", "x": b(d[-64:-32]), "y": b(d[-32:]), "kid": sys.argv[1], "use": "sig", "alg": "ES256"}]}))' "${w#*:}" \
+    > "$f.jwks.json"
+done
 
 # The CIVORA Keycloak extension (SMS sign-in step, Phase 3 doc 17): the realms' flows use it, so Keycloak needs it.
 # Built with Maven and Java 21 (both on GitHub's Ubuntu runners); mounted read-only into /opt/keycloak/providers.
@@ -96,7 +99,7 @@ for spec in "civora-citizens citizens" "civora-staff staff" "civora-dev dev"; do
   set -- $spec
   extra=(--smtp-host mail --smtp-port 1025)
   [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
-  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --sms-sender simulated)
+  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --sms-sender simulated)
   python3 "$here/keycloak/apply-realm-policy.py" --server http://localhost:8080 --realm "$1" --profile "$2" --export ".generated/$1.live.json" "${extra[@]}" >/dev/null
 done
 # SIMULATED national eID: a fresh secret for the core's relying-party client (never committed).

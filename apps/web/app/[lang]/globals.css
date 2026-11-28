@@ -86,3 +86,10 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--
 ul.plain { list-style: none; padding: 0; }
 code.code { font-size: 1.5rem; letter-spacing: .25em; }
 button.danger { background: var(--bad-t); border-color: var(--bad-t); }
+/* Editors' screens (P5-D2): the worklist scrolls sideways on narrow screens instead of the page (WCAG 1.4.10 allows it for tables). */
+.worklist { inline-size: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+.worklist th, .worklist td { padding: .5rem .6rem; border-block-end: 1px solid var(--border, #ccc); text-align: start; vertical-align: top; }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+textarea#draft, pre[data-testid="draft-read"] { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: .9rem; }
+pre[data-testid="draft-read"] { overflow-x: auto; padding: .75rem; border: 1px solid var(--border, #ccc); border-radius: var(--radius); }
+.reports { list-style: none; padding: 0; }
