@@ -26,8 +26,10 @@ body { margin: 0; background: var(--bg-canvas); color: var(--text); line-height:
 html[dir="rtl"] body { line-height: 1.75; }
 a { color: var(--link); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.skip { position: absolute; inset-inline-start: -999px; inset-block-start: 0; background: var(--bg-surface); padding: .5rem 1rem; z-index: 10; }
-.skip:focus { inset-inline-start: 0; }
+/* Hidden by clipping until focused: an offset off-screen (inset -999px) makes right-to-left pages scroll sideways. */
+.skip { position: absolute; inset-inline-start: 0; inset-block-start: 0; background: var(--bg-surface); padding: .5rem 1rem; z-index: 10;
+  clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; }
+.skip:focus { clip-path: none; inline-size: auto; block-size: auto; overflow: visible; }
 
 .top { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; justify-content: space-between;
   padding: .75rem 1.25rem; background: var(--bg-surface); border-block-end: 1px solid var(--border); }

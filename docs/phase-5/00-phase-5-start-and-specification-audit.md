@@ -6,7 +6,7 @@
 | Dependencies | "P2; content team; source permissions (X-04/X-06 in Section 12)" (Phase 0 §19). **P2** done. **Content team**: none yet (founder). **X-04** (Dalil procedures content, Presidency of Government): *authorisation required*; until then the Phase 0 matrix allows **manual curation from public pages**. **X-06** (open data portal): not started |
 | Roadmap | The 15 phases are unchanged (canonical order 0 → 15). Phase 5 keeps its full original scope, deliverables and acceptance criteria (P1-D4). Phase 4's renewal deep-links (P4-F6) point at this catalogue's service pages |
 | Data | Procedures are public information. Each published fact carries a citation to an official source (a legal text in the official journal, or an official government page), with the date it was last verified. Nothing is published without a source, and no source is invented |
-| Status | **In progress** — weeks 1–2 built on 27 Nov 2026: catalogue schema, editorial workflow with four-eyes approval and signed versions, read API, search with Arabic normalisation, error reports ([01](01-catalogue-and-editorial-workflow.md)). Then the deployment wiring ([01 §8](01-catalogue-and-editorial-workflow.md)) and the public pages, generated from the signed content ([02](02-public-pages.md)). Next: search page, error-report form and serving in a cell, then curation of the procedures |
+| Status | **In progress** — weeks 1–2 built on 27 Nov 2026: catalogue schema, editorial workflow with four-eyes approval and signed versions, read API, search with Arabic normalisation, error reports ([01](01-catalogue-and-editorial-workflow.md)). Then the deployment wiring ([01 §8](01-catalogue-and-editorial-workflow.md)) and the public pages, generated from the signed content ([02](02-public-pages.md)); search and error reports ([03](03-search-and-error-reports.md)); integrity monitoring and freshness ([04](04-integrity-and-freshness.md)); the content QA checklist, link checking and the accessibility audit ([05](05-content-quality-links-and-accessibility.md)). Next: serving in a cell with the rebuild on publication and the link check's schedule; the editors' screens; then curation of the procedures |
 
 ## 1. Original Phase 5 specification (Phase 0 §19, word for word)
 
@@ -77,10 +77,10 @@
 | 3 | Public pages with static generation (D3, A2) in ar/fr/en; search with Arabic normalisation (D4, A3); office locator (F2) | accessibility checks; search tests in Arabic and French |
 | 4–5 | Curation of ≥ 60 procedures with citations (D5); link checking (T2); content QA checklist (T1); integrity monitoring (SEC3) | AC1, AC2 |
 
-## 5. Completion estimate (28 Nov 2026, after weeks 1–3 and the integrity monitor)
+## 5. Completion estimate (28 Nov 2026, after weeks 1–3, the integrity monitor and the QA, link and accessibility checks)
 
 Each of the 31 work items of §1 (objective, dependency, time, budget and risk lines excluded) scored by what is built
-**and tested**: 0, 25, 50, 75 or 100 %. **Phase 5: about 77 %** (23.75 of 31), counted the same way as Phases 3 and 4.
+**and tested**: 0, 25, 50, 75 or 100 %. **Phase 5: about 82 %** (25.5 of 31), counted the same way as Phases 3 and 4.
 The count flatters the phase: **neither acceptance criterion is met**, and its main deliverable is not started — no
 procedure has been curated yet (AC1 needs 60 with 100 % citation coverage; AC2 a median last-verified age under
 90 days). An engineering estimate, not an acceptance decision.
@@ -104,8 +104,8 @@ procedure has been curated yet (AC1 needs 60 with 100 % citation coverage; AC2 a
 | SEC1 editorial RBAC | 100% | — |
 | SEC2 signed content versions | 100% | — |
 | SEC3 integrity monitoring | 100% | anyone can check a page; every site build checks every signature; the scheduled monitor with gauges and alerts ([04](04-integrity-and-freshness.md)) |
-| T1 content QA checklist | 0% | week 4 |
-| T2 link checking | 25% | every internal link checked at each build (tests); the official sources' links week 4 |
-| T3 accessibility | 50% | structure checked on every page (tests); screenshots checked by eye; an automated audit in a browser and a review with assistive-technology users next |
+| T1 content QA checklist | 100% | — (12 rules on the signed content, blocking ones stop the approval; the reviewers' half written, [05 §1](05-content-quality-links-and-accessibility.md)) |
+| T2 link checking | 75% | internal links at each build; the official sources' checker, its gauges and alerts ([05 §2](05-content-quality-links-and-accessibility.md)); its schedule in the cell comes with the serving job |
+| T3 accessibility | 75% | axe-core in Chromium on every page in three languages, zero WCAG 2.2 A/AA violations, reflow at 320 px, in CI ([05 §3](05-content-quality-links-and-accessibility.md)); a review with assistive-technology users is still to be organised |
 | T4 translation review | 0% | needs native legal-language editors (Q5-1); the field records `pending` until then |
 | AC1, AC2 | 0% | curation |

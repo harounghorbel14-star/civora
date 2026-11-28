@@ -2083,6 +2083,43 @@
         ]
       }
     },
+    "/v1/admin/services/{id}/versions/{v}/qa": {
+      "get": {
+        "operationId": "CatalogueAdminController_qa",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "v",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The content QA checklist of a version (P5-T1): findings that block approval, and those the reviewers confirm",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
     "/v1/admin/sources": {
       "post": {
         "operationId": "CatalogueSourcesController_add",

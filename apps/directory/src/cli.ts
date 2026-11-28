@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ContentError, coreFetcher, loadSnapshot } from './content';
+import { checkLinks, type LinkFetch, linkMetrics, linksOf } from './links';
 import { buildSite, HEADERS } from './site';
 
 /**
@@ -18,7 +19,29 @@ function arg(name: string): string | undefined {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
+/**
+ * Link checking (P5-T2): civora-directory check-links --core <core URL> [--metrics <file>]
+ * One JSON line per link that is not plainly reachable, a summary line, and the gauges for the monitoring stack.
+ * Exit 0 when every link answers over https (redirects are reported, not failures), 1 when one is broken.
+ */
+export async function checkLinksMain(fetchFn: LinkFetch = fetch as unknown as LinkFetch): Promise<number> {
+  const core = arg('core');
+  if (!core) {
+    process.stderr.write('usage: civora-directory check-links --core <core URL> [--metrics <file>]\n');
+    return 64;
+  }
+  const snap = await loadSnapshot(coreFetcher(core));
+  const results = await checkLinks(linksOf(snap), fetchFn);
+  for (const r of results.filter((x) => x.status !== 'ok')) process.stdout.write(`${JSON.stringify(r)}\n`);
+  const broken = results.filter((r) => r.status === 'broken').length;
+  process.stdout.write(`${JSON.stringify({ msg: 'links checked', checked: results.length, broken, redirected: results.filter((r) => r.status === 'redirected').length })}\n`);
+  const metrics = arg('metrics');
+  if (metrics) writeFileSync(metrics, linkMetrics(results, Date.now()), { mode: 0o644 });
+  return broken ? 1 : 0;
+}
+
 export async function main(): Promise<number> {
+  if (process.argv[2] === 'check-links') return checkLinksMain();
   const core = arg('core');
   const origin = arg('origin');
   const out = arg('out');

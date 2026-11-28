@@ -132,6 +132,12 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     const c = await http('POST', '/v1/admin/services', await editor(), { code: 'TN-TST-002', slug: 'test-extract', category: 'civil-status', draft: draft() });
     assert.equal(c.status, 201, JSON.stringify(c.body));
     serviceId = c.body.id;
+    // The content QA checklist (P5-T1): nothing blocks; the test source is not on a .tn address, for the reviewers to confirm.
+    const qa = await http('GET', `/v1/admin/services/${serviceId}/versions/1/qa`, await editor());
+    assert.equal(qa.status, 200, JSON.stringify(qa.body));
+    assert.deepEqual(qa.body.findings.map((f: { rule: string; severity: string }) => `${f.rule}:${f.severity}`), ['Q10:review']);
+    assert.equal(qa.body.checklist.length, 12);
+    assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/1/qa`, await sign(`citizen-${randomUUID()}`))).status, 403);
     assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:submit`, await editor())).status, 200);
     // The editor holding the approver role too would still be the author: four-eyes is enforced on the person.
     const selfApprove = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await sign(editorSub, { tenant: OPERATOR, roles: ['catalogue-approver'] }));
@@ -141,6 +147,22 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     assert.match(a.body.signature, /^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$/);
     assert.equal((await http('GET', '/v1/services/TN-TST-002')).status, 404, 'approved is not yet published');
     assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:publish`, await approver())).status, 200);
+  });
+
+  it('content QA blocks the approval (P5-T1): a fee without its amount and a French text in the Arabic field are refused with the rules named', async () => {
+    const bad = draft('incomplete');
+    bad.requirements = bad.requirements.map((r) => (r.kind === 'fee' ? { ...r, amount_tnd: undefined } : r)) as typeof bad.requirements;
+    bad.summary = ar('Résumé sans arabe', 'Résumé sans arabe');
+    const c = await http('POST', '/v1/admin/services', await editor(), { code: 'TN-TST-009', slug: 'test-qa-blocked', category: 'civil-status', draft: bad });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    const qa = await http('GET', `/v1/admin/services/${c.body.id}/versions/1/qa`, await approver());
+    assert.deepEqual(qa.body.findings.filter((f: { severity: string }) => f.severity === 'block').map((f: { rule: string; where: string }) => `${f.rule}:${f.where}`), ['Q05:fee 1', 'Q04:summary']);
+    assert.equal((await http('POST', `/v1/admin/services/${c.body.id}/versions/1:submit`, await editor())).status, 200, 'the database\'s completeness check passes');
+    const a = await http('POST', `/v1/admin/services/${c.body.id}/versions/1:approve`, await approver());
+    assert.equal(a.status, 400, JSON.stringify(a.body));
+    assert.equal((await http('GET', '/v1/services/TN-TST-009')).status, 404, 'not approved, not published');
+    assert.equal((await http('GET', `/v1/admin/services/${c.body.id}/versions/1/qa`, await approver())).body.findings.filter((f: { severity: string }) => f.severity === 'block').length, 2,
+      'the reasons stay readable on the QA route (problem responses never echo messages)');
   });
 
   it('the public page carries steps, documents, fees, sources, last verified; its signature verifies with the published key (P5-F1, SEC3)', async () => {

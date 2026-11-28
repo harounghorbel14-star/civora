@@ -264,6 +264,13 @@ export class CatalogueAdminController {
     try { return { version: await this.c().putDraft(editor(req), id, Number(v), draft) }; } catch (e) { rethrow(e); }
   }
 
+  @Get(':id/versions/:v/qa')
+  @ApiOperation({ summary: 'The content QA checklist of a version (P5-T1): findings that block approval, and those the reviewers confirm' })
+  async qa(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('v') v: string): Promise<unknown> {
+    if (!/^[0-9]{1,4}$/.test(v) || !/^[0-9a-f-]{36}$/.test(id)) throw new NotFoundException();
+    try { return await this.c().qa(editor(req), id, Number(v)); } catch (e) { rethrow(e); }
+  }
+
   /** `…/versions/{v}:submit`, `:approve`, `:request-changes`, `:publish` (Google API style custom methods, as in the spec). */
   @Post(':id/versions/:action')
   @HttpCode(200)
