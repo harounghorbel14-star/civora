@@ -43,12 +43,13 @@ describe('link checking of the official sources (P5-T2)', () => {
     const w = web({ 'https://a.tn/to-http': [301, 'http://a.tn/plain'], 'https://a.tn/loop1': [302, 'https://a.tn/loop2'], 'https://a.tn/loop2': [302, 'https://a.tn/loop1'],
       'https://a.tn/slow': 'hang', 'https://a.tn/fail': 'fail', ...hops });
     assert.equal((await checkLink('http://a.tn/plain', w.fetch)).reason, 'not-https');
-    assert.ok(!w.asked.includes('http://a.tn/plain'), 'nothing is fetched over http');
+    assert.deepEqual(w.asked, [], 'nothing is fetched over http: the link is refused before any request');
     assert.deepEqual(await checkLink('https://a.tn/to-http', w.fetch), { url: 'https://a.tn/to-http', status: 'broken', code: 0, reason: 'not-https', finalUrl: 'http://a.tn/plain' });
     assert.equal((await checkLink('https://a.tn/loop1', w.fetch)).reason, 'redirect-loop');
     assert.equal((await checkLink('https://h.tn/0', w.fetch)).reason, 'too-many-redirects');
     assert.equal((await checkLink('https://a.tn/slow', w.fetch, { timeoutMs: 50 })).reason, 'timeout');
     assert.equal((await checkLink('https://a.tn/fail', w.fetch)).reason, 'network');
+    assert.ok(w.asked.length > 0 && w.asked.every((u) => new URL(u).protocol === 'https:'), 'across every case, only https was ever requested (the redirect to http was not followed)');
   });
 
   it('every cited link of the published directory, once, with where it is cited; checked a few at a time; gauges', async () => {
