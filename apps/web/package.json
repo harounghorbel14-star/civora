@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@civora/i18n": "workspace:*",
+    "@civora/qr": "workspace:*",
     "jose": "6.2.15",
     "next": "16.4.6",
     "react": "19.3.1",

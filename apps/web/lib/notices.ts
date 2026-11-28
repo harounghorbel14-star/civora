@@ -39,6 +39,9 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   recoveryLinkSent: { key: 'recover.contact.sent', tone: 'info' },
   recoveryLinkExpired: { key: 'recover.phone.expired', tone: 'warning' },
   recoveryCodeSent: { key: 'recover.phone.codeSent', tone: 'info' },
+  walletRevoked: { key: 'wallet.revoked', tone: 'success' },
+  offerFailed: { key: 'wallet.offer.failed', tone: 'warning' },
+  scanInvalid: { key: 'verifier.scanned.invalid', tone: 'danger' },
   invalid: { key: 'error.invalid', tone: 'danger' },
   error: { key: 'error.generic', tone: 'danger' },
 };

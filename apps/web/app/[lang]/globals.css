@@ -75,3 +75,12 @@ fieldset { border: 1px solid var(--border); border-radius: var(--radius); paddin
 .hint { color: var(--text-2); font-size: .9rem; margin-block: .25rem; }
 textarea { font: inherit; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); inline-size: 100%; display: block; margin-block-start: .25rem; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--bg-sunken); padding: .1rem .35rem; border-radius: 4px; word-break: break-all; }
+
+/* Digital documents and the verifier (Phase 4, doc phase-4/09). The QR code is black on white whatever the theme
+   (scanners need the contrast), large enough to scan from a screen, with its quiet zone inside the SVG. */
+.qr { margin: 1rem 0; padding: 0; width: min(100%, 18rem); background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.card { border: 1px solid var(--border, #ccc); border-radius: var(--radius); padding: .75rem 1rem; margin-block: .75rem; }
+ul.plain { list-style: none; padding: 0; }
+code.code { font-size: 1.5rem; letter-spacing: .25em; }
+button.danger { background: var(--bad-t); border-color: var(--bad-t); }

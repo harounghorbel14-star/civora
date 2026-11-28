@@ -25,6 +25,15 @@ export interface WebConfig {
   hostPrefix: boolean;
   sessionIdleSeconds: number;
   sessionMaxSeconds: number;
+  /**
+   * `citizen` (default): the citizen web app. `verifier`: the same backend-for-frontend deployed for an institution's
+   * staff (staff realm, its own client) with the verifier pages (P4-D3; doc phase-4/09).
+   */
+  appMode: 'citizen' | 'verifier';
+  /** The institution's registered verifier (VERIFIER_CLIENT_ID); required in verifier mode. */
+  verifierClientId: string | null;
+  /** Issuers whose credentials citizens can add to their wallet from this app (WALLET_ISSUERS, slugs, comma separated). */
+  walletIssuers: string[];
 }
 
 const devOrTest = (env: NodeJS.ProcessEnv): boolean => ['dev', 'test'].includes(env.CIVORA_ENV ?? 'dev');
@@ -72,5 +81,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
     hostPrefix: app.protocol === 'https:',
     sessionIdleSeconds: idle,
     sessionMaxSeconds: intIn(env, 'SESSION_MAX_SECONDS', 28_800, idle, 86_400),
+    ...walletSettings(env),
   };
+}
+
+const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
+function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 'verifierClientId' | 'walletIssuers'> {
+  const mode = env.APP_MODE ?? 'citizen';
+  if (mode !== 'citizen' && mode !== 'verifier') throw new Error('APP_MODE: citizen or verifier');
+  const verifierClientId = (env.VERIFIER_CLIENT_ID ?? '').trim() || null;
+  if (mode === 'verifier' && !verifierClientId) throw new Error('VERIFIER_CLIENT_ID is required when APP_MODE=verifier');
+  if (verifierClientId && !/^[a-z0-9][a-z0-9.-]{2,252}$/.test(verifierClientId)) throw new Error('VERIFIER_CLIENT_ID: a registered verifier client identifier');
+  const walletIssuers = (env.WALLET_ISSUERS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  for (const w of walletIssuers) if (!SLUG.test(w)) throw new Error(`WALLET_ISSUERS: ${w} is not an issuer slug`);
+  return { appMode: mode, verifierClientId, walletIssuers };
 }

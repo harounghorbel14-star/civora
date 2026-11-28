@@ -27,7 +27,7 @@ rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
 # PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms (all by default; the nightly workflow runs two halves in parallel).
-part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms}," == *",$1,"* ]]; }
+part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
 echo "Realm files (Git):"
@@ -77,6 +77,30 @@ admin_url="postgres://civora_core:$db_pw@127.0.0.1:$db_port/civora_core"
   --migration-file-language sql --migrations-table schema_migrations --check-order >/dev/null)
 docker exec kr-db psql -qU civora_core -d civora_core -c "alter role civora_core_app login password '$app_pw'" >/dev/null
 stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready"
+# Phase 4 (doc phase-4/09): the wallet on, for the citizen web app's digital documents page. The demo issuer's key is
+# made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
+wallet_env=()
+if part wallet; then
+  hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1)
+  [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
+  mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
+  hsm_pin=$(rnd 12); hsm_so=$(rnd 12)
+  SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
+    --module "$hsm_module" --token-label civora-wallet --key-label demo-civil-registry-1 --key-id 01 --kid demo-civil-registry-1 \
+    --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
+  jwk=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["public_jwk"]))' "$work/ceremony/demo-civil-registry-1.ceremony.json")
+  docker exec -i kr-db psql -qU civora_core -d civora_core -v ON_ERROR_STOP=1 -v jwk="$jwk" >/dev/null <<'SQL'
+select wallet.register_credential_type(
+  wallet.register_issuer('demo-civil-registry', 'https://wallet.civora-cell.invalid/issuers/demo-civil-registry',
+    '{"ar":"السجل المدني (تجريبي)","fr":"État civil (démo)","en":"Civil registry (demo)"}', 'demo-civil-registry-1', :'jwk'::jsonb, 'civora-wallet', '01'),
+  'urn:civora:tn:synthetic:residence-certificate:1',
+  '{"ar":"شهادة إقامة (تجريبية)","fr":"Certificat de résidence (démo)","en":"Residence certificate (demo)"}',
+  array['given_name','family_name','birthdate','address','address/locality','address/country'],
+  array['given_name','family_name','birthdate','address/locality'], 365, 'residence-certificate', array[30,7]);
+SQL
+  wallet_env=(WALLET_PUBLIC_URL=https://wallet.civora-cell.invalid WALLET_HSM_MODULE="$hsm_module" SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
+  stamp "wallet on: demo issuer key made on SoftHSM by the ceremony script, issuer and a synthetic credential type registered"
+fi
 
 for _ in $(seq 1 90); do curl -sf --noproxy '*' "$kc/realms/civora-staff/.well-known/openid-configuration" >/dev/null && break; sleep 2; done
 kc_log=$(docker logs kr-keycloak 2>&1) # captured first: grep -q on a pipe would end docker logs early (pipefail)
@@ -144,14 +168,14 @@ core_port=$(free_port)
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
 stamp "civora-core up (database role civora_core_app; issuers: the two realms; registration through the provisioner client)"
 grep -q . "$work/provisioner.secret" && grep -q . "$work/staff-provisioner.secret" || { echo "  FAIL provisioner secrets not written"; exit 1; }
-if part web || part negative; then
-  (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
+if part web || part negative || part wallet; then
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
     NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
   web_pid=$!
@@ -183,6 +207,10 @@ part web && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mai
 part sms && echo "SMS sign-in step (doc 17; decision Q3-7, deviation D5): citizens and staff who are not officers, in ${LOCALES:-ar,fr,en}:"
 part sms && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/sms.cjs" || fail=1; }
+part wallet && echo "Digital documents in the citizen web app (Phase 4): the offer QR read by a wallet, the credential issued, revoked by its holder:"
+part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" REPO_DIR="$repo" \
+  STEP_UP_MAX_AGE_SECONDS=30 ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/wallet.cjs" || fail=1; }
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \
   WEB_CLIENT_KEY_FILE="$work/web-client.pem" \

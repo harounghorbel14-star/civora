@@ -1,0 +1,26 @@
+{
+  "name": "@civora/qr",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "QR codes as SVG for CIVORA pages (Phase 4: credential offers P4-F1, presentation requests P4-F3), drawn on the server: no script in the browser.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"dist/**/*.test.js\""
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "jsqr": "1.4.0",
+    "typescript": "5.9.3",
+    "@types/node": "26.6.10"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ]
+}

@@ -166,6 +166,7 @@ jobs:
         include:
           - { half: "sign-in and security", parts: "login,account,org,eid,sso,negative" }
           - { half: "web app and SMS", parts: "web,sms" }
+          - { half: "digital documents", parts: "wallet" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -181,6 +182,9 @@ jobs:
           key: maven-civora-sms-${{ hashFiles('infra/keycloak/extensions/civora-sms/pom.xml') }}
       - name: Keycloak extension (SMS sign-in step, doc phase-3/17), Java 21 and Maven of the runner image
         run: infra/keycloak/extensions/civora-sms/build.sh
+      - name: SoftHSM 2 and OpenSC (Ubuntu packages) for the wallet's issuer key (Phase 4 doc 02)
+        if: contains(matrix.parts, 'wallet')
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends softhsm2 opensc
       - name: Playwright 1.63.0 (published 2026-09-04) with Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-fund --no-audit playwright@1.63.0

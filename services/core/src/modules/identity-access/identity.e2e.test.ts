@@ -105,6 +105,28 @@ describe('identity and mandates, end to end (Phase 3 week 1)', { skip: !adminUrl
     assert.ok(Array.isArray(bad.body.errors) && bad.body.errors.length === 2);
   });
 
+  it('first calls at the same time (a page and its layout right after the first sign-in): one person, every call answered, no 500', async () => {
+    const token = await sign(`concurrent-${Date.now()}`);
+    const answers = await Promise.all(Array.from({ length: 12 }, () => fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${token}` } })));
+    assert.deepEqual(answers.map((r) => r.status), Array(12).fill(200));
+    const ids = new Set(await Promise.all(answers.map(async (r) => ((await r.json()) as { id: string }).id)));
+    assert.equal(ids.size, 1, 'one person behind the account');
+    // The function itself, from separate connections as the application role, and no orphan person left behind.
+    const subject = `concurrent-db-${Date.now()}`;
+    const admin = new Client({ connectionString: adminUrl!.replace(/\/[^/]*$/, `/${dbName}`) });
+    await admin.connect();
+    const before = Number((await admin.query('select count(*) from iam.person')).rows[0].count);
+    const clients = await Promise.all(Array.from({ length: 8 }, async () => { const c = new Client({ connectionString: appDbUrl }); await c.connect(); return c; }));
+    try {
+      const got = await Promise.all(clients.map(async (c) => (await c.query("select iam.ensure_person('citizens', $1, null, null) as id", [subject])).rows[0].id as string));
+      assert.equal(new Set(got).size, 1);
+      assert.equal(Number((await admin.query('select count(*) from iam.person')).rows[0].count), before + 1, 'exactly one new person');
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+      await admin.end();
+    }
+  });
+
   it('mandate lifecycle: proposed → accepted by the agent with the code → revoked; every action visible to the principal', async () => {
     const alice = await sign('alice');
     const bob = await sign('bob');
