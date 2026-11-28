@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { dirOf, isLang, LANGS, LOCALES, type Lang } from '@/lib/locales';
 import { describeScopes, translator } from '@/lib/messages';
 import { formatDate } from '@civora/i18n';
-import { core, currentSession } from '@/server/context';
+import { config, core, currentSession } from '@/server/context';
 import { signOut, stopActing } from './actions';
 import './globals.css';
 
@@ -25,9 +25,11 @@ export default async function LangLayout({ children, params }: { children: React
     const me = await core<{ accessibility?: Record<string, unknown> }>(session, '/v1/me', path).catch(() => null);
     a11y = me?.status === 200 ? me.body.accessibility ?? {} : {};
   }
-  const nav: [string, string][] = session
-    ? [['', 'nav.home'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['status', 'nav.status'], ['services/search', 'nav.services']]
-    : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
+  const nav: [string, string][] = config().appMode === 'verifier'
+    ? (session ? [['', 'nav.home'], ['verifier', 'nav.verifier']] : [['', 'nav.home']])
+    : session
+      ? [['', 'nav.home'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
+      : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}
       data-text-size={typeof a11y.textSize === 'string' ? a11y.textSize : 'default'}

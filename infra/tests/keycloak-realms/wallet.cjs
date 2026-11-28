@@ -1,0 +1,129 @@
+'use strict';
+/**
+ * Phase 4 (doc phase-4/09): the citizen web app's digital documents page end to end, against the real citizens realm,
+ * the core with the wallet on (issuer key on SoftHSM, made by the ceremony script) and the holder library as the wallet:
+ * the offer's QR code read from the page by an independent decoder (P4-F1), the six-digit code shown once and never in
+ * the QR, the credential issued to the wallet, listed on the page, then revoked by its holder after a fresh sign-in
+ * (P4-F5); the page in Arabic (right to left), French and English; no Content Security Policy violation.
+ * Run by run.sh (WEB_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR, STEP_UP_MAX_AGE_SECONDS).
+ */
+const path = require('node:path');
+const { chromium } = require('playwright');
+const lib = require('./lib.cjs');
+const { KC, check, info, stamp, sleep, admin, freshTotp, activationMail, newContext, waitFor, core, visible, submit, activate, tag } = lib;
+
+const WEB = process.env.WEB_URL;
+const CORE = process.env.CORE_URL;
+const REPO = process.env.REPO_DIR;
+const PUBLIC = 'https://wallet.civora-cell.invalid';
+const { Holder, MemoryCredentialStore, MemoryKeyStore } = require(path.join(REPO, 'packages', 'holder', 'dist', 'index.js'));
+const jsQR = require(path.join(REPO, 'packages', 'qr', 'node_modules', 'jsqr'));
+const post = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+/** The holder library's fetch: the cell's public wallet URL is served by the core under test. */
+const walletFetch = async (url, init) => {
+  const r = await fetch(new URL(url).origin === PUBLIC ? CORE + url.slice(PUBLIC.length) : url, init);
+  return { status: r.status, text: () => r.text() };
+};
+
+/** Decodes the QR code drawn by the page: the SVG path's modules → pixels → jsQR (not the encoder that drew it). */
+function decodeSvg(svg) {
+  const n = Number(/viewBox="0 0 (\d+) \d+"/.exec(svg)?.[1]);
+  if (!n) return null;
+  const scale = 4, w = n * scale;
+  const px = new Uint8ClampedArray(w * w * 4).fill(255);
+  for (const m of svg.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+    const x0 = Number(m[1]) * scale, y0 = Number(m[2]) * scale;
+    for (let y = 0; y < scale; y++) for (let x = 0; x < scale; x++) { const i = ((y0 + y) * w + x0 + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; }
+  }
+  return jsQR(px, w, w)?.data ?? null;
+}
+
+async function keycloakSignIn(page, who) {
+  const until = Date.now() + 25000;
+  const done = new Set();
+  while (Date.now() < until && page.url().startsWith(KC)) {
+    if (!done.has('password') && await visible(page, '#password')) {
+      if (await visible(page, '#username')) await page.locator('#username').fill(who.email);
+      await page.locator('#password').fill(who.password);
+      done.add('password');
+      await submit(page);
+    } else if (!done.has('otp') && await visible(page, '#otp')) {
+      await page.locator('#otp').fill(await freshTotp(who.secret));
+      done.add('otp');
+      await submit(page);
+    } else await sleep(250);
+  }
+  return [...done].join('+');
+}
+
+(async () => {
+  stamp('digital documents: start');
+  const c = (await admin('GET', 'civora-citizens/clients?clientId=civora-web'))[0];
+  await admin('PUT', `civora-citizens/clients/${c.id}`, { ...c, redirectUris: [...new Set([...c.redirectUris, `${WEB}/auth/callback`])] });
+  const browser = await chromium.launch();
+  try {
+    const email = `wallet.${tag()}@example.invalid`;
+    await core(undefined, '/v1/registrations', post({ email, locale: 'fr-TN' }));
+    const reg = await newContext(browser, 'fr');
+    const act = await activate(reg.page, (await activationMail(email)).link);
+    await reg.context.close();
+    const who = { email, password: act.password, secret: act.secret };
+
+    const x = await newContext(browser, 'fr');
+    const csp = [];
+    x.page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text()); });
+    await x.page.goto(`${WEB}/fr/wallet`);
+    await waitFor(() => x.page.url().startsWith(KC), 10000);
+    await keycloakSignIn(x.page, who);
+    check('signed in and back on the wallet page', await waitFor(() => visible(x.page, '[data-testid=offer-residence-certificate-1]'), 15000), x.page.url());
+    check('the page lists the offerable document in French (from the issuer metadata)',
+      /Certificat de résidence \(démo\)/.test(await x.page.locator('[data-testid=offer-residence-certificate-1]').textContent()));
+    check('nothing issued yet', !(await visible(x.page, '[data-testid=issued-list]')));
+
+    await x.page.locator('[data-testid=offer-residence-certificate-1]').click();
+    check('the offer is shown: a QR code and a six-digit code', await waitFor(() => visible(x.page, '[data-testid=offer-qr] svg'), 10000));
+    const svg = await x.page.locator('[data-testid=offer-qr]').innerHTML();
+    const code = (await x.page.locator('[data-testid=offer-code]').textContent()).trim();
+    const offerUri = decodeSvg(svg);
+    check('an independent decoder reads the QR as a credential offer', typeof offerUri === 'string' && offerUri.startsWith('openid-credential-offer://?credential_offer='), String(offerUri).slice(0, 60));
+    check('the six-digit code is not in the QR, the page markup of the QR, or the URL', /^\d{6}$/.test(code) && !offerUri.includes(code) && !svg.includes(code) && !x.page.url().includes(code));
+    check('the QR names no person and no claim (P4-SEC4)', !/given_name|family_name|@example\.invalid/.test(decodeURIComponent(offerUri)));
+    await x.page.reload();
+    check('the offer is shown once (gone after a reload)', !(await visible(x.page, '[data-testid=wallet-offer]')));
+
+    const wallet = new Holder({ fetch: walletFetch, keys: new MemoryKeyStore(), store: new MemoryCredentialStore() });
+    const held = await wallet.accept(offerUri, code);
+    check('the wallet accepted the offer with the code: a residence certificate (synthetic) bound to its key', held.vct === 'urn:civora:tn:synthetic:residence-certificate:1');
+    await x.page.reload();
+    const entry = x.page.locator('[data-testid=issued-list] li').first();
+    check('the page lists the issued document as valid', await waitFor(() => visible(x.page, '[data-testid=issued-list] li[data-status=valid]'), 10000));
+    const id = (await entry.getAttribute('data-testid')).replace('issued-', '');
+
+    // Revocation by the holder (P4-F5): the core wants a sign-in younger than STEP_UP_MAX_AGE_SECONDS (30 s here).
+    await sleep(Number(process.env.STEP_UP_MAX_AGE_SECONDS || 30) * 1000 + 2000);
+    await x.page.locator(`[data-testid=revoke-${id}]`).click();
+    check('an old sign-in: the page asks to confirm with a fresh sign-in', await waitFor(async () => (await x.page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null)) === 'stepUp', 10000));
+    await x.page.locator('[data-testid=step-up]').click();
+    await waitFor(() => x.page.url().startsWith(KC), 10000);
+    info(`re-authentication: ${await keycloakSignIn(x.page, who)}`);
+    await waitFor(() => visible(x.page, `[data-testid=revoke-${id}]`), 15000);
+    await x.page.locator(`[data-testid=revoke-${id}]`).click();
+    check('revoked after the fresh sign-in', await waitFor(async () => (await x.page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null)) === 'walletRevoked', 10000));
+    check('the document is listed as revoked, with no revoke button', await visible(x.page, `[data-testid=issued-${id}][data-status=revoked]`) && !(await visible(x.page, `[data-testid=revoke-${id}]`)));
+    const sl = await walletFetch(held.status.uri);
+    check('the issuer\'s status list is served for the wallet\'s credential', sl.status === 200);
+
+    for (const [lang, dir, word] of [['ar', 'rtl', 'وثائقك الرقمية'], ['en', 'ltr', 'Your digital documents']]) {
+      await x.page.goto(`${WEB}/${lang}/wallet`);
+      const h = await x.page.evaluate(() => ({ dir: document.documentElement.dir, h1: document.querySelector('h1')?.textContent }));
+      check(`the page in ${lang}: direction ${dir}, its own title`, h.dir === dir && h.h1 === word, JSON.stringify(h));
+    }
+    check('no Content Security Policy violation on the wallet pages', csp.length === 0, csp.slice(0, 2).join(' | '));
+    await x.context.close();
+  } finally {
+    await browser.close();
+  }
+  stamp('digital documents: done');
+  process.exit(lib.failures() ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

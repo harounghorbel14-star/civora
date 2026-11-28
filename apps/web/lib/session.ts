@@ -44,6 +44,11 @@ export interface Session {
   flash?: { mandateId: string; mandateCode: string };
   /** A change of e-mail address or phone number waiting for the code sent to the new one (doc phase-3/16). */
   contactChange?: { id: string; channel: 'email' | 'phone'; target: string; expiresAt: string };
+  /** A credential offer (P4-F1): its QR and six-digit code are shown once on the wallet page, never in a URL. */
+  walletOffer?: { offerUri: string; txCode: string; expiresAt: string };
+  /** Verifier mode (P4-D3): this staff member's open requests (for their QR codes) and the last outcome, shown once. */
+  verifierRequests?: Record<string, { authorizationRequest: string; expiresAt: string }>;
+  verifierOutcome?: { id: string; body: unknown };
 }
 
 /** Recovery R4 in this browser (doc phase-3/16): the e-mailed link's attempt and token, kept server-side (never in a page). */
