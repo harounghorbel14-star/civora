@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ContentError, coreFetcher, loadSnapshot } from './content';
 import { checkLinks, type LinkFetch, linkMetrics, linksOf } from './links';
+import { DirectoryServer } from './server';
 import { buildSite, HEADERS } from './site';
 
 /**
@@ -40,8 +41,33 @@ export async function checkLinksMain(fetchFn: LinkFetch = fetch as unknown as Li
   return broken ? 1 : 0;
 }
 
+/**
+ * Serving (P5-D3, P5-A2): civora-directory serve --core <core URL> --origin <https origin> [--port 8080]
+ *   [--interval <seconds, 300>] [--link-check <seconds, 86400; 0 = off>]
+ * The verified site in memory, rebuilt when the published set changes; the previous site kept when a build is refused.
+ */
+export async function serveMain(): Promise<number> {
+  const core = arg('core');
+  const origin = arg('origin');
+  if (!core || !origin) {
+    process.stderr.write('usage: civora-directory serve --core <core URL> --origin <https origin> [--port 8080] [--interval 300] [--link-check 86400]\n');
+    return 64;
+  }
+  const linkCheck = Number(arg('link-check') ?? 86_400);
+  const server = new DirectoryServer({
+    get: coreFetcher(core), origin, intervalSeconds: Number(arg('interval') ?? 300), linkCheckSeconds: linkCheck,
+    ...(linkCheck > 0 ? { linkFetch: fetch as unknown as LinkFetch } : {}),
+  });
+  const http = await server.start(Number(arg('port') ?? 8080));
+  const stop = () => http.close(() => process.exit(0));
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  return new Promise<number>(() => undefined); // runs until stopped
+}
+
 export async function main(): Promise<number> {
   if (process.argv[2] === 'check-links') return checkLinksMain();
+  if (process.argv[2] === 'serve') return serveMain();
   const core = arg('core');
   const origin = arg('origin');
   const out = arg('out');

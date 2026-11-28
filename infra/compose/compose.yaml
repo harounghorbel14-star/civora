@@ -227,6 +227,22 @@ services:
       redis: { condition: service_healthy }
       object-store: { condition: service_healthy }
 
+  directory:            # Phase 5 (doc phase-5/06): the public directory, generated from the core's signed content, served from memory
+    image: civora-directory:dev
+    restart: unless-stopped
+    command: ["serve", "--core", "http://core:3000", "--origin", "https://www.civora-cell.invalid", "--port", "8080", "--interval", "30", "--link-check", "0"]
+    ports: ["127.0.0.1:3002:8080"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      core: { condition: service_healthy }
+
 volumes:
   pg-public: {}
   pg-core: {}
