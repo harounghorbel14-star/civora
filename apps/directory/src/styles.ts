@@ -21,8 +21,11 @@ body { margin: 0; background: var(--bg-canvas); color: var(--text); line-height:
 html[dir="rtl"] body { line-height: 1.75; }
 a { color: var(--link); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.skip { position: absolute; inset-inline-start: -999px; inset-block-start: 0; background: var(--bg-surface); padding: .5rem 1rem; z-index: 10; }
-.skip:focus { inset-inline-start: 0; }
+/* Above the page until focused (P5-T3): a sideways offset (inset-inline -999px) made right-to-left pages scroll
+   horizontally, and clipping it to 1 px made it a target too small to hit (WCAG 2.5.8). */
+.skip { position: absolute; inset-inline-start: 0; inset-block-start: -10rem; background: var(--bg-surface); padding: .5rem 1rem; z-index: 10;
+  min-block-size: 44px; display: inline-flex; align-items: center; }
+.skip:focus { inset-block-start: 0; }
 .vh { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .top { display: flex; flex-wrap: wrap; gap: var(--space); align-items: center; justify-content: space-between;
   padding: .75rem 1.25rem; background: var(--bg-surface); border-block-end: 1px solid var(--border); }
@@ -30,8 +33,11 @@ a { color: var(--link); }
 .tagline { color: var(--text-2); margin-inline-start: .75rem; font-size: .9rem; }
 .top ul, .crumbs ol { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: 0; padding: 0; }
 .top a[aria-current] { font-weight: 700; color: var(--text); text-decoration: none; }
-.search { display: flex; gap: .4rem; align-items: center; }
-.search input { font: inherit; padding: .4rem .6rem; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); min-height: 44px; inline-size: 14rem; max-inline-size: 60vw; }
+/* Targets of at least 44 × 44 CSS px for the navigation and language links (WCAG 2.5.8 asks 24; 2.5.5 asks 44). */
+.top nav a, .crumbs a { display: inline-flex; align-items: center; min-block-size: 44px; min-inline-size: 44px; padding-inline: .25rem; }
+/* The field and its button wrap at narrow widths (reflow, WCAG 1.4.10). */
+.search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; max-inline-size: 100%; }
+.search input { font: inherit; padding: .4rem .6rem; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); min-height: 44px; flex: 1 1 12rem; min-inline-size: 0; max-inline-size: 22rem; }
 .search button { font: inherit; padding: .45rem 1rem; border-radius: var(--radius); border: 1px solid var(--brand); background: var(--brand); color: var(--on-brand); cursor: pointer; min-height: 44px; }
 .search button:hover { background: var(--brand-hover); }
 .crumbs { max-width: 52rem; margin: 0 auto; padding: .75rem 1.25rem 0; font-size: .9rem; }
@@ -44,9 +50,12 @@ h2 { font-size: 1.25rem; margin-block: 2rem .75rem; }
 h3 { font-size: 1.05rem; margin-block: 1rem .25rem; }
 .summary { font-size: 1.1rem; }
 .meta { color: var(--text-2); font-size: .9rem; }
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 1rem 0; }
+.facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: .35rem 1rem; margin: 1rem 0; }
 .facts dt { font-weight: 600; }
-.facts dd { margin: 0; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+/* Reflow (WCAG 1.4.10): at 320 CSS px (400 % zoom) a label above its value, nothing scrolls sideways. */
+@media (max-width: 30rem) { .facts { grid-template-columns: minmax(0, 1fr); } .facts dd { margin-block-end: .5rem; } }
+main, .crumbs, .foot { overflow-wrap: anywhere; }
 .parts li { margin-block: .4rem; }
 .cites { white-space: nowrap; }
 .cite, .sep { font-size: .8rem; vertical-align: super; }

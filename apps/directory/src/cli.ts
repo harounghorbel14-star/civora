@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { ContentError, coreFetcher, loadSnapshot } from './content';
+import { checkLinks, type LinkFetch, linkMetrics, linksOf } from './links';
+import { DirectoryServer } from './server';
 import { buildSite, HEADERS } from './site';
 
 /**
@@ -18,7 +20,54 @@ function arg(name: string): string | undefined {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
+/**
+ * Link checking (P5-T2): civora-directory check-links --core <core URL> [--metrics <file>]
+ * One JSON line per link that is not plainly reachable, a summary line, and the gauges for the monitoring stack.
+ * Exit 0 when every link answers over https (redirects are reported, not failures), 1 when one is broken.
+ */
+export async function checkLinksMain(fetchFn: LinkFetch = fetch as unknown as LinkFetch): Promise<number> {
+  const core = arg('core');
+  if (!core) {
+    process.stderr.write('usage: civora-directory check-links --core <core URL> [--metrics <file>]\n');
+    return 64;
+  }
+  const snap = await loadSnapshot(coreFetcher(core));
+  const results = await checkLinks(linksOf(snap), fetchFn);
+  for (const r of results.filter((x) => x.status !== 'ok')) process.stdout.write(`${JSON.stringify(r)}\n`);
+  const broken = results.filter((r) => r.status === 'broken').length;
+  process.stdout.write(`${JSON.stringify({ msg: 'links checked', checked: results.length, broken, redirected: results.filter((r) => r.status === 'redirected').length })}\n`);
+  const metrics = arg('metrics');
+  if (metrics) writeFileSync(metrics, linkMetrics(results, Date.now()), { mode: 0o644 });
+  return broken ? 1 : 0;
+}
+
+/**
+ * Serving (P5-D3, P5-A2): civora-directory serve --core <core URL> --origin <https origin> [--port 8080]
+ *   [--interval <seconds, 300>] [--link-check <seconds, 86400; 0 = off>]
+ * The verified site in memory, rebuilt when the published set changes; the previous site kept when a build is refused.
+ */
+export async function serveMain(): Promise<number> {
+  const core = arg('core');
+  const origin = arg('origin');
+  if (!core || !origin) {
+    process.stderr.write('usage: civora-directory serve --core <core URL> --origin <https origin> [--port 8080] [--interval 300] [--link-check 86400]\n');
+    return 64;
+  }
+  const linkCheck = Number(arg('link-check') ?? 86_400);
+  const server = new DirectoryServer({
+    get: coreFetcher(core), origin, intervalSeconds: Number(arg('interval') ?? 300), linkCheckSeconds: linkCheck,
+    ...(linkCheck > 0 ? { linkFetch: fetch as unknown as LinkFetch } : {}),
+  });
+  const http = await server.start(Number(arg('port') ?? 8080));
+  const stop = () => http.close(() => process.exit(0));
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  return new Promise<number>(() => undefined); // runs until stopped
+}
+
 export async function main(): Promise<number> {
+  if (process.argv[2] === 'check-links') return checkLinksMain();
+  if (process.argv[2] === 'serve') return serveMain();
   const core = arg('core');
   const origin = arg('origin');
   const out = arg('out');

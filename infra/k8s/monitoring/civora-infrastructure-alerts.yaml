@@ -160,3 +160,18 @@ spec:
           annotations:
             summary: "Some published procedures in {{ $labels.namespace }} were last verified more than 90 days ago."
             runbook: "docs/phase-5/04-integrity-and-freshness.md §4"
+        - alert: CivoraDirectoryLinksBroken
+          # P5-T2: a cited official source or online service no longer answers over https (link check job, doc phase-5/05).
+          expr: max by (namespace) (civora_directory_links_broken) > 0
+          for: 1d
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ $value }} link(s) cited by the published directory in {{ $labels.namespace }} are broken: editors must find the new address of the source and re-verify."
+            runbook: "docs/phase-5/05-content-quality-links-and-accessibility.md §2"
+        - alert: CivoraDirectoryLinkCheckNotRunning
+          expr: time() - max by (namespace) (civora_directory_links_last_run_timestamp_seconds) > 2 * 86400
+          for: 1h
+          labels: { severity: ticket }
+          annotations:
+            summary: "The directory's link check in {{ $labels.namespace }} has not completed a run for 2 days."
+            runbook: "docs/phase-5/05-content-quality-links-and-accessibility.md §2"

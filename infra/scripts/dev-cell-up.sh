@@ -74,6 +74,7 @@ chmod 755 .generated/keycloak-providers
 #    PROXY_CA=/path/ca.crt passes a TLS-inspecting proxy's CA as a build secret (never stored in the image).
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/core/Dockerfile" -t civora-core:dev "$here/.."
+  docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../apps/directory/Dockerfile" -t civora-directory:dev "$here/.."
 fi
 docker compose up -d --wait --wait-timeout 600
 # The catalogue's account on pg-public (Phase 5): made at first start; made here for volumes older than Phase 5.
@@ -143,6 +144,8 @@ check "openbao unsealed"                     "curl -fsS localhost:8200/v1/sys/he
 check "grafana requires login"               "test \"\$(curl -s -o /dev/null -w '%{http_code}' localhost:3001/api/dashboards/home)\" = 401"
 # Services directory (Phase 5, doc phase-5/01) on its own cluster, read through the least-privilege account.
 check "catalogue: published services answer 200 (from pg-public)" "curl -fsS localhost:3000/v1/services | grep -q '^\['"
+check "directory: the generated site is served (verified build loaded, ar/fr/en index pages, strict CSP)" \
+  "curl -fsS localhost:3002/healthz && curl -fsS localhost:3002/metrics | grep -qx 'civora_directory_site_loaded 1' && for l in ar fr en; do curl -fsS -D - -o /dev/null localhost:3002/\$l/services/ | grep -qi \"^content-security-policy: default-src 'none'\" || exit 1; done"
 check "catalogue schema on pg-public only, migrated on its own table" \
   "docker compose exec -T pg-public psql -U civora_public -d civora_public -Atc \"select count(*) from pg_namespace where nspname = 'catalogue'\" | grep -qx 1 && docker compose exec -T pg-public psql -U civora_public -d civora_public -Atc 'select count(*) > 0 from schema_migrations_public' | grep -qx t && docker compose exec -T pg-core psql -U civora_core -d civora_core -Atc \"select count(*) from pg_namespace where nspname = 'catalogue'\" | grep -qx 0"
 app_public() { docker compose exec -T -e PGPASSWORD="$PG_PUBLIC_APP_PASSWORD" pg-public psql -h 127.0.0.1 -U civora_core_app -d civora_public -v ON_ERROR_STOP=1 -Atc "$1"; }

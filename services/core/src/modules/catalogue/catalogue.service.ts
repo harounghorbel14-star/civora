@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { b64u, pkcs11Signer, type Pkcs11Signer } from '@civora/credentials';
 import type { JWK } from 'jose';
 import { CatalogueError, type CatalogueRepository, type PublishedService } from './catalogue.repository';
+import { blocking, CHECKLIST, contentQa, type Finding } from './content-qa';
 import { CONTENT_TYP, verifyContent } from './content-signature';
 import { IntegrityMonitor } from './integrity';
 
@@ -181,11 +182,28 @@ export class Catalogue {
     await this.repo.requestChanges(serviceId, version, e.personId, comment);
   }
 
-  /** Four-eyes approval: the database refuses the author; the canonical content is signed in the HSM first. */
-  async approve(e: Editor, serviceId: string, version: number): Promise<{ content_digest: string; signature: string }> {
-    this.require(e, ROLES.approver);
+  /** The content QA checklist (P5-T1) for one version: what blocks its approval and what the reviewers confirm by eye. */
+  async qa(e: Editor, serviceId: string, version: number): Promise<{ findings: Finding[]; checklist: typeof CHECKLIST }> {
+    if (!e.roles.includes(ROLES.editor) && !e.roles.includes(ROLES.approver)) this.require(e, ROLES.editor);
+    this.require(e, e.roles.includes(ROLES.editor) ? ROLES.editor : ROLES.approver);
     const canonical = await this.repo.canonical(serviceId, version);
     if (!canonical) throw new CatalogueError('not-found', 'no such version');
+    return { findings: await this.findings(canonical), checklist: CHECKLIST };
+  }
+
+  private async findings(canonical: string): Promise<Finding[]> {
+    const ids = [...new Set((JSON.parse(canonical).requirements ?? []).flatMap((r: { sources?: string[] }) => r.sources ?? []))] as string[];
+    return contentQa(canonical, await this.repo.sources(ids), new Date().toISOString().slice(0, 10));
+  }
+
+  /** Four-eyes approval: the database refuses the author; the content QA must pass; the canonical content is signed in the HSM. */
+  async approve(e: Editor, serviceId: string, version: number): Promise<{ content_digest: string; signature: string }> {
+    this.require(e, ROLES.approver);
+    this.hsm(); // a cell without the content key refuses approvals before anything else (doc phase-5/01 §4)
+    const canonical = await this.repo.canonical(serviceId, version);
+    if (!canonical) throw new CatalogueError('not-found', 'no such version');
+    const blocks = blocking(await this.findings(canonical));
+    if (blocks.length) throw new CatalogueError('invalid', `content QA: ${blocks.map((f) => `${f.rule} (${f.where})`).join('; ')}`);
     const signer = await this.key();
     const header = b64u(JSON.stringify({ alg: 'ES256', kid: this.hsm().kid, typ: CONTENT_TYP }));
     const sig = b64u(await signer.sign(Buffer.from(`${header}.${b64u(canonical)}`, 'ascii')));
