@@ -44,6 +44,20 @@ label="chart with the services directory (staging values): server dry-run"
 run bash -c "helm template civora-core '$root/infra/helm/civora-core' --kube-version 1.33.4 -n $ns -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$fake_digest $cat_args --set catalogue.editorTenant=validation-only | psa_apply $ns"
 label="chart refuses the services directory without its migration owner, or (staging) without the editors' institution"
 run bash -c "! helm template x '$root/infra/helm/civora-core' --kube-version 1.33.4 -f '$root/infra/helm/civora-core/values-local.yaml' --set catalogue.databaseSecret.name=a >/dev/null 2>&1 && ! helm template x '$root/infra/helm/civora-core' --kube-version 1.33.4 -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$fake_digest $cat_args >/dev/null 2>&1"
+# The public directory (Phase 5, doc phase-5/06): its own chart, deployed next to the core.
+d="$root/infra/helm/civora-directory"
+label="directory chart: helm lint (local, staging)"; run bash -c "helm lint '$d' -f '$d/values-local.yaml' >/dev/null && helm lint '$d' -f '$d/values-staging.yaml' --set image.digest=$fake_digest >/dev/null"
+label="directory chart refuses staging without an image digest, an http origin, an origin with a path"
+run bash -c "! helm template x '$d' --kube-version 1.33.4 -f '$d/values-staging.yaml' >/dev/null 2>&1 && ! helm template x '$d' --kube-version 1.33.4 -f '$d/values-local.yaml' --set origin=http://www.civora-cell.invalid >/dev/null 2>&1 && ! helm template x '$d' --kube-version 1.33.4 -f '$d/values-local.yaml' --set origin=https://www.civora-cell.invalid/x >/dev/null 2>&1"
+for v in local staging; do
+  digest_arg=""; [[ "$v" != "local" ]] && digest_arg="--set image.digest=$fake_digest"
+  label="directory chart values-$v: server dry-run"
+  run bash -c "helm template civora-directory '$d' --kube-version 1.33.4 -n $ns -f '$d/values-$v.yaml' $digest_arg | psa_apply $ns"
+done
+label="directory network policy: in from the gateway and monitoring; out to DNS, the core, and public HTTPS only for the link check"
+run bash -c "helm template x '$d' --kube-version 1.33.4 -f '$d/values-staging.yaml' --set image.digest=$fake_digest | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; e=p['egress']; assert [f['namespaceSelector']['matchLabels']['kubernetes.io/metadata.name'] for f in p['ingress'][0]['from']]==['ingress','observability']; assert len(e)==3 and e[1]['ports']==[{'port':3000,'protocol':'TCP'}] and e[2]['ports']==[{'port':443,'protocol':'TCP'}] and '10.0.0.0/8' in e[2]['to'][0]['ipBlock']['except']\" && helm template x '$d' --kube-version 1.33.4 -f '$d/values-local.yaml' | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; assert len(p['egress'])==2, 'no internet without the link check'\""
+label="core network policy lets the directory's pods in"
+run bash -c "helm template x '$root/infra/helm/civora-core' --kube-version 1.33.4 -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$fake_digest | grep -A2 'podSelector:   # a pod of the cell' | grep -q 'app.kubernetes.io/name: civora-directory'"
 for m in pg-core pg-public; do
   label="infra/k8s/local/$m.yaml: server dry-run"; run bash -c "docker exec -i $name kubectl -n $ns apply --dry-run=server -f - < '$root/infra/k8s/local/$m.yaml'"
 done
@@ -81,6 +95,8 @@ for _ in $(seq 1 30); do pod docker.io/library/busybox | dry | grep -q 'denied' 
 label="image policy: pinned image from the cell registry allowed"; run bash -c "$(declare -f pod dry); pod '$good' | dry"
 label="image policy: chart (staging values, digest) allowed"
 run bash -c "helm template civora-core '$root/infra/helm/civora-core' --kube-version 1.33.4 -n $pol_ns -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$digest -s templates/deployment.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f -"
+label="image policy: directory chart (staging values, digest) allowed; the same chart by tag denied"
+run bash -c "helm template civora-directory '$root/infra/helm/civora-directory' --kube-version 1.33.4 -n $pol_ns -f '$root/infra/helm/civora-directory/values-staging.yaml' --set image.digest=$digest -s templates/deployment.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f - && ! helm template civora-directory '$root/infra/helm/civora-directory' --kube-version 1.33.4 -n $pol_ns -f '$root/infra/helm/civora-directory/values-local.yaml' --set image.repository=registry.staging.civora.invalid/civora/directory -s templates/deployment.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f - 2>/dev/null"
 label="image policy: pg-router (staging values, mirrored by digest) allowed"
 run bash -c "helm template pg-router '$root/infra/helm/pg-router' --kube-version 1.33.4 -n $pol_ns -f '$root/infra/helm/pg-router/values-staging.yaml' -s templates/deployment.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f -"
 label="image policy: pg-router with default values (Docker Hub) denied"

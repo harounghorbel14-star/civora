@@ -9,7 +9,8 @@
 # The staging acceptance criterion (< 2 h) needs those; see docs/phase-2/16-infrastructure-plan.md §16.7.
 #
 # Usage: infra/scripts/deploy-from-scratch.sh [--keep]
-#   Needs: docker (privileged containers), helm >= 3.18. The civora-core:dev image must exist (dev-cell-up.sh builds it).
+#   Needs: docker (privileged containers), helm >= 3.18. The civora-core:dev and civora-directory:dev images must exist
+#   (dev-cell-up.sh builds them).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 name=civora-k3s-rehearsal
@@ -26,7 +27,7 @@ docker rm -f "$name" >/dev/null 2>&1 || true
 # 1. Cluster. Air-gapped by design (as a bank on-premises install would be): the node pulls nothing;
 #    every image is pulled once by the host and imported into the node's containerd.
 system_images=(rancher/mirrored-pause:3.6 rancher/mirrored-coredns-coredns:1.12.3 rancher/local-path-provisioner:v0.0.31 rancher/mirrored-library-busybox:1.36.1)
-app_images=(civora-core:dev postgres:16-alpine)
+app_images=(civora-core:dev civora-directory:dev postgres:16-alpine)
 for i in "${system_images[@]}" postgres:16-alpine "$k3s_image"; do docker image inspect "$i" >/dev/null 2>&1 || docker pull -q "$i" >/dev/null; done
 docker save "${system_images[@]}" "${app_images[@]}" -o "$work/images.tar"
 stamp "starting k3s ($k3s_image)"
@@ -82,15 +83,21 @@ catalogue_args=(--set catalogue.databaseSecret.name=civora-catalogue-db --set ca
 helm upgrade --install civora-core "$root/infra/helm/civora-core" -n "$ns" \
   -f "$root/infra/helm/civora-core/values-local.yaml" "${catalogue_args[@]}" --wait --timeout 5m >/dev/null
 stamp "civora-core deployed"
+# The public directory (Phase 5, doc phase-5/06): reads the core through both network policies and becomes ready only
+# once a verified site is built.
+helm upgrade --install civora-directory "$root/infra/helm/civora-directory" -n "$ns" \
+  -f "$root/infra/helm/civora-directory/values-local.yaml" --wait --timeout 5m >/dev/null \
+  || { kc -n "$ns" get pods -l app.kubernetes.io/name=civora-directory; kc -n "$ns" logs deploy/civora-directory --tail=20; exit 1; }
+stamp "civora-directory deployed"
 
 # 5. Smoke tests from an allowed namespace and from a denied one (network policy enforcement)
 fail=0
-probe() { # namespace path
+probe() { # namespace path [service]
   kc -n "$1" run "probe-$RANDOM" --rm -i --restart=Never --image=postgres:16-alpine --image-pull-policy=IfNotPresent \
-    --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"p","image":"postgres:16-alpine","imagePullPolicy":"IfNotPresent","command":["wget","-qO-","-T","5","http://civora-core.'"$ns"'.svc'"$2"'"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>/dev/null
+    --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"p","image":"postgres:16-alpine","imagePullPolicy":"IfNotPresent","command":["wget","-qO-","-T","5","http://'"${3:-civora-core}"'.'"$ns"'.svc'"$2"'"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>/dev/null
 }
-check() { if ( eval "$2" ) >/dev/null 2>&1; then   # subshell: an "exit" inside a check must not end the script
-  echo "  ok   $1"; else echo "  FAIL $1"; fail=1; fi; }
+check() { local out; if out=$( ( eval "$2" ) 2>&1 ); then   # subshell: an "exit" inside a check must not end the script
+  echo "  ok   $1"; else echo "  FAIL $1"; echo "$out" | tail -8 | sed 's/^/       /'; fail=1; fi; }
 echo "Smoke tests:"
 check "health: database up (from allowed namespace)" "probe civora-smoke /health | grep -q '\"database\":\"up\"'"
 check "locales: ar-TN is rtl"                        "probe civora-smoke /v1/meta/locales | grep -q '\"dir\":\"rtl\"'"
@@ -102,6 +109,14 @@ check "catalogue migrated on pg-public only, on its own table" \
 # (as the account over the pod's local socket: its grants are what is checked; the core's login is checked above)
 check "catalogue: the application account reads published content, not drafts" \
   "kc -n $ns exec pg-public-0 -- psql -U civora_core_app -d civora_public -v ON_ERROR_STOP=1 -Atc 'select count(*) from catalogue.published_version' && ! kc -n $ns exec pg-public-0 -- psql -U civora_core_app -d civora_public -v ON_ERROR_STOP=1 -Atc 'select 1 from catalogue.service_version limit 1'"
+# (each probe's output is captured before grep: grep -q ending a pipe early would fail the probe under pipefail)
+check "directory: 2 replicas ready, each serving a verified site built from the core (read through both network policies)" \
+  "kc -n $ns get deploy civora-directory -o jsonpath='{.status.readyReplicas}' | grep -qx 2 && m=\$(probe civora-smoke /metrics civora-directory) && { grep -qx 'civora_directory_site_loaded 1' <<<\"\$m\" || { echo \"ready: \$(kc -n $ns get deploy civora-directory -o jsonpath='{.status.readyReplicas}')\"; head -c 400 <<<\"\$m\"; exit 1; }; }"
+check "directory: the index in ar/fr/en and its offices page, from an allowed namespace" \
+  "for l in ar:ar-TN fr:fr-TN en:en; do p=\${l%%:*}; page=\$(probe civora-smoke /\$p/services/ civora-directory) && grep -q \"<html lang=\\\"\${l#*:}\\\"\" <<<\"\$page\" || { echo \"\$p services\"; exit 1; }; page=\$(probe civora-smoke /\$p/offices/ civora-directory) && grep -q '<html' <<<\"\$page\" || { echo \"\$p offices\"; exit 1; }; done"
+check "directory: network policy blocks other namespaces" "! probe default /fr/services/ civora-directory"
+check "directory: no way to the databases (egress allows the core only)" \
+  "kc -n $ns exec deploy/civora-directory -- node -e \"const s=require('net').connect(5432,'pg-core');s.setTimeout(4000,()=>process.exit(0));s.on('connect',()=>process.exit(1));s.on('error',()=>process.exit(0))\""
 check "2 replicas ready, non-root, read-only rootfs" "kc -n $ns get deploy civora-core -o jsonpath='{.status.readyReplicas}' | grep -qx 2 && kc -n $ns get deploy civora-core -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}' | grep -qx true"
 check "restricted pod security admission"           "kc get ns $ns -o jsonpath='{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}' | grep -qx restricted"
 

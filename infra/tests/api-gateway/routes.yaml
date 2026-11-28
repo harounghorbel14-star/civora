@@ -80,6 +80,43 @@ routes:
     plugins:
       limit-count: { count: 20, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
+  # --- Government Services Directory (Phase 5 docs 03 and 06): one origin for the static pages and the web app. ---
+  # The static pages come from civora-directory (GET and HEAD only). Search and the error report need a server and are
+  # the web app's: their exact paths win over the directory's prefixes. Each keeps its own referrer policy (the global
+  # rule's no-referrer would make a script-free form post carry `Origin: null`, which Next refuses; doc phase-5/03 §4).
+  - id: directory-pages
+    uris: [/ar/services, /ar/services/*, /fr/services, /fr/services/*, /en/services, /en/services/*,
+           /ar/offices, /ar/offices/*, /fr/offices, /fr/offices/*, /en/offices, /en/offices/*,
+           /assets/directory.css, /sitemap.xml, /robots.txt]
+    methods: [GET, HEAD]
+    priority: 10
+    plugins:                         # a page and its stylesheet; generous for many people behind one address
+      limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      response-rewrite: { headers: { set: { Referrer-Policy: strict-origin-when-cross-origin } } }
+    upstream: { type: roundrobin, nodes: { "@DIRECTORY@": 1 } }
+  - id: directory-search-and-report-pages
+    uris: [/ar/services/search, /fr/services/search, /en/services/search, /ar/services/report, /fr/services/report, /en/services/report]
+    methods: [GET, HEAD]
+    priority: 20
+    plugins:                         # each search asks the core
+      limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      response-rewrite: { headers: { set: { Referrer-Policy: same-origin } } }
+    upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
+  # An error report is anonymous: few per client address (doc phase-5/03 §3, "too many reports").
+  - id: directory-report-submissions
+    uris: [/ar/services/report, /fr/services/report, /en/services/report]
+    methods: [POST]
+    priority: 20
+    plugins:
+      limit-count: { count: 10, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      response-rewrite: { headers: { set: { Referrer-Policy: same-origin } } }
+    upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
+  - id: web-static
+    uri: /_next/static/*             # the web app's styles and scripts (content-hashed file names)
+    methods: [GET, HEAD]
+    plugins:
+      limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
   - id: api-v1
     uri: /v1/*
     methods: [GET, POST, PUT, PATCH, DELETE]

@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "civora-directory.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-directory.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "civora-directory.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-directory.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-directory.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- if .Values.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "civora-directory.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-directory.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels: {{- include "civora-directory.selector" . | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Default deny for the release's pods, then explicit allows (ADR-013): the gateway and monitoring in; the core and, for
+# the link check, public HTTPS addresses out. Nothing else: no database, no Keycloak, no other pod of the cell.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "civora-directory.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-directory.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-directory.selector" . | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  {{- if or .Values.networkPolicy.ingressFromNamespaces .Values.networkPolicy.metricsFromNamespaces }}
+  ingress:
+    - from:
+        {{- range concat .Values.networkPolicy.ingressFromNamespaces .Values.networkPolicy.metricsFromNamespaces }}
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+        {{- end }}
+      ports:
+        - { port: http, protocol: TCP }
+  {{- else }}
+  ingress: []   # no namespace allowed: deny all ingress rather than an empty "from" (which would allow all)
+  {{- end }}
+  egress:
+    - to:   # DNS
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:   # the core: the published set and its signatures (read-only, public routes)
+        - podSelector:
+            matchLabels: {{- toYaml .Values.networkPolicy.corePodSelector | nindent 14 }}
+          namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.networkPolicy.coreNamespace }} } }
+      ports:
+        - { port: {{ .Values.networkPolicy.corePort }}, protocol: TCP }
+    {{- if .Values.linkCheck.enabled }}
+    - to:   # the link check of the official sources (P5-T2): HTTPS to public addresses only
+        - ipBlock:
+            cidr: {{ .Values.linkCheck.egressCidr }}
+            except: {{- toYaml .Values.linkCheck.egressExcept | nindent 14 }}
+      ports:
+        - { port: 443, protocol: TCP }
+    {{- end }}
+{{- end }}

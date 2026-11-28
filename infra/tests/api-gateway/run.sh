@@ -10,7 +10,10 @@
 #   5. the admin API does not exist on the data plane (port 9180 refuses);
 #   6. no version in the Server header; a request id is added for tracing; security headers present;
 #   7. credential stuffing: login submissions and token requests limited per client across accounts; Keycloak's admin
-#      API not routed; public registration limited per client (Phase 3 doc 03).
+#      API not routed; public registration limited per client (Phase 3 doc 03);
+#   9. the Government Services Directory under the same origin (Phase 5 docs 03 and 06): the static pages from
+#      civora-directory (built from this core's catalogue, verified), search and the error report from the web app
+#      (a stub stands for it here: the web app has no image yet), each with its referrer policy and its limit.
 # Needs docker, curl, python3. Synthetic data only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -18,9 +21,10 @@ apisix_image="docker.io/apache/apisix@sha256:9a7e45dc943fbf10ec916d1232bae4cda93
 keycloak_image="docker.io/keycloak/keycloak@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332" # 26.8.1
 curl_image="docker.io/curlimages/curl@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40" # 8.17.0
 core_image="${CORE_IMAGE:-civora-core:dev}"
+directory_image="${DIRECTORY_IMAGE:-civora-directory:dev}"
 net=civora-gw-test; work="$(mktemp -d)"; start=$(date +%s)
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
-remove() { docker rm -f gw-apisix gw-core gw-db gw-keycloak >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
+remove() { docker rm -f gw-apisix gw-core gw-db gw-keycloak gw-directory gw-web >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 cleanup() { [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
 trap cleanup EXIT
 fail=0
@@ -31,7 +35,21 @@ db_pw=$(rnd 24); kc_pw=$(rnd 24); client_secret=$(rnd 32)
 
 # Application and its database.
 docker run -d --name gw-db --network "$net" -e POSTGRES_PASSWORD="$db_pw" -e POSTGRES_USER=civora_core -e POSTGRES_DB=civora_core postgres:16-alpine >/dev/null
-docker run -d --name gw-core --network "$net" -e CIVORA_ENV=dev -e DATABASE_URL="postgres://civora_core:$db_pw@gw-db:5432/civora_core" "$core_image" >/dev/null
+# The catalogue (Phase 5) in its own database, with its own migrations, so the directory has a real (empty) published
+# set to build from. One server is enough for routing; a cell puts it on the pg-public cluster.
+for _ in $(seq 1 60); do docker exec gw-db pg_isready -U civora_core -d civora_core -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 30); do docker exec gw-db createdb -U civora_core -h 127.0.0.1 civora_public 2>/dev/null && break; sleep 1; done
+public_url="postgres://civora_core:$db_pw@gw-db:5432/civora_public"
+docker run --rm --network "$net" -e DATABASE_URL="$public_url" "$core_image" node node_modules/node-pg-migrate/bin/node-pg-migrate.js up \
+  --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_public --check-order >/dev/null
+docker run -d --name gw-core --network "$net" -e CIVORA_ENV=dev -e DATABASE_URL="postgres://civora_core:$db_pw@gw-db:5432/civora_core" \
+  -e CATALOGUE_DATABASE_URL="$public_url" "$core_image" >/dev/null
+# The directory, reading this core inside the cell; the link check is off (no internet access in a test).
+docker run -d --name gw-directory --network "$net" "$directory_image" serve --core http://gw-core:3000 \
+  --origin https://www.civora-cell.invalid --port 8080 --interval 10 --link-check 0 >/dev/null
+# A stub for the web app (it has no image yet): answers with what it received and the web app's referrer policy.
+docker run -d --name gw-web --network "$net" --entrypoint node "$directory_image" -e "require('http').createServer((q, s) => {
+  s.writeHead(200, { 'content-type': 'text/plain', 'referrer-policy': 'same-origin' }); s.end('web app: ' + q.method + ' ' + q.url); }).listen(3001)" >/dev/null
 # Identity provider (development mode is enough to issue real signed tokens).
 docker run -d --name gw-keycloak --network "$net" -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$kc_pw" \
   -e KC_HOSTNAME=http://gw-keycloak:8080 "$keycloak_image" start-dev >/dev/null
@@ -47,13 +65,16 @@ stamp "core, database and Keycloak up (realm civora-test, confidential client b2
 # Gateway: the CIVORA route file, rendered with this run's addresses.
 cp "$here/config.yaml" "$work/config.yaml"
 sed -e "s#@CORE@#gw-core:3000#g" -e "s#@KEYCLOAK@#gw-keycloak:8080#g" -e "s#@ISSUER@#http://gw-keycloak:8080/realms/civora-test#g" \
-    -e "s#@CLIENT_SECRET@#$client_secret#g" "$here/routes.yaml" > "$work/apisix.yaml"
+    -e "s#@CLIENT_SECRET@#$client_secret#g" \
+    -e "s#@DIRECTORY@#gw-directory:8080#g" -e "s#@WEB@#gw-web:3001#g" "$here/routes.yaml" > "$work/apisix.yaml"
 chmod 644 "$work"/*.yaml
 docker run -d --name gw-apisix --network "$net" -v "$work/config.yaml:/usr/local/apisix/conf/config.yaml:ro" \
   -v "$work/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro" "$apisix_image" >/dev/null
 gw() { docker run --rm --network "$net" "$curl_image" -s "$@"; }
 for _ in $(seq 1 60); do [ "$(gw -o /dev/null -w '%{http_code}' http://gw-apisix:9080/health)" = 200 ] && break; sleep 2; done
 stamp "gateway up"
+for _ in $(seq 1 60); do docker exec gw-directory wget -qO /dev/null http://127.0.0.1:8080/healthz 2>/dev/null && break; sleep 2; done
+stamp "directory built and served"
 token() { gw -X POST -d grant_type=client_credentials -d client_id=b2b-test -d "client_secret=$client_secret" \
   http://gw-keycloak:8080/realms/civora-test/protocol/openid-connect/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'; }
 tok=$(token)
@@ -104,6 +125,23 @@ check "8. every declared route is rate limited per client address (Phase 3 doc 1
   "python3 -c \"import yaml,sys; r=yaml.safe_load(open('$here/routes.yaml'))['routes']; m=[x['id'] for x in r if 'limit-count' not in (x.get('plugins') or {})]; print('without a limit:', m); sys.exit(1 if m else 0)\""
 check "7. account recovery is public but limited per client: 10 requests in 10 minutes, the 11th gets 429" \
   "n=0; for i in \$(seq 1 15); do c=\$(code -X POST -H 'content-type: application/json' --data '{}' http://gw-apisix:9080/v1/recovery); [ \$c = 429 ] && break; [ \$c = 401 ] && { echo 'token demanded'; exit 1; }; n=\$((n+1)); done; echo \"passed on: \$n\"; [ \$n = 10 ]"
+# 9. The directory under one origin (Phase 5 docs 03 and 06).
+page=$(gw -D - http://gw-apisix:9080/fr/services/ | tr -d '\r')
+check "9. the directory's index is served through the gateway in ar/fr/en, with its offices page (200)" \
+  "for l in ar fr en; do for p in services offices; do c=\$(code http://gw-apisix:9080/\$l/\$p/); [ \$c = 200 ] || { echo \"/\$l/\$p/: \$c\"; exit 1; }; done; done"
+check "9. a directory page: HTML from the directory, its strict CSP, HSTS from the gateway, its own referrer policy" \
+  "echo \"\$page\" | grep -qi '^content-type: text/html' && echo \"\$page\" | grep -qi \"^content-security-policy: .*script-src 'none'\" && echo \"\$page\" | grep -qi '^strict-transport-security: max-age=63072000' && echo \"\$page\" | grep -qi '^referrer-policy: strict-origin-when-cross-origin' && echo \"\$page\" | grep -q 'lang=\"fr-TN\"'"
+check "9. one address per page: /fr/services answers 301 to /fr/services/" \
+  "[ \"\$(gw -o /dev/null -w '%{http_code} %{redirect_url}' http://gw-apisix:9080/fr/services)\" = '301 http://gw-apisix:9080/fr/services/' ]"
+check "9. the stylesheet (text/css), the sitemap and robots.txt come from the directory" \
+  "gw -D - -o /dev/null http://gw-apisix:9080/assets/directory.css | grep -qi '^content-type: text/css' && [ \$(code http://gw-apisix:9080/sitemap.xml) = 200 ] && gw http://gw-apisix:9080/robots.txt | grep -q '^Sitemap: https://www.civora-cell.invalid/sitemap.xml'"
+check "9. search goes to the web app, not to the static files, and keeps its referrer policy (same-origin)" \
+  "out=\$(gw -D - 'http://gw-apisix:9080/fr/services/search?q=acte' | tr -d '\r'); echo \"\$out\" | grep -q '^web app: GET /fr/services/search?q=acte' && echo \"\$out\" | grep -qi '^referrer-policy: same-origin'"
+check "9. the report page and the web app's static files go to the web app" \
+  "gw 'http://gw-apisix:9080/ar/services/report?code=TN-CIV-001&v=1&slug=x' | grep -q '^web app: GET /ar/services/report' && gw http://gw-apisix:9080/_next/static/chunks/app.js | grep -q '^web app: GET /_next/static/'"
+check "9. the static pages take no POST (404 at the gateway)" "[ \$(code -X POST http://gw-apisix:9080/fr/services/) = 404 ]"
+check "9. error reports are anonymous but limited per client: 10 in 10 minutes, the 11th gets 429" \
+  "n=0; for i in \$(seq 1 15); do c=\$(code -X POST -d 'message=une erreur' http://gw-apisix:9080/fr/services/report); [ \$c = 429 ] && break; [ \$c = 200 ] || { echo \"request \$i: \$c\"; exit 1; }; n=\$((n+1)); done; echo \"passed on: \$n\"; [ \$n = 10 ]"
 check "gateway process runs as a non-root user" "[ \"\$(docker exec gw-apisix id -u)\" != 0 ]"
 stamp "done (fail=$fail)"
 exit $fail

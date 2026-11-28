@@ -63,7 +63,7 @@ spec:
   podSelector:
     matchLabels: {{- include "civora-core.selector" . | nindent 6 }}
   policyTypes: ["Ingress", "Egress"]
-  {{- if or .Values.networkPolicy.ingressFromNamespaces .Values.networkPolicy.metricsFromNamespaces }}
+  {{- if or .Values.networkPolicy.ingressFromNamespaces .Values.networkPolicy.metricsFromNamespaces .Values.networkPolicy.ingressFromPods }}
   ingress:
     - from:
         {{- range .Values.networkPolicy.ingressFromNamespaces }}
@@ -71,6 +71,10 @@ spec:
         {{- end }}
         {{- range .Values.networkPolicy.metricsFromNamespaces }}
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+        {{- end }}
+        {{- range .Values.networkPolicy.ingressFromPods }}
+        - podSelector:   # a pod of the cell in the release's namespace (e.g. civora-directory, Phase 5)
+            matchLabels: {{- toYaml . | nindent 14 }}
         {{- end }}
       ports:
         - { port: http, protocol: TCP }

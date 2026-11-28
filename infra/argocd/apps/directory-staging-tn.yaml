@@ -1,0 +1,23 @@
+# Staging TN public directory (Phase 5, doc phase-5/06), next to civora-core in the cell's namespace. Argo CD pulls from
+# Git (no CI credentials into the cluster). The release pipeline updates values-staging.yaml image.digest via pull
+# request; Argo CD syncs after merge. The namespace is created and labelled by civora-core-staging-tn.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: civora-directory-staging-tn
+  namespace: argocd
+  finalizers: ["resources-finalizer.argocd.argoproj.io"]
+spec:
+  project: civora-tn
+  source:
+    repoURL: https://github.com/harounghorbel14-star/civora.git
+    targetRevision: main
+    path: infra/helm/civora-directory
+    helm:
+      valueFiles: ["values.yaml", "values-staging.yaml"]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: civora-tn
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["ServerSideApply=true"]

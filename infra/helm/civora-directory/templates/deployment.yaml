@@ -1,0 +1,93 @@
+{{- include "civora-directory.checks" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "civora-directory.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-directory.labels" . | nindent 4 }}
+  annotations: {{- include "civora-directory.checkovSkips" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "civora-directory.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-directory.labels" . | nindent 8 }}
+      annotations:
+        {{- include "civora-directory.checkovSkips" . | nindent 8 }}
+        {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "civora-directory.name" . }}
+      automountServiceAccountToken: false
+      securityContext:   # Restricted Pod Security Standard (ADR-013)
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      {{- if .Values.topologySpreadAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "civora-directory.selector" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: directory
+          image: {{ include "civora-directory.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          # The site lives in memory and is replaced whole, only by a build whose every signature verified (doc
+          # phase-5/06 §1): nothing is written to disk.
+          args:
+            - serve
+            - --core
+            - {{ .Values.core.url | quote }}
+            - --origin
+            - {{ .Values.origin | quote }}
+            - --port
+            - {{ .Values.service.targetPort | quote }}
+            - --interval
+            - {{ .Values.core.intervalSeconds | quote }}
+            - --link-check
+            - {{ ternary .Values.linkCheck.intervalSeconds 0 .Values.linkCheck.enabled | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+          env:
+            - name: NODE_ENV
+              value: production
+          # Liveness is the process (a TCP connect): a pod whose first build was refused stays alive and keeps retrying,
+          # but is not ready; /healthz answers 200 only while a verified site is being served.
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
