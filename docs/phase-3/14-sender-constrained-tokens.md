@@ -49,7 +49,7 @@ session and die with it.
 |---|---|
 | `token-verifier.ts` | a token with `typ` DPoP must carry `cnf.jkt` (a 43-character thumbprint); a Bearer token must not; any other `cnf` is refused; `azp` is returned as the client |
 | `dpop.ts` | `verifyDpopProof`: refuses a header key with private parts; signature with the embedded key (ES256, ES384, PS256, RS256, EdDSA), `typ` `dpop+jwt`; key thumbprint = `cnf.jkt`; `htm` = method; `htu` (query and fragment ignored) = one of the core's public base URLs + path; `iat` within ±60 s; `ath` = SHA-256 of the token; `jti` 8–256 characters and **never seen before** |
-| `identity.guard.ts` | a bound token is accepted only with the `DPoP` scheme and a valid proof; a bearer token from a client that must use DPoP (`DPOP_REQUIRED_CLIENTS`, default `civora-web,civora-mobile`) is refused; refusals carry `WWW-Authenticate: DPoP` with the allowed algorithms |
+| `identity.guard.ts` | a bound token is accepted only with the `DPoP` scheme and a valid proof; a bearer token from a client that must use DPoP (`DPOP_REQUIRED_CLIENTS`, default `civora-web,civora-mobile,civora-staff-web`) is refused; refusals carry `WWW-Authenticate: DPoP` with the allowed algorithms |
 | migration `iam-dpop-jti` | `iam.dpop_jti` (digest of key thumbprint + `jti`, expiry; row-level security on) and `iam.claim_dpop_jti(digest, ttl)`: insert-if-absent, returns false on a replay, sweeps at most 200 expired rows per call. Proofs live 60 s, so rows live 120 s |
 
 `CORE_PUBLIC_URLS` lists the base URLs the core is reached under (the proofs' `htu`); without it (dev, test), the

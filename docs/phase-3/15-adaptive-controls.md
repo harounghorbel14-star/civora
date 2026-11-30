@@ -33,7 +33,7 @@ once, and the security page, where the person can end every other session (doc 0
 | Other DPoP clients (the mobile app, when built) | the thumbprint of the app's DPoP key, which never leaves the device | device-key | the request's User-Agent |
 | Everything else (staff and test clients today) | the browser family | browser | the request's User-Agent |
 
-The forwarded headers are trusted only from a forwarding client (`CONTEXT_FORWARDING_CLIENTS`, default `civora-web`)
+The forwarded headers are trusted only from a forwarding client (`CONTEXT_FORWARDING_CLIENTS`, default `civora-web,civora-staff-web`, the web app's two clients)
 **and** only on a DPoP-bound token: the proof shows the request comes from the web app's server, which alone holds the
 session's key (doc 14). A bearer token claiming to be the web app, or any other client, cannot set them.
 

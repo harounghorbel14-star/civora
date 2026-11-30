@@ -12,14 +12,14 @@ export class DpopError extends Error {}
 export interface DpopConfig {
   /** Base URLs the core is reached under (CORE_PUBLIC_URLS); empty: the request's own scheme and host (dev, test). */
   publicUrls: string[];
-  /** Clients whose tokens must be bound (DPOP_REQUIRED_CLIENTS; default civora-web and civora-mobile): a Bearer token from them is refused. */
+  /** Clients whose tokens must be bound (DPOP_REQUIRED_CLIENTS; default civora-web, civora-mobile and civora-staff-web): a Bearer token from them is refused. */
   requiredClients: Set<string>;
 }
 
 export function loadDpopConfig(env: NodeJS.ProcessEnv = process.env): DpopConfig {
   const publicUrls = (env.CORE_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
   for (const u of publicUrls) if (!/^https?:\/\/[^/]+$/.test(u)) throw new Error(`CORE_PUBLIC_URLS: ${u} is not a base URL`);
-  const requiredClients = new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-web,civora-mobile').split(',').map((s) => s.trim()).filter(Boolean));
+  const requiredClients = new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-web,civora-mobile,civora-staff-web').split(',').map((s) => s.trim()).filter(Boolean));
   return { publicUrls, requiredClients };
 }
 

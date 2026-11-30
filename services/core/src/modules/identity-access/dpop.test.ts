@@ -62,7 +62,7 @@ describe('DPoP proofs (RFC 9449; ASVS V10.3.5)', () => {
   });
 
   it('configuration: public base URLs validated; the web and mobile apps must use DPoP by default', () => {
-    assert.deepEqual([...loadDpopConfig({}).requiredClients], ['civora-web', 'civora-mobile']);
+    assert.deepEqual([...loadDpopConfig({}).requiredClients], ['civora-web', 'civora-mobile', 'civora-staff-web']);
     assert.deepEqual(loadDpopConfig({ CORE_PUBLIC_URLS: 'https://api.cell.invalid/, http://core:3000' }).publicUrls, ['https://api.cell.invalid', 'http://core:3000']);
     assert.throws(() => loadDpopConfig({ CORE_PUBLIC_URLS: 'https://api.cell.invalid/v1' }), /not a base URL/);
   });
