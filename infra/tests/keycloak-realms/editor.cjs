@@ -154,10 +154,11 @@ async function act(m, action, extra) {
     check('a reader reports an error on the published version', rep.status === 201, rep.raw.slice(0, 200));
     await open(ed, '/fr/editor/reports', '[data-testid=editor-reports]');
     const item = ed.x.page.locator('li.card', { hasText: 'Le montant du timbre a changé.' });
-    check('the editor sees the report', await item.isVisible().catch(() => false));
-    await item.locator('input[name=note]').fill('Corrigé dans la version 2.');
-    await item.locator('button[value=accept]').click();
-    check('the report is accepted with a note', await hasNotice(ed.x.page, 'editorReportDecided'));
+    if (check('the editor sees the report', await waitFor(() => item.isVisible().catch(() => false), 10000))) {
+      await item.locator('input[name=note]').fill('Corrigé dans la version 2.');
+      await item.locator('button[value=accept]').click();
+      check('the report is accepted with a note', await hasNotice(ed.x.page, 'editorReportDecided'));
+    }
     await open(ed, versionUrl.slice(ED.length), '[data-testid=editor-version]');
     check('a new version starts from the published one', await act(ed, 'new-version') && await hasNotice(ed.x.page, 'editorNewVersion')
       && (await state(ed.x.page)) === 'draft' && /\/v\/2$/.test(ed.x.page.url().split('?')[0]));
