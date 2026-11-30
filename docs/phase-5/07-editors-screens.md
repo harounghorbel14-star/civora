@@ -126,4 +126,8 @@ half). The setup:
 | Core, whole suite (CIVORA_HSM_TESTS=required, PostgreSQL 16): 206 tests, the new editors' test among them | pass (local, 28 Nov) |
 | Web app: 48 unit tests, the type check and the production build | pass (local, 28 Nov) |
 | Realm files: both realms conform; 4 new negative controls rejected | pass (local, 28 Nov) |
-| The editors' journey in Chromium against the staff realm | see doc 00 §5 and the CI run of the pull request |
+| The editors' journey in Chromium against the staff realm (Keycloak 26.8.1, SoftHSM content key): 31 checks, both live realms conforming | pass (local, 30 Nov; nightly and the pull request's CI) |
+
+**Found and fixed on the way.** The first local run failed on the reader's error report: the test sent `code` where the
+API takes `service_code`. The fix was in the test; the API and the screens were right. The rest of the run went through
+with the fix.
