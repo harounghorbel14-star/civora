@@ -150,8 +150,8 @@ async function act(m, action, extra) {
       /Soumise[\s\S]*Modifications demandées[\s\S]*Soumise[\s\S]*Approuvée[\s\S]*Publiée/.test(await ap.x.page.locator('[data-testid=review-log]').innerText().catch(() => '')));
 
     stamp('a reader\'s error report, decided by the editor; a new version from the published one');
-    const rep = await core(undefined, '/v1/feedback/content-errors', post({ code, version: 1, message: 'Le montant du timbre a changé.' }));
-    check('a reader reports an error on the published version', rep.status === 201 || rep.status === 202, rep.raw.slice(0, 200));
+    const rep = await core(undefined, '/v1/feedback/content-errors', post({ service_code: code, version: 1, message: 'Le montant du timbre a changé.' }));
+    check('a reader reports an error on the published version', rep.status === 201, rep.raw.slice(0, 200));
     await open(ed, '/fr/editor/reports', '[data-testid=editor-reports]');
     const item = ed.x.page.locator('li.card', { hasText: 'Le montant du timbre a changé.' });
     check('the editor sees the report', await item.isVisible().catch(() => false));
