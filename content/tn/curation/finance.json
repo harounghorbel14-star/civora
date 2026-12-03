@@ -1,5 +1,5 @@
 {
- "about": "Procédures curées à la main d'après les pages officielles du ministère des Finances (finances.gov.tn), lues le 3 décembre 2026, en français et en arabe. Chaque partie cite la page dont elle vient. Brouillons : la relecture, l'approbation à quatre yeux et la publication restent à l'équipe éditoriale. Règle X-04 : rédaction propre, aucune copie en bloc.",
+ "about": "Procédures curées à la main d'après les pages officielles du ministère des Finances (finances.gov.tn), lues le 3 décembre 2026, en français et en arabe. Chaque partie cite la page dont elle vient. Brouillons : la relecture, l'approbation à quatre yeux et la publication restent à l'équipe éditoriale. Règle X-04 : rédaction propre, aucune copie en bloc. Bureaux : 19 recettes et trésoreries de Tunis, d'après l'annuaire officiel (adresses utiles), dont les versions française et arabe concordent.",
  "sources": [
   {
    "key": "fin-idf-fr",
@@ -109,6 +109,26 @@
    "url": "https://www.finances.gov.tn/fr/teleliquidation-des-impots",
    "jort_reference": null,
    "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-addr-fr",
+   "kind": "official-page",
+   "title": "Les adresses utiles | Le ministère des finances Tunisie",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/adresses-utiles",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-addr-ar",
+   "kind": "official-page",
+   "title": "Les adresses utiles (version arabe)",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/adresses-utiles",
+   "jort_reference": null,
+   "language": "ar",
    "accessed_on": "2026-12-03"
   }
  ],
@@ -1910,6 +1930,441 @@
     "fin-autres-ar"
    ],
    "reason": "Le tableau des montants porte la mention « 2010 » : les montants peuvent avoir changé depuis (lois de finances). Rien n'est publié avant de lire le texte en vigueur."
+  }
+ ],
+ "offices": [
+  {
+   "code": "tn-rf-cite-administrative-el-khadhra",
+   "name": {
+    "fr": "Recette des Finances Cité administrative Cité El Khadhra",
+    "ar": "القباضة المالية الحي الاداري بحي الخضراء"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "Cité administrative Cité El Khadhra, Tunis 1003",
+    "ar": "القباضة المالية بادارة الملكية العقارية الحي الاداري حي الخضراء تونس 1003"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-recette-gestion-etablissements-publics",
+   "name": {
+    "fr": "Recette Gest. Etablis. Public Tunis",
+    "ar": "قباضة التصرف في المؤسسات العمومية"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "19, Rue de Aljazira, Tunis 1000",
+    "ar": "19 نهج الجزيرة تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-recette-conseil-region-tunis",
+   "name": {
+    "fr": "Recette du conseil de Région Tunis",
+    "ar": "قباضة المجلس الجهوي بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "18, Rue de Rome, 1000 Tunis",
+    "ar": "18 نهج روما 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-tresorerie-regionale-tunis-3",
+   "name": {
+    "fr": "Trésorerie Régionale des Finances de Tunis 3",
+    "ar": "أمانة المال الجهوية تونس 3"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "Zaouiet Avenue Lac Houran, Lac Tunis 1053",
+    "ar": "زاوية نهج بحيرة هوران ضفاف البحيرة تونس 1053"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-tresorerie-regionale-tunis-2",
+   "name": {
+    "fr": "Trésorerie Régionale des Finances Tunis 2",
+    "ar": "أمانة المال الجهوية بتونس 2"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "21, Rue du Sahel Monfleury, Tunis 1055",
+    "ar": "عدد 21 نهج الساحل مونفلوري تونس 1055"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-tresorerie-regionale-tunis-1",
+   "name": {
+    "fr": "Trésorerie Régionale des Finances de Tunis 1",
+    "ar": "أمانة المال الجهوية بتونس 1"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "19, Rue El Jazira, 1000 Tunis",
+    "ar": "عدد 19 نهج الجزيرة تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-recette-municipale-4e-bureau-tunis",
+   "name": {
+    "fr": "Recette Municipale 4ème Bureau Tunis",
+    "ar": "القباضة البلدية \"المكتب الرابع\" بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "Avenue de la Ligue Arabe, Le Belvédère, Tunis 1002",
+    "ar": "شارع الجامعة العربية البلفيدير تونس 1002"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-du-lac",
+   "name": {
+    "fr": "Recette des finances du Lac",
+    "ar": "القباضة المالية بالبحيرة تونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "Avenue Hasib Ben Amor, Les berges du Lac 1053",
+    "ar": "شارع حسيب بن عمار ضفاف البحيرة تونس 1053"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-cite-el-mahrajene",
+   "name": {
+    "fr": "Recette des Finances Cité El Mahrajene",
+    "ar": "القباضة المالية بحي المهرجان بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "20, rue Arabie Saoudia, angle Sadrabaal 1005",
+    "ar": "20 نهج العربية السعودية زاوية صدربعل 1005"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-bab-souika",
+   "name": {
+    "fr": "Recette des Finances Bab Souika Tunis",
+    "ar": "القباضة المالية بباب سويقة بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "Place Bab Souika, Tunis 1006",
+    "ar": "بطحاء باب سويقة 1006"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-bab-bnet",
+   "name": {
+    "fr": "Recette des Finances Bab Bnet Tunis",
+    "ar": "القباضة المالية نهج باب بنات بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "53, Avenue Bab Bnet, Tunis 1006",
+    "ar": "53 نهج باب بنات تونس 1006"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-avenue-de-la-gare",
+   "name": {
+    "fr": "Recette des Finances Av. de la Gare Tunis",
+    "ar": "القباضة المالية شارع المحطة بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "27, Avenue de la Gare, Tunis 1000",
+    "ar": "27، شارع المحطة تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-avenue-habib-thameur",
+   "name": {
+    "fr": "Recette Finances Av. Habib Thameur Tunis",
+    "ar": "القباضة المالية شارع الحبيب ثامر بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "4, Avenue Habib Thameur, Tunis 1000",
+    "ar": "4، شارع الحبيب ثامر تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-recette-enregistrement-actes-societes",
+   "name": {
+    "fr": "Recette Enregistrement Actes Stés Tunis",
+    "ar": "قباضة تسجيل عقود الشركات المكتب الأول بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "63, Rue de Syrie, Lafayette, Tunis 1002",
+    "ar": "63، نهج سوريا تونس 1002"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-rue-nelson-mandela",
+   "name": {
+    "fr": "Recette des Finances Rue Nelson Mendella Tunis",
+    "ar": "القباضة المالية نهج نلسن منديلا بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "67, Rue Nelson Mendella, Tunis 1002",
+    "ar": "67، نهج نلسن مانديلا تونس 1002"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-rue-ghandi",
+   "name": {
+    "fr": "Recette des Finances rue Ghandi Tunis",
+    "ar": "القباضة المالية نهج غاندي بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "34, rue Ghandi, Tunis 1000",
+    "ar": "34، نهج غاندي تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-rue-el-jazira",
+   "name": {
+    "fr": "Recette des Finances rue El Jazira Tunis",
+    "ar": "القباضة المالية نهج الجزيرة بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "19, Rue El Jazira, Tunis 1000",
+    "ar": "19، نهج الجزيرة تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-rue-d-autriche",
+   "name": {
+    "fr": "Recette des Finances Rue d'Autriche Tunis",
+    "ar": "القباضة المالية نهج النمسا بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "10, Rue d'Autriche, Tunis 1002",
+    "ar": "10، نهج النمسا تونس 1002"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  },
+  {
+   "code": "tn-rf-rue-d-angleterre",
+   "name": {
+    "fr": "Recette des Finances Rue d'Angleterre tunis",
+    "ar": "القباضة المالية نهج أنقلترا بتونس"
+   },
+   "institution": {
+    "ar": "وزارة المالية",
+    "fr": "Ministère des Finances"
+   },
+   "governorate": "Tunis",
+   "address": {
+    "fr": "19, Rue d'Angleterre, Tunis 1000",
+    "ar": "19، نهج إنقلترا تونس 1000"
+   },
+   "latitude": null,
+   "longitude": null,
+   "hours": null,
+   "source": "fin-addr-fr",
+   "last_verified_on": "2026-12-03"
+  }
+ ],
+ "offices_not_registered": [
+  {
+   "name": "Recette Municipale 3ème Bureau Tunis",
+   "reason": "building number differs between the versions (15 / 115)"
+  },
+  {
+   "name": "Recette Municipale 1er Bureau Tunis",
+   "reason": "building number differs between the versions (40 / 44)"
+  },
+  {
+   "name": "Recette des Finances Monplaisir",
+   "reason": "postal code differs between the versions (1053 / 1000)"
+  },
+  {
+   "name": "Recette des Finances Charguia",
+   "reason": "postal code differs between the versions (1003 / 2035)"
+  },
+  {
+   "name": "Recette des Finances Ksar Said Tunis",
+   "reason": "address differs between the versions (Ksar Said 2 / I)"
+  },
+  {
+   "name": "Recette des Finances à El Manar",
+   "reason": "street and number differ between the versions"
+  },
+  {
+   "name": "14 other Tunis-area offices (El Menzah 9, Le Bardo, Le Kram, La Marsa, La Goulette, Carthage, Kabbaria, Ezzouhour, Sidi Hassine, Kheireddine, Rue du Sahel and others)",
+   "reason": "the page does not state the governorate and the address does not name Tunis: not inferred"
+  },
+  {
+   "name": "Offices of the other 23 governorates",
+   "reason": "beyond the part of the directory read in full"
   }
  ]
 }

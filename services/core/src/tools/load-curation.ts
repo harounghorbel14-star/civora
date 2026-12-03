@@ -14,7 +14,14 @@ export interface CurationProcedure {
   draft: { title: Record<string, string>; summary: Record<string, string>; institution: Record<string, string>; online_url: string | null;
     processing_time: Record<string, string> | null; change_note: string; last_verified_on: string; requirements: CurationPart[]; office_ids: string[] };
 }
-export interface CurationFile { about: string; sources: CurationSource[]; procedures: CurationProcedure[]; blocked: { code: string; title: string; status: 'blocked'; sources: string[]; reason: string }[] }
+export interface CurationOffice {
+  code: string; name: Record<string, string>; institution: Record<string, string>; governorate: string; address: Record<string, string>;
+  latitude: number | null; longitude: number | null; hours: Record<string, string> | null; source: string; last_verified_on: string;
+}
+export interface CurationFile {
+  about: string; sources: CurationSource[]; procedures: CurationProcedure[]; offices?: CurationOffice[];
+  blocked: { code: string; title: string; status: 'blocked'; sources: string[]; reason: string }[];
+}
 
 /** Reads every curation file of a directory (sorted, so loading is reproducible). */
 export function readCuration(dir: string): CurationFile[] {
@@ -34,7 +41,7 @@ export function apiDraft(p: CurationProcedure, ids: Map<string, string>): Record
 }
 
 export type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: any }>;
-export interface LoadReport { sources: number; created: string[]; existing: string[]; refused: { code: string; status: number }[] }
+export interface LoadReport { sources: number; created: string[]; existing: string[]; refused: { code: string; status: number }[]; offices: { created: string[]; existing: string[] } }
 
 /** Registers the sources (an address already registered keeps its identifier) and creates the drafts. */
 export async function loadCuration(files: CurationFile[], call: Call): Promise<LoadReport> {
@@ -45,7 +52,17 @@ export async function loadCuration(files: CurationFile[], call: Call): Promise<L
     if (r.status !== 201 || typeof r.body?.id !== 'string') throw new Error(`source ${s.key}: ${r.status}`);
     ids.set(s.key, r.body.id);
   }
-  const report: LoadReport = { sources: ids.size, created: [], existing: [], refused: [] };
+  const report: LoadReport = { sources: ids.size, created: [], existing: [], refused: [], offices: { created: [], existing: [] } };
+  // Offices (P5-F2), each from the official directory that lists it.
+  for (const o of files.flatMap((f) => f.offices ?? [])) {
+    const source = ids.get(o.source);
+    if (!source) throw new Error(`office ${o.code}: source ${o.source} is not registered`);
+    const r = await call('POST', '/v1/admin/offices', { code: o.code, name: o.name, institution: o.institution, governorate: o.governorate, address: o.address,
+      ...(o.latitude !== null ? { latitude: o.latitude, longitude: o.longitude } : {}), ...(o.hours ? { hours: o.hours } : {}), source_id: source, last_verified_on: o.last_verified_on });
+    if (r.status === 201) report.offices.created.push(o.code);
+    else if (r.status === 409) report.offices.existing.push(o.code);
+    else report.refused.push({ code: o.code, status: r.status });
+  }
   for (const p of files.flatMap((f) => f.procedures)) {
     const r = await call('POST', '/v1/admin/services', { code: p.code, slug: p.slug, category: p.category, draft: apiDraft(p, ids) });
     if (r.status === 201) report.created.push(p.code);

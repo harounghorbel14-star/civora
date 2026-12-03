@@ -220,9 +220,15 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     assert.deepEqual(report.refused, [], JSON.stringify(report));
     assert.deepEqual(report.created, codes);
     assert.equal(report.sources, files.flatMap((f) => f.sources).length);
-    // Loading again changes nothing: the sources keep their identifiers, the procedures already exist.
+    const officeCodes = files.flatMap((f) => f.offices ?? []).map((o) => o.code);
+    assert.deepEqual(report.offices.created, officeCodes);
+    // Loading again changes nothing: the sources keep their identifiers, the procedures and offices already exist.
     const again = await loadCuration(files, call);
     assert.deepEqual([again.created, again.existing], [[], codes]);
+    assert.deepEqual([again.offices.created, again.offices.existing, again.refused], [[], officeCodes, []]);
+    const offices = (await http('GET', '/v1/offices')).body as { code: string; source: { url: string } }[];
+    const officialUrl = new Map(files.flatMap((f) => f.sources).map((s) => [s.key, s.url]));
+    for (const o of files.flatMap((f) => f.offices ?? [])) assert.equal(offices.find((x) => x.code === o.code)?.source.url, officialUrl.get(o.source), o.code);
     const list = (await http('GET', '/v1/admin/services', await editor())).body as { code: string; service_id: string; state: string }[];
     for (const code of codes) {
       const row = list.find((r) => r.code === code);
@@ -298,12 +304,15 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     assert.equal((await http('POST', '/v1/admin/offices', await editor(), { ...office, source_id: 'not-a-uuid' })).status, 400);
     const r = await http('POST', '/v1/admin/offices', await editor(), office);
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await http('POST', '/v1/admin/offices', await editor(), office)).status, 409, 'an office code is registered once');
     const list = (await http('GET', '/v1/offices?governorate=Tunis')).body as Record<string, any>[];
-    assert.equal(list.length, 1);
-    assert.equal(list[0]!.id, r.body.id);
-    assert.equal(list[0]!.last_verified_on, '2026-11-22', 'the date as stored, not the day before');
-    assert.equal(list[0]!.source.url, 'https://example.invalid/catalogue-e2e');
-    assert.match(list[0]!.source.accessed_on, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(list.every((o) => o.governorate === 'Tunis'));
+    const mine = list.filter((o) => o.code === office.code);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0]!.id, r.body.id);
+    assert.equal(mine[0]!.last_verified_on, '2026-11-22', 'the date as stored, not the day before');
+    assert.equal(mine[0]!.source.url, 'https://example.invalid/catalogue-e2e');
+    assert.match(mine[0]!.source.accessed_on, /^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('the static public pages built from this core: signatures from the HSM verified, every published version, nothing else (P5-D3, A2)', async () => {

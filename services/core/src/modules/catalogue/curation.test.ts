@@ -75,4 +75,19 @@ describe('curated procedures (P5-D5)', () => {
       assert.ok(b.reason.length > 20 && b.sources.every((k) => known.has(k)), b.code);
     }
   });
+
+  it('offices (P5-F2): unique codes, both languages, a governorate the page states, from a registered source read on or before the date', () => {
+    const offices = files.flatMap((f) => f.offices ?? []);
+    const known = new Map(sources.map((s) => [s.key, s]));
+    assert.equal(new Set(offices.map((o) => o.code)).size, offices.length);
+    for (const o of offices) {
+      assert.match(o.code, /^[a-z0-9][a-z0-9-]{2,62}$/, o.code);
+      for (const f of [o.name, o.institution, o.address]) assert.ok(f.ar?.trim() && f.fr?.trim(), `${o.code}: Arabic and French`);
+      assert.ok(o.governorate.length >= 2 && o.governorate.length <= 60, o.code);
+      assert.ok((o.latitude === null) === (o.longitude === null), `${o.code}: both coordinates or neither`);
+      const src = known.get(o.source);
+      assert.ok(src, `${o.code}: cites a registered source`);
+      assert.ok(src!.accessed_on <= o.last_verified_on, `${o.code}: verified on or after the source was read`);
+    }
+  });
 });
