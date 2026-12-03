@@ -8,6 +8,10 @@ export interface Caller {
   tenantAdmin: boolean;
   /** Staff actor kinds granted by realm roles (case-handler or officer → officer; supervisor → supervisor). */
   actors: ('officer' | 'supervisor')[];
+  /** Organisation units (offices) the staff member works in, from iam; empty for a citizen. */
+  units: string[];
+  /** The units among them that the staff member supervises. */
+  supervised: string[];
 }
 
 export class CasesError extends Error {
@@ -42,6 +46,11 @@ export interface CaseRow {
   submittedAt: Date;
   updatedAt: Date;
   closedAt: Date | null;
+  officeId: string | null;
+  jurisdiction: string | null;
+  assignee: string | null;
+  assignedAt: Date | null;
+  publicStatusAt: Date;
 }
 
 export interface EventRow {
@@ -54,13 +63,22 @@ export interface EventRow {
   toState: string;
   reasonCode: string | null;
   note: string | null;
+  data: Record<string, unknown> | null;
 }
+
+export interface OfficeRow { unitId: string; tenantId: string; name: Record<string, string>; jurisdictions: string[]; active: boolean }
+
+export interface QueueRow extends CaseRow { queue: string; taskSince: Date }
+
+export interface StatusRow { reference: string; tenantId: string; applicantId: string; publicStatus: string; since: Date; institution: Record<string, string> }
 
 export interface OfferingRow { tenantId: string; caseType: string; institution: Record<string, string>; active: boolean }
 
 const CASE_COLUMNS = `id, reference, tenant_id as "tenantId", applicant_id as "applicantId", case_type as "caseType",
   case_type_version as "caseTypeVersion", pack_digest as "packDigest", state, public_status as "publicStatus", version, intake,
-  submitted_at as "submittedAt", updated_at as "updatedAt", closed_at as "closedAt"`;
+  submitted_at as "submittedAt", updated_at as "updatedAt", closed_at as "closedAt", office_id as "officeId", jurisdiction, assignee,
+  assigned_at as "assignedAt", public_status_at as "publicStatusAt"`;
+const OFFICE_COLUMNS = 'unit_id as "unitId", tenant_id as "tenantId", name, jurisdictions, active';
 
 /**
  * The cases schema, as the least-privilege application role. Every call runs in one transaction with the caller's
@@ -75,8 +93,9 @@ export class CasesRepository {
     try {
       await c.query('begin');
       await c.query(
-        "select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.tenant_admin', $3, true), set_config('app.case_actors', $4, true)",
-        [caller.personId, caller.tenantId ?? '', caller.tenantAdmin ? 'true' : 'false', caller.actors.join(',')],
+        `select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.tenant_admin', $3, true),
+                set_config('app.case_actors', $4, true), set_config('app.case_units', $5, true), set_config('app.case_supervised', $6, true)`,
+        [caller.personId, caller.tenantId ?? '', caller.tenantAdmin ? 'true' : 'false', caller.actors.join(','), caller.units.join(','), caller.supervised.join(',')],
       );
       const out = await fn(c);
       await c.query('commit');
@@ -99,11 +118,26 @@ export class CasesRepository {
     return this.as(caller, async (c) => { await c.query('select cases.set_offering($1, $2, $3)', [caseType, institution, active]); });
   }
 
+  /** Offices, active only unless `all` (public: no personal data). */
+  async offices(tenantId?: string): Promise<OfficeRow[]> {
+    const r = await this.pool.query<OfficeRow>(
+      `select ${OFFICE_COLUMNS} from cases.office where active and ($1::uuid is null or tenant_id = $1) order by tenant_id, unit_id limit 2000`, [tenantId ?? null]);
+    return r.rows;
+  }
+
+  async office(unitId: string): Promise<OfficeRow | null> {
+    return (await this.pool.query<OfficeRow>(`select ${OFFICE_COLUMNS} from cases.office where unit_id = $1`, [unitId])).rows[0] ?? null;
+  }
+
+  setOffice(caller: Caller, unitId: string, name: Record<string, string>, jurisdictions: string[], active: boolean): Promise<void> {
+    return this.as(caller, async (c) => { await c.query('select cases.set_office($1, $2, $3, $4)', [unitId, name, jurisdictions, active]); });
+  }
+
   openCase(caller: Caller, x: { tenantId: string; caseType: string; caseTypeVersion: string; packDigest: string; initialState: string; publicStatus: string;
-    intake: Record<string, unknown>; queue: string | null }): Promise<{ id: string; reference: string; version: number; submittedAt: Date }> {
+    intake: Record<string, unknown>; queue: string | null; jurisdiction: string }): Promise<{ id: string; reference: string; version: number; submittedAt: Date; officeId: string }> {
     return this.as(caller, async (c) => {
-      const r = await c.query('select id, reference, version, submitted_at as "submittedAt" from cases.open_case($1, $2, $3, $4, $5, $6, $7, $8)',
-        [x.tenantId, x.caseType, x.caseTypeVersion, x.packDigest, x.initialState, x.publicStatus, x.intake, x.queue]);
+      const r = await c.query('select id, reference, version, submitted_at as "submittedAt", office_id as "officeId" from cases.open_case($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [x.tenantId, x.caseType, x.caseTypeVersion, x.packDigest, x.initialState, x.publicStatus, x.intake, x.queue, x.jurisdiction]);
       return r.rows[0];
     });
   }
@@ -115,7 +149,7 @@ export class CasesRepository {
       if (!r.rows[0]) return null;
       const e = await c.query<EventRow>(
         `select seq, at, actor_kind as "actorKind", actor_id as "actorId", transition, from_state as "fromState", to_state as "toState",
-                reason_code as "reasonCode", note from cases.case_event where case_id = $1 order by seq`, [id]);
+                reason_code as "reasonCode", note, data from cases.case_event where case_id = $1 order by seq`, [id]);
       const t = caller.tenantId ? await c.query<{ queue: string }>("select queue from cases.task where case_id = $1 and state = 'open'", [id]) : null;
       const v = await c.query<{ ok: boolean }>('select cases.verify_chain($1) as ok', [id]);
       return { row: r.rows[0], events: e.rows, queue: t?.rows[0]?.queue ?? null, chainIntact: v.rows[0]!.ok };
@@ -133,6 +167,32 @@ export class CasesRepository {
     return this.as(caller, async (c) => (await c.query(
       'select version, seq, at from cases.apply_transition($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
       [x.caseId, x.expectedVersion, x.actor, x.transition, x.from, x.to, x.publicStatus, x.final, x.reasonCode, x.note, x.queue])).rows[0]);
+  }
+
+  assign(caller: Caller, x: { caseId: string; expectedVersion: number; assignee: string }): Promise<{ version: number; seq: number; at: Date; kind: 'claim' | 'assign' }> {
+    return this.as(caller, async (c) => (await c.query('select version, seq, at, kind from cases.assign_case($1, $2, $3)', [x.caseId, x.expectedVersion, x.assignee])).rows[0]);
+  }
+
+  /**
+   * The open cases of the caller's offices whose turn is with `queue`, oldest first. `mine`: assigned to the caller;
+   * `unassigned`: nobody's yet; `all`: both. Row-level security limits it to the caller's units.
+   */
+  queue(caller: Caller, x: { queue: 'officer' | 'supervisor' | 'applicant'; filter: 'mine' | 'unassigned' | 'all'; officeId: string | null; limit: number }): Promise<QueueRow[]> {
+    return this.as(caller, async (c) => (await c.query<QueueRow>(
+      `select ${CASE_COLUMNS.replace(/(^|,\s*)(\w+)/g, '$1c.$2')}, t.queue, t.created_at as "taskSince"
+         from cases.task t join cases.case c on c.id = t.case_id
+        where t.state = 'open' and t.queue = $1 and c.closed_at is null
+          and ($2 = 'all' or ($2 = 'mine' and c.assignee = $3) or ($2 = 'unassigned' and c.assignee is null))
+          and ($4::uuid is null or c.office_id = $4)
+        order by c.submitted_at, c.id limit $5`,
+      [x.queue, x.filter, caller.personId, x.officeId, x.limit])).rows);
+  }
+
+  /** The status page's view of one reference (P3-R2): exact match only. */
+  async statusByReference(reference: string): Promise<StatusRow | null> {
+    const r = await this.pool.query<StatusRow>(
+      'select reference, tenant_id as "tenantId", applicant_id as "applicantId", public_status as "publicStatus", since, institution from cases.status_by_reference($1)', [reference]);
+    return r.rows[0] ?? null;
   }
 
   async close(): Promise<void> {

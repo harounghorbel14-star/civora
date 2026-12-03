@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpException, HttpStatus, Inject, NotFoundException, Param, Post, Put, Req,
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpException, HttpStatus, Inject, NotFoundException, Param, Post, Put, Query, Req,
   ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IdentityGuard, type IdentifiedRequest } from '../identity-access/public-api';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { IdentityGuard, type IdentifiedRequest, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, CasesError } from './cases.repository';
 import { type Cases, staffActors } from './cases.service';
 import { CASES } from './tokens';
@@ -9,6 +9,7 @@ import { CASES } from './tokens';
 class OpenCaseDto {
   @ApiProperty({ example: '6f1c2c5e-3a43-4d8e-9c55-2b7f0d1e9a10', description: 'The institution (tenant) that offers the case type (GET /v1/case-offerings)' }) tenantId!: string;
   @ApiProperty({ example: 'CT-TN-CIV-BIRTH-EXTRACT' }) caseType!: string;
+  @ApiProperty({ example: 'TN-11', description: 'Where the applicant applies: the case goes to the institution\'s office for this jurisdiction (P6-F3)' }) jurisdiction!: string;
   @ApiProperty({ description: 'The intake form, valid against the case type\'s intake schema (GET /v1/case-types)', type: 'object', additionalProperties: true }) intake!: Record<string, unknown>;
 }
 class TransitionDto {
@@ -21,6 +22,16 @@ class OfferingDto {
   @ApiProperty({ example: { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' }, description: 'The institution\'s name in ar, fr and en' })
   institution!: Record<string, string>;
   @ApiProperty({ example: true }) active!: boolean;
+}
+class OfficeDto {
+  @ApiProperty({ example: { ar: 'مكتب اصطناعي', fr: 'Bureau synthétique', en: 'Synthetic office' }, description: 'The office\'s name in ar, fr and en' })
+  name!: Record<string, string>;
+  @ApiProperty({ example: ['TN-11', 'TN-12'], description: 'The jurisdictions it serves; within an institution, one active office per jurisdiction' }) jurisdictions!: string[];
+  @ApiProperty({ example: true }) active!: boolean;
+}
+class AssignDto {
+  @ApiProperty({ example: 3, description: 'The case version the caller read: a changed case answers 409' }) expectedVersion!: number;
+  @ApiPropertyOptional({ description: 'The member of the office to assign the case to (supervisor); omitted: the caller claims it (officer)' }) assignee?: string;
 }
 
 function rethrow(e: unknown): never {
@@ -35,26 +46,35 @@ function rethrow(e: unknown): never {
   throw e;
 }
 
-/** A citizen applies and follows their own cases; staff act on their tenant's cases with a case role. */
-function caller(req: IdentifiedRequest, as: 'citizen' | 'case-staff' | 'tenant-admin' | 'any'): Caller {
-  const id = req.identity!;
-  if (id.realm === 'citizens') {
-    if (as === 'case-staff' || as === 'tenant-admin') throw new ForbiddenException('this is for an institution\'s staff');
-    return { personId: id.personId, tenantId: null, tenantAdmin: false, actors: [] };
-  }
-  if (as === 'citizen') throw new ForbiddenException('this is for citizens');
-  if (!id.tenantId) throw new ForbiddenException('a staff token carries its tenant');
-  const c: Caller = { personId: id.personId, tenantId: id.tenantId, tenantAdmin: id.roles.includes('tenant-admin'), actors: staffActors(id.roles) };
-  if (as === 'tenant-admin' && !c.tenantAdmin) throw new ForbiddenException('tenant administrator only');
-  if ((as === 'case-staff' || as === 'any') && c.actors.length === 0) throw new ForbiddenException('a case role is required (case-handler, officer or supervisor)');
-  return c;
-}
-
 abstract class CasesBase {
-  constructor(@Inject(CASES) private readonly cases: Cases | null) {}
+  constructor(@Inject(CASES) private readonly cases: Cases | null, @Inject(STAFF_DIRECTORY) private readonly staff: StaffDirectory | null) {}
   protected c(): Cases {
     if (!this.cases) throw new ServiceUnavailableException('Cases are not available in this cell');
     return this.cases;
+  }
+
+  /**
+   * The caller from the verified token (ADR-016). A citizen applies and follows their own cases; staff act with a case
+   * role on the cases of the units they work in, read from iam at each request (so a membership removed in iam takes
+   * effect on the next request).
+   */
+  protected async caller(req: IdentifiedRequest, as: 'citizen' | 'case-staff' | 'tenant-admin' | 'any'): Promise<Caller> {
+    const id = req.identity!;
+    if (id.realm === 'citizens') {
+      if (as === 'case-staff' || as === 'tenant-admin') throw new ForbiddenException('this is for an institution\'s staff');
+      return { personId: id.personId, tenantId: null, tenantAdmin: false, actors: [], units: [], supervised: [] };
+    }
+    if (as === 'citizen') throw new ForbiddenException('this is for citizens');
+    if (!id.tenantId) throw new ForbiddenException('a staff token carries its tenant');
+    const c: Caller = { personId: id.personId, tenantId: id.tenantId, tenantAdmin: id.roles.includes('tenant-admin'), actors: staffActors(id.roles), units: [], supervised: [] };
+    if (as === 'tenant-admin') {
+      if (!c.tenantAdmin) throw new ForbiddenException('tenant administrator only');
+      return c;
+    }
+    if (c.actors.length === 0) throw new ForbiddenException('a case role is required (case-handler, officer or supervisor)');
+    if (!this.staff) throw new ServiceUnavailableException('Cases are not available in this cell');
+    const m = await this.staff.memberships({ personId: c.personId, tenantId: id.tenantId, tenantAdmin: c.tenantAdmin });
+    return { ...c, units: m.map((x) => x.unitId), supervised: m.filter((x) => x.role === 'supervisor').map((x) => x.unitId) };
   }
 }
 
@@ -73,6 +93,13 @@ export class CaseTypesController extends CasesBase {
   async offerings(): Promise<unknown> {
     try { return await this.c().offerings(); } catch (e) { rethrow(e); }
   }
+
+  @Get('v1/case-offices')
+  @ApiOperation({ summary: 'Offices of the institutions and the jurisdictions each serves (P6-F3). Public: names and codes only' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  async offices(@Query('tenantId') tenantId?: string): Promise<unknown> {
+    try { return await this.c().offices(tenantId); } catch (e) { rethrow(e); }
+  }
 }
 
 /** P6-API1, P6-API4: requests (cases), their transitions, and the citizen's own cases. */
@@ -85,13 +112,13 @@ export class CasesController extends CasesBase {
   @ApiOperation({ summary: 'A citizen opens a case with an institution (P6-D2); the intake is validated against the case type\'s schema (P6-F1)' })
   @ApiBody({ type: OpenCaseDto })
   async open(@Req() req: IdentifiedRequest, @Body() body: OpenCaseDto): Promise<unknown> {
-    try { return await this.c().open(caller(req, 'citizen'), body ?? {}); } catch (e) { rethrow(e); }
+    try { return await this.c().open(await this.caller(req, 'citizen'), body ?? {}); } catch (e) { rethrow(e); }
   }
 
   @Get('v1/cases/:id')
   @ApiOperation({ summary: 'A case: the applicant sees public statuses and reasons; the tenant\'s staff see state, intake and the audited history' })
   async get(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<unknown> {
-    try { return await this.c().get(caller(req, 'any'), id); } catch (e) { rethrow(e); }
+    try { return await this.c().get(await this.caller(req, 'any'), id); } catch (e) { rethrow(e); }
   }
 
   @Post('v1/cases/:id/transitions')
@@ -99,17 +126,41 @@ export class CasesController extends CasesBase {
   @ApiOperation({ summary: 'One step of the workflow (P6-A2): checked by the engine and the database, recorded as a hash-chained event with an outbox entry (P6-SEC5, P6-A3)' })
   @ApiBody({ type: TransitionDto })
   async transition(@Req() req: IdentifiedRequest, @Param('id') id: string, @Body() body: TransitionDto): Promise<unknown> {
-    try { return await this.c().transition(caller(req, 'any'), id, body ?? {}); } catch (e) { rethrow(e); }
+    try { return await this.c().transition(await this.caller(req, 'any'), id, body ?? {}); } catch (e) { rethrow(e); }
   }
 
   @Get('v1/me/cases')
   @ApiOperation({ summary: 'The citizen\'s own cases, newest first (P6-API4)' })
   async mine(@Req() req: IdentifiedRequest): Promise<unknown> {
-    try { return await this.c().mine(caller(req, 'citizen')); } catch (e) { rethrow(e); }
+    try { return await this.c().mine(await this.caller(req, 'citizen')); } catch (e) { rethrow(e); }
   }
 }
 
-/** The tenant administrator chooses which case types the institution accepts (configuration, P6-AC1). */
+/** P6-F3: the work of the caller's offices, and assignment. */
+@ApiTags('cases')
+@ApiBearerAuth()
+@UseGuards(IdentityGuard)
+@Controller()
+export class WorkspaceCasesController extends CasesBase {
+  @Get('v1/workspace/queues')
+  @ApiOperation({ summary: 'Open cases of the caller\'s offices waiting in a queue, oldest first; filter mine, unassigned or all (P6-F3)' })
+  @ApiQuery({ name: 'queue', required: false, enum: ['officer', 'supervisor', 'applicant'] })
+  @ApiQuery({ name: 'filter', required: false, enum: ['mine', 'unassigned', 'all'] })
+  @ApiQuery({ name: 'officeId', required: false })
+  async queue(@Req() req: IdentifiedRequest, @Query('queue') queue?: string, @Query('filter') filter?: string, @Query('officeId') officeId?: string): Promise<unknown> {
+    try { return await this.c().queue(await this.caller(req, 'case-staff'), { queue, filter, officeId }); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/workspace/cases/:id\\:assign')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)' })
+  @ApiBody({ type: AssignDto })
+  async assign(@Req() req: IdentifiedRequest, @Param('id') id: string, @Body() body: AssignDto): Promise<unknown> {
+    try { return await this.c().assign(await this.caller(req, 'case-staff'), id, body ?? {}); } catch (e) { rethrow(e); }
+  }
+}
+
+/** The tenant administrator chooses which case types the institution accepts (configuration, P6-AC1) and its offices. */
 @ApiTags('cases')
 @ApiBearerAuth()
 @UseGuards(IdentityGuard)
@@ -120,6 +171,14 @@ export class OfferingsController extends CasesBase {
   @ApiOperation({ summary: 'Offer a case type of the pack in this tenant, or stop offering it (tenant administrator)' })
   @ApiBody({ type: OfferingDto })
   async set(@Req() req: IdentifiedRequest, @Param('caseType') caseType: string, @Body() body: OfferingDto): Promise<void> {
-    try { await this.c().setOffering(caller(req, 'tenant-admin'), caseType, body ?? {}); } catch (e) { rethrow(e); }
+    try { await this.c().setOffering(await this.caller(req, 'tenant-admin'), caseType, body ?? {}); } catch (e) { rethrow(e); }
+  }
+
+  @Put('v1/workspace/offices/:unitId')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Declare an organisation unit as an office and the jurisdictions it serves, or close it (tenant administrator, P6-F3)' })
+  @ApiBody({ type: OfficeDto })
+  async setOffice(@Req() req: IdentifiedRequest, @Param('unitId') unitId: string, @Body() body: OfficeDto): Promise<void> {
+    try { await this.c().setOffice(await this.caller(req, 'tenant-admin'), unitId, body ?? {}); } catch (e) { rethrow(e); }
   }
 }

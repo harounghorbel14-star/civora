@@ -1,11 +1,12 @@
 import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import type { LoadedPack } from '@civora/country-packs';
+import type { PolicyEngine } from '@civora/policies';
 import { Pool } from 'pg';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { COUNTRY_PACK } from '../../country-config/country-config.module';
-import { IdentityAccessModule } from '../identity-access/public-api';
-import { CasesController, CaseTypesController, OfferingsController } from './cases.controller';
-import { CasesRepository } from './cases.repository';
+import { IdentityAccessModule, POLICY_ENGINE, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
+import { CasesController, CaseTypesController, OfferingsController, WorkspaceCasesController } from './cases.controller';
+import { type Caller, CasesRepository } from './cases.repository';
 import { Cases } from './cases.service';
 import { CASES } from './tokens';
 
@@ -16,13 +17,19 @@ import { CASES } from './tokens';
  */
 @Module({
   imports: [IdentityAccessModule],
-  controllers: [CaseTypesController, CasesController, OfferingsController],
+  controllers: [CaseTypesController, CasesController, WorkspaceCasesController, OfferingsController],
   providers: [
     {
       provide: CASES,
-      inject: [APP_CONFIG, COUNTRY_PACK],
-      useFactory: (cfg: AppConfig, pack: LoadedPack): Cases | null =>
-        cfg.databaseUrl ? new Cases(new CasesRepository(new Pool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })), pack) : null,
+      inject: [APP_CONFIG, COUNTRY_PACK, POLICY_ENGINE, STAFF_DIRECTORY],
+      useFactory: (cfg: AppConfig, pack: LoadedPack, policy: PolicyEngine, staff: StaffDirectory | null): Cases | null => {
+        if (!cfg.databaseUrl || !staff) return null;
+        const ctx = (c: Caller) => ({ personId: c.personId, tenantId: c.tenantId!, tenantAdmin: c.tenantAdmin });
+        return new Cases(new CasesRepository(new Pool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })), pack, policy, {
+          isMember: async (c, personId, unitId) => !!c.tenantId && (await staff.roleIn(ctx(c), personId, unitId)) !== null,
+          unitExists: async (c, unitId) => !!c.tenantId && staff.unitExists(ctx(c), unitId),
+        });
+      },
     },
   ],
 })

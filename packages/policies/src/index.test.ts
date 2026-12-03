@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type EntityJson, MANDATE_ACTIONS, type MandateFacts, PolicyEngine } from './index';
+import { type EntityJson, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -43,7 +43,27 @@ function mandateCases(e: PolicyEngine) {
   });
 }
 
+function workspaceCases(e: PolicyEngine) {
+  const t = json('cases/workspace.json');
+  const offices = Object.values(t.offices) as OfficeFacts[];
+  return (t.decisions as { id: string; s: string; a: string; c: string; assigneeIsMember?: boolean; expect: string }[]).map((x) => {
+    const d = e.serviceCaseDecision({ action: x.a as ServiceCaseAction, staff: t.staff[x.s], case: t.cases[x.c], offices, assigneeIsMember: x.assigneeIsMember });
+    return { id: x.id, expect: x.expect, got: d.allowed ? 'allow' : 'deny', d };
+  });
+}
+
 describe('Cedar policies (ADR-006)', () => {
+  it('Workspace rules (P6-SEC2, P6-SEC3): 24 decisions on offices, jurisdictions and assignment, without evaluation errors', () => {
+    const rows = workspaceCases(engine);
+    assert.equal(rows.length, 24);
+    for (const r of rows) {
+      assert.equal(r.got, r.expect, `${r.id}: ${JSON.stringify(r.d)}`);
+      assert.deepEqual(r.d.errors, [], r.id);
+    }
+    assert.equal(engine.serviceCaseDecision({ action: 'servicecase:delete' as ServiceCaseAction, staff: json('cases/workspace.json').staff.supNord,
+      case: json('cases/workspace.json').cases.unassigned, offices: [] }).allowed, false);
+  });
+
   it('all policies pass strict schema validation (load throws otherwise)', () => {
     assert.match(engine.cedarVersion, /^4\./);
   });

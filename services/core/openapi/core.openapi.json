@@ -87,6 +87,23 @@
         ],
         "type": "object"
       },
+      "AssignDto": {
+        "properties": {
+          "assignee": {
+            "description": "The member of the office to assign the case to (supervisor); omitted: the caller claims it (officer)",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "description": "The case version the caller read: a changed case answers 409",
+            "example": 3,
+            "type": "number"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "AuthenticatorDto": {
         "properties": {
           "createdAt": {
@@ -1173,55 +1190,35 @@
       },
       "OfficeDto": {
         "properties": {
-          "address": {
-            "description": "{ ar, fr, en? }",
-            "type": "object"
+          "active": {
+            "example": true,
+            "type": "boolean"
           },
-          "code": {
-            "description": "Lower case, digits and hyphens",
-            "example": "tunis-civil-status-1",
-            "type": "string"
-          },
-          "governorate": {
-            "example": "Tunis",
-            "type": "string"
-          },
-          "hours": {
-            "description": "Opening hours as the source states them: { ar, fr, en? }",
-            "type": "object"
-          },
-          "institution": {
-            "description": "{ ar, fr, en? }",
-            "type": "object"
-          },
-          "last_verified_on": {
-            "format": "date",
-            "type": "string"
-          },
-          "latitude": {
-            "description": "With longitude, inside Tunisia",
-            "type": "number"
-          },
-          "longitude": {
-            "type": "number"
+          "jurisdictions": {
+            "description": "The jurisdictions it serves; within an institution, one active office per jurisdiction",
+            "example": [
+              "TN-11",
+              "TN-12"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "name": {
-            "description": "{ ar, fr, en? }",
+            "description": "The office's name in ar, fr and en",
+            "example": {
+              "ar": "مكتب اصطناعي",
+              "en": "Synthetic office",
+              "fr": "Bureau synthétique"
+            },
             "type": "object"
-          },
-          "source_id": {
-            "description": "The registered source that lists this office",
-            "type": "string"
           }
         },
         "required": [
-          "code",
           "name",
-          "institution",
-          "governorate",
-          "address",
-          "source_id",
-          "last_verified_on"
+          "jurisdictions",
+          "active"
         ],
         "type": "object"
       },
@@ -1236,6 +1233,11 @@
             "description": "The intake form, valid against the case type's intake schema (GET /v1/case-types)",
             "type": "object"
           },
+          "jurisdiction": {
+            "description": "Where the applicant applies: the case goes to the institution's office for this jurisdiction (P6-F3)",
+            "example": "TN-11",
+            "type": "string"
+          },
           "tenantId": {
             "description": "The institution (tenant) that offers the case type (GET /v1/case-offerings)",
             "example": "6f1c2c5e-3a43-4d8e-9c55-2b7f0d1e9a10",
@@ -1245,6 +1247,7 @@
         "required": [
           "tenantId",
           "caseType",
+          "jurisdiction",
           "intake"
         ],
         "type": "object"
@@ -2393,6 +2396,30 @@
           }
         },
         "summary": "Which institution (tenant) accepts which case type",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/case-offices": {
+      "get": {
+        "operationId": "CaseTypesController_offices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenantId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Offices of the institutions and the jurisdictions each serves (P6-F3). Public: names and codes only",
         "tags": [
           "cases"
         ]
@@ -4776,6 +4803,45 @@
         ]
       }
     },
+    "/v1/workspace/cases/{id}:assign": {
+      "post": {
+        "operationId": "WorkspaceCasesController_assign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/v1/workspace/offerings/{caseType}": {
       "put": {
         "operationId": "OfferingsController_set",
@@ -4810,6 +4876,100 @@
           }
         ],
         "summary": "Offer a case type of the pack in this tenant, or stop offering it (tenant administrator)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{unitId}": {
+      "put": {
+        "operationId": "OfferingsController_setOffice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unitId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Declare an organisation unit as an office and the jurisdictions it serves, or close it (tenant administrator, P6-F3)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/queues": {
+      "get": {
+        "operationId": "WorkspaceCasesController_queue",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "enum": [
+                "officer",
+                "supervisor",
+                "applicant"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mine",
+                "unassigned",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "officeId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open cases of the caller's offices waiting in a queue, oldest first; filter mine, unassigned or all (P6-F3)",
         "tags": [
           "cases"
         ]

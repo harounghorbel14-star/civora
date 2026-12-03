@@ -38,3 +38,17 @@ action "cases:read", "cases:submit", "cases:manage",
        "benefits:read", "benefits:submit", "benefits:manage",
        "identity:manage", "mandates:manage"
   appliesTo { principal: [Person], resource: [PersonalRecord], context: MandateContext };
+
+// ---- Government Workspace (Phase 6, P6-SEC2): offices, jurisdictions and assignment. ----
+// An Office is an organisation unit of an institution (identity-access org units) that receives cases for the
+// jurisdictions it serves. An Officer's offices come from their unit memberships; their actor kinds from realm roles.
+entity Office = { tenant: Tenant, jurisdictions: Set<String> };
+entity Officer = { tenant: Tenant, memberOf: Set<Office>, supervises: Set<Office>, actors: Set<String> };
+entity ServiceCase = { tenant: Tenant, office: Office, jurisdiction: String, assignee?: Officer };
+
+type WorkspaceContext = {
+  assigneeIsMember: Bool,
+};
+
+action "servicecase:view", "servicecase:act", "servicecase:validate", "servicecase:claim", "servicecase:assign"
+  appliesTo { principal: [Officer], resource: [ServiceCase], context: WorkspaceContext };

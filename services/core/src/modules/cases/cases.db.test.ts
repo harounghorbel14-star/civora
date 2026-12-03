@@ -6,9 +6,10 @@ import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 
 /**
- * Phase 6 week 1: the cases schema (P6-DB1..DB4) as the least-privilege application role. Tenant isolation (P6-SEC1),
- * append-only hash-chained events (P6-SEC5), the outbox in the same transaction (P6-A3), optimistic concurrency,
- * actor checks and four-eyes. Synthetic data only. Runs only with TEST_DATABASE_URL.
+ * Phase 6 weeks 1 and 2: the cases schema (P6-DB1..DB4) as the least-privilege application role. Tenant isolation
+ * (P6-SEC1), office isolation and assignment (P6-F3, P6-SEC2), append-only hash-chained events (P6-SEC5), the outbox
+ * in the same transaction (P6-A3), optimistic concurrency, actor checks and four-eyes, the status page's lookup.
+ * Synthetic data only. Runs only with TEST_DATABASE_URL.
  */
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
@@ -16,7 +17,8 @@ const CT = 'CT-TN-CIV-BIRTH-EXTRACT';
 const DIGEST = 'a'.repeat(64);
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-interface Who { person: string; tenant?: string; admin?: boolean; actors?: string[] }
+interface Who { person: string; tenant?: string; admin?: boolean; actors?: string[]; units?: string[]; supervised?: string[] }
+const OFFICE = (en: string) => ({ ar: 'مكتب اصطناعي', fr: `Bureau synthétique ${en}`, en: `Synthetic office ${en}` });
 
 describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let dbName: string;
@@ -25,11 +27,18 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
   let owner: Client;
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+  // Offices (organisation units, by uuid): A1 serves TN-11 and TN-12, A2 serves TN-13 (tenant A); B1 serves TN-11 (tenant B).
+  const A1 = randomUUID();
+  const A2 = randomUUID();
+  const B1 = randomUUID();
   const adminA: Who = { person: randomUUID(), tenant: tenantA, admin: true };
-  const officerA: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer'] };
-  const supervisorA: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer', 'supervisor'] };
-  const supervisorA2: Who = { person: randomUUID(), tenant: tenantA, actors: ['supervisor'] };
-  const officerB: Who = { person: randomUUID(), tenant: tenantB, actors: ['officer'] };
+  const adminB: Who = { person: randomUUID(), tenant: tenantB, admin: true };
+  const officerA: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer'], units: [A1] };
+  const officerA3: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer'], units: [A1] };
+  const officerA2: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer'], units: [A2] };
+  const supervisorA: Who = { person: randomUUID(), tenant: tenantA, actors: ['officer', 'supervisor'], units: [A1], supervised: [A1] };
+  const supervisorA2: Who = { person: randomUUID(), tenant: tenantA, actors: ['supervisor'], units: [A1], supervised: [A1] };
+  const officerB: Who = { person: randomUUID(), tenant: tenantB, actors: ['officer'], units: [B1] };
   const citizen: Who = { person: randomUUID() };
   const other: Who = { person: randomUUID() };
 
@@ -68,8 +77,9 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
   async function as<T>(who: Who, fn: (c: Client) => Promise<T>, client: Client = app): Promise<T> {
     await client.query('begin');
     try {
-      await client.query("select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.tenant_admin', $3, true), set_config('app.case_actors', $4, true)",
-        [who.person, who.tenant ?? '', who.admin ? 'true' : 'false', (who.actors ?? []).join(',')]);
+      await client.query(`select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.tenant_admin', $3, true),
+        set_config('app.case_actors', $4, true), set_config('app.case_units', $5, true), set_config('app.case_supervised', $6, true)`,
+        [who.person, who.tenant ?? '', who.admin ? 'true' : 'false', (who.actors ?? []).join(','), (who.units ?? []).join(','), (who.supervised ?? []).join(',')]);
       const out = await fn(client);
       await client.query('commit');
       return out;
@@ -81,8 +91,12 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
   const code = async (p: Promise<unknown>): Promise<string> => {
     try { await p; return 'ok'; } catch (e) { return (e as { code: string }).code; }
   };
-  const open = (who: Who, tenant = tenantA) => as(who, async (c) => (await c.query(
-    "select * from cases.open_case($1, $2, '0.1.0', $3, 'submitted', 'received', $4, 'officer')", [tenant, CT, DIGEST, { fullName: 'Synthetic Person' }])).rows[0] as { id: string; reference: string; version: number });
+  const open = (who: Who, tenant = tenantA, jurisdiction = 'TN-11') => as(who, async (c) => (await c.query(
+    "select * from cases.open_case($1, $2, '0.1.0', $3, 'submitted', 'received', $4, 'officer', $5)", [tenant, CT, DIGEST, { fullName: 'Synthetic Person' }, jurisdiction])).rows[0] as { id: string; reference: string; version: number; office_id: string });
+  const assign = (who: Who, id: string, v: number, assignee = who.person) => as(who, async (c) => (await c.query(
+    'select * from cases.assign_case($1, $2, $3)', [id, v, assignee])).rows[0] as { version: number; seq: number; kind: string });
+  const setOffice = (who: Who, unit: string, jurisdictions: string[], active = true) => as(who, (c) => c.query('select cases.set_office($1, $2, $3, $4)', [unit, OFFICE(unit.slice(0, 4)), jurisdictions, active]));
+  const verify = (who: Who, id: string) => as(who, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [id])).rows[0].ok as boolean);
   const step = (who: Who, id: string, v: number, actor: string, transition: string, from: string, to: string, opts: { final?: boolean; reason?: string; note?: string; queue?: string | null; publicStatus?: string } = {}) =>
     as(who, async (c) => (await c.query('select * from cases.apply_transition($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
       [id, v, actor, transition, from, to, opts.publicStatus ?? 'in-analysis', opts.final ?? false, opts.reason ?? null, opts.note ?? null, opts.queue === undefined ? 'officer' : opts.queue])).rows[0] as { version: number; seq: number });
@@ -91,44 +105,69 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     assert.equal(await code(as(officerA, (c) => c.query('select cases.set_offering($1, $2, true)', [CT, INST]))), '42501');
     assert.equal(await code(as(citizen, (c) => c.query('select cases.set_offering($1, $2, true)', [CT, INST]))), '42501');
     await as(adminA, (c) => c.query('select cases.set_offering($1, $2, true)', [CT, INST]));
-    await as({ person: randomUUID(), tenant: tenantB, admin: true }, (c) => c.query('select cases.set_offering($1, $2, true)', [CT, INST]));
+    await as(adminB, (c) => c.query('select cases.set_offering($1, $2, true)', [CT, INST]));
     const rows = (await app.query('select tenant_id from cases.offering where case_type = $1 order by tenant_id', [CT])).rows.map((r) => r.tenant_id);
     assert.deepEqual(rows.sort(), [tenantA, tenantB].sort(), 'offerings are public (no personal data)');
     assert.equal(await code(app.query('insert into cases.offering (tenant_id, case_type, institution, changed_by) values ($1, $2, $3, $1)', [randomUUID(), CT, INST])), '42501');
   });
 
-  it('a citizen opens a case: first event, an officer task and an outbox entry, in one transaction', async () => {
+  it('offices (P6-F3): the administrator declares them; one active office per jurisdiction within a tenant', async () => {
+    assert.equal(await code(setOffice(officerA, A1, ['TN-11'])), '42501');
+    assert.equal(await code(setOffice(citizen, A1, ['TN-11'])), '42501');
+    await setOffice(adminA, A1, ['TN-12', 'TN-11', 'TN-11']);
+    await setOffice(adminA, A2, ['TN-13']);
+    await setOffice(adminB, B1, ['TN-11']);
+    assert.equal(await code(setOffice(adminA, randomUUID(), ['TN-14', 'TN-12'])), '23505', 'TN-12 is already served by A1');
+    assert.equal(await code(setOffice(adminB, A1, ['TN-15'])), '42704', 'another tenant\'s unit');
+    assert.equal(await code(setOffice(adminA, randomUUID(), ['tn-11'])), '23514', 'jurisdiction codes are checked');
+    assert.equal(await code(setOffice(adminA, randomUUID(), [])), '22023');
+    const a1 = (await app.query('select tenant_id, jurisdictions, active from cases.office where unit_id = $1', [A1])).rows[0];
+    assert.deepEqual([a1.tenant_id, a1.jurisdictions, a1.active], [tenantA, ['TN-11', 'TN-12'], true], 'stored sorted and without duplicates; public');
+    assert.equal(await code(app.query("insert into cases.office (unit_id, tenant_id, name, jurisdictions, changed_by) values ($1, $1, $2, '{TN-11}', $1)", [randomUUID(), INST])), '42501');
+  });
+
+  it('a citizen opens a case: routed to the office for the jurisdiction; first event, an officer task and an outbox entry', async () => {
     const c = await open(citizen);
     assert.match(c.reference, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
     assert.equal(c.version, 1);
+    assert.equal(c.office_id, A1);
+    assert.equal((await open(citizen, tenantA, 'TN-13')).office_id, A2);
+    assert.equal((await open(citizen, tenantB, 'TN-11')).office_id, B1, 'the same jurisdiction goes to each institution\'s own office');
     const ev = (await owner.query('select seq, actor_kind, transition, from_state, to_state, prev_hash, hash from cases.case_event where case_id = $1', [c.id])).rows;
     assert.equal(ev.length, 1);
     assert.deepEqual([ev[0].seq, ev[0].actor_kind, ev[0].transition, ev[0].from_state, ev[0].to_state, ev[0].prev_hash], [1, 'applicant', 'open', null, 'submitted', null]);
     assert.equal((await owner.query("select queue from cases.task where case_id = $1 and state = 'open'", [c.id])).rows[0].queue, 'officer');
     const ob = (await owner.query('select event_type, payload from cases.outbox where case_id = $1', [c.id])).rows;
     assert.equal(ob[0].event_type, 'case.opened');
-    assert.deepEqual(Object.keys(ob[0].payload).sort(), ['caseId', 'caseType', 'publicStatus', 'seq', 'state', 'tenantId'], 'references only: no intake data in events (ADR-008)');
+    assert.deepEqual(Object.keys(ob[0].payload).sort(), ['caseId', 'caseType', 'officeId', 'publicStatus', 'seq', 'state', 'tenantId'], 'references only: no intake data in events (ADR-008)');
   });
 
-  it('opening is for a citizen, with an institution that offers the case type', async () => {
+  it('opening is for a citizen, with an institution that offers the case type and has an office for the jurisdiction', async () => {
     assert.equal(await code(open(officerA)), '42501', 'staff (tenant set) cannot open a case as themselves');
     assert.equal(await code(open(citizen, randomUUID())), '42704');
-    await as({ person: randomUUID(), tenant: tenantB, admin: true }, (c) => c.query('select cases.set_offering($1, $2, false)', [CT, INST]));
-    assert.equal(await code(open(citizen, tenantB)), '42704', 'an offering that was stopped accepts no new case');
+    assert.equal(await code(open(citizen, tenantA, 'TN-99')), '42704', 'no office serves TN-99');
+    assert.equal(await code(open(citizen, tenantB, 'TN-13')), '42704', 'TN-13 is served in tenant A only');
   });
 
-  it('tenant isolation and applicant isolation (P6-SEC1)', async () => {
+  it('tenant, office and applicant isolation (P6-SEC1, P6-SEC2)', async () => {
     const c = await open(citizen);
     const sees = (who: Who) => as(who, async (cl) => (await cl.query('select count(*)::int as n from cases.case where id = $1', [c.id])).rows[0].n);
     const seesEvents = (who: Who) => as(who, async (cl) => (await cl.query('select count(*)::int as n from cases.case_event where case_id = $1', [c.id])).rows[0].n);
+    const seesTask = (who: Who) => as(who, async (cl) => (await cl.query('select count(*)::int as n from cases.task where case_id = $1', [c.id])).rows[0].n);
     assert.equal(await sees(citizen), 1);
     assert.equal(await sees(officerA), 1);
+    assert.equal(await sees(supervisorA2), 1);
+    assert.equal(await sees(officerA2), 0, 'an officer of another office of the same institution');
+    assert.equal(await seesTask(officerA2), 0);
+    assert.equal(await seesTask(officerA), 1);
+    assert.equal(await sees(adminA), 0, 'the administrator works in no office: no case contents');
     assert.equal(await sees(other), 0);
     assert.equal(await sees(officerB), 0);
+    assert.equal(await sees({ ...officerB, units: [A1] }), 0, 'a unit of another tenant does not open its cases');
     assert.equal(await seesEvents(other), 0);
     assert.equal(await seesEvents(officerB), 0);
-    assert.equal(await sees({ person: citizen.person, tenant: tenantB, actors: ['officer'] }), 0, 'with a tenant set, only that tenant\'s cases');
-    assert.equal(await as(officerB, async (cl) => (await cl.query('select count(*)::int as n from cases.task where case_id = $1', [c.id])).rows[0].n), 0);
+    assert.equal(await seesEvents(officerA2), 0);
+    assert.equal(await sees({ person: citizen.person, tenant: tenantB, actors: ['officer'], units: [B1] }), 0, 'with a tenant set, only that tenant\'s cases');
     assert.equal(await as(citizen, async (cl) => (await cl.query('select count(*)::int as n from cases.task')).rows[0].n), 0, 'tasks are for staff');
     assert.equal(await code(app.query('select * from cases.outbox')), '42501', 'the application role cannot read the outbox');
   });
@@ -136,6 +175,7 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
   it('the application role writes nothing directly: functions only', async () => {
     const c = await open(citizen);
     assert.equal(await code(as(officerA, (cl) => cl.query("update cases.case set state = 'delivered' where id = $1", [c.id]))), '42501');
+    assert.equal(await code(as(officerA, (cl) => cl.query('update cases.case set assignee = $2, assigned_at = now() where id = $1', [c.id, officerA.person]))), '42501');
     assert.equal(await code(as(officerA, (cl) => cl.query('delete from cases.case_event where case_id = $1', [c.id]))), '42501');
     assert.equal(await code(as(citizen, (cl) => cl.query("insert into cases.case_event (case_id, seq, at, actor_kind, actor_id, transition, from_state, to_state, prev_hash, hash) values ($1, 2, now(), 'applicant', $2, 'x', 'a', 'b', '\\x00', '\\x00')", [c.id, citizen.person]))), '42501');
   });
@@ -149,39 +189,45 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
 
   it('a transition: version and sequence move on, the chain verifies, the task changes hands, the outbox follows', async () => {
     const c = await open(citizen);
-    const r1 = await step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review');
-    assert.deepEqual([r1.version, r1.seq], [2, 2]);
-    const r2 = await step(officerA, c.id, 2, 'officer', 'request-correction', 'in-review', 'correction-requested',
+    const a = await assign(officerA, c.id, 1);
+    assert.deepEqual([a.version, a.seq, a.kind], [2, 2, 'claim']);
+    const r1 = await step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review');
+    assert.deepEqual([r1.version, r1.seq], [3, 3]);
+    const r2 = await step(officerA, c.id, 3, 'officer', 'request-correction', 'in-review', 'correction-requested',
       { reason: 'illegible-document', note: 'Page 2 is unreadable (synthetic).', queue: 'applicant', publicStatus: 'information-requested' });
-    assert.deepEqual([r2.version, r2.seq], [3, 3]);
-    const r3 = await step(citizen, c.id, 3, 'applicant', 'resubmit', 'correction-requested', 'in-review');
-    assert.equal(r3.seq, 4);
-    assert.equal(await as(citizen, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [c.id])).rows[0].ok), true);
-    assert.equal(await as(officerA, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [c.id])).rows[0].ok), true);
-    assert.equal(await as(officerB, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [c.id])).rows[0].ok), false, 'another tenant sees no event');
+    assert.deepEqual([r2.version, r2.seq], [4, 4]);
+    const r3 = await step(citizen, c.id, 4, 'applicant', 'resubmit', 'correction-requested', 'in-review');
+    assert.equal(r3.seq, 5);
+    assert.equal(await verify(citizen, c.id), true);
+    assert.equal(await verify(officerA, c.id), true);
+    assert.equal(await verify(officerB, c.id), false, 'another tenant sees no event');
     const tasks = (await owner.query('select queue, state, opened_seq, closed_seq from cases.task where case_id = $1 order by opened_seq', [c.id])).rows;
-    assert.deepEqual(tasks.map((t) => `${t.queue}:${t.state}:${t.opened_seq}-${t.closed_seq ?? ''}`), ['officer:done:1-2', 'officer:done:2-3', 'applicant:done:3-4', 'officer:open:4-']);
+    assert.deepEqual(tasks.map((t) => `${t.queue}:${t.state}:${t.opened_seq}-${t.closed_seq ?? ''}`), ['officer:done:1-3', 'officer:done:3-4', 'applicant:done:4-5', 'officer:open:5-']);
     const ob = (await owner.query('select seq, event_type, payload->>\'transition\' as t from cases.outbox where case_id = $1 order by seq', [c.id])).rows;
-    assert.deepEqual(ob.map((o) => `${o.seq}:${o.event_type}:${o.t ?? ''}`), ['1:case.opened:', '2:case.transitioned:start-review', '3:case.transitioned:request-correction', '4:case.transitioned:resubmit']);
+    assert.deepEqual(ob.map((o) => `${o.seq}:${o.event_type}:${o.t ?? ''}`),
+      ['1:case.opened:', '2:case.assigned:', '3:case.transitioned:start-review', '4:case.transitioned:request-correction', '5:case.transitioned:resubmit']);
+    const row = (await owner.query('select assignee, public_status, public_status_at, submitted_at, updated_at from cases.case where id = $1', [c.id])).rows[0];
+    assert.equal(row.assignee, officerA.person, 'the officer keeps the case while the applicant corrects it');
+    assert.ok(row.public_status_at > row.submitted_at && row.public_status_at <= row.updated_at, 'the public status date moves with the public status only');
   });
 
   it('a stale version or a state that moved on is refused (optimistic concurrency)', async () => {
     const c = await open(citizen);
-    await step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review');
-    assert.equal(await code(step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review')), '55000');
-    assert.equal(await code(step(officerA, c.id, 2, 'officer', 'approve', 'submitted', 'ready')), '55000');
+    await assign(officerA, c.id, 1);
+    await step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review');
+    assert.equal(await code(step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '55000');
+    assert.equal(await code(step(officerA, c.id, 3, 'officer', 'approve', 'submitted', 'ready')), '55000');
+    assert.equal(await code(assign(supervisorA2, c.id, 2, officerA3.person)), '55000', 'assignment is versioned too');
   });
 
-  it('two officers act on the same version at the same time: exactly one wins', async () => {
+  it('two officers claim the same case at the same time: exactly one gets it', async () => {
     const c = await open(citizen);
     const a = new Client({ connectionString: appUrl });
     const b = new Client({ connectionString: appUrl });
     await Promise.all([a.connect(), b.connect()]);
     try {
-      const results = await Promise.all([
-        code(as(officerA, (cl) => cl.query("select * from cases.apply_transition($1, 1, 'officer', 'start-review', 'submitted', 'in-review', 'in-analysis', false, null, null, 'officer')", [c.id]), a)),
-        code(as(supervisorA, (cl) => cl.query("select * from cases.apply_transition($1, 1, 'officer', 'start-review', 'submitted', 'in-review', 'in-analysis', false, null, null, 'officer')", [c.id]), b)),
-      ]);
+      const claim = (who: Who, cl: Client) => code(as(who, (x) => x.query('select * from cases.assign_case($1, 1, $2)', [c.id, who.person]), cl));
+      const results = await Promise.all([claim(officerA, a), claim(officerA3, b)]);
       assert.deepEqual(results.sort(), ['55000', 'ok']);
     } finally {
       await Promise.all([a.end(), b.end()]);
@@ -189,47 +235,124 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     assert.equal((await owner.query('select count(*)::int as n from cases.case_event where case_id = $1', [c.id])).rows[0].n, 2);
   });
 
-  it('actors: the token must grant the actor kind; other tenants and other applicants get "not found"', async () => {
+  it('actors: the token must grant the actor kind; an officer acts only when assigned; others get "not found"', async () => {
     const c = await open(citizen);
-    assert.equal(await code(step({ ...officerA, actors: [] }, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review')), '42501');
-    assert.equal(await code(step(officerA, c.id, 1, 'supervisor', 'start-review', 'submitted', 'in-review')), '42501');
-    assert.equal(await code(step(officerB, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review')), '42704');
-    assert.equal(await code(step(other, c.id, 1, 'applicant', 'withdraw', 'submitted', 'withdrawn', { final: true })), '42704');
-    assert.equal(await code(step(citizen, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review')), '42704', 'a citizen cannot act as staff');
-    assert.equal(await code(step(citizen, c.id, 1, 'system', 'x', 'submitted', 'in-review')), '42704');
+    assert.equal(await code(step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review')), '42501', 'unassigned: nobody acts as officer yet');
+    await assign(officerA, c.id, 1);
+    assert.equal(await code(step({ ...officerA, actors: [] }, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42501');
+    assert.equal(await code(step(officerA, c.id, 2, 'supervisor', 'start-review', 'submitted', 'in-review')), '42501');
+    assert.equal(await code(step(officerA3, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42501', 'same office, not the assignee');
+    assert.equal(await code(step(officerA2, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42704', 'another office');
+    assert.equal(await code(step({ ...officerA, units: [] }, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42704', 'the assignee left the office');
+    assert.equal(await code(step(officerB, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42704');
+    assert.equal(await code(step(other, c.id, 2, 'applicant', 'withdraw', 'submitted', 'withdrawn', { final: true })), '42704');
+    assert.equal(await code(step(citizen, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review')), '42704', 'a citizen cannot act as staff');
+    assert.equal(await code(step(citizen, c.id, 2, 'system', 'x', 'submitted', 'in-review')), '42704');
+    await step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review');
   });
 
-  it('four-eyes: a supervisor cannot confirm their own step; another supervisor can', async () => {
+  it('assignment (P6-F3): claim when unassigned; a supervisor of the office reassigns; recorded and hash-chained', async () => {
     const c = await open(citizen);
-    await step(supervisorA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review');
-    await step(supervisorA, c.id, 2, 'officer', 'propose', 'in-review', 'pending-validation', { queue: 'supervisor' });
-    assert.equal(await code(step(supervisorA, c.id, 3, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided' })), '42501');
-    await step(supervisorA2, c.id, 3, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided', queue: null });
+    assert.equal(await code(assign(officerA2, c.id, 1)), '42704', 'an officer of another office does not see it');
+    assert.equal(await code(assign(officerA, c.id, 1, officerA3.person)), '42501', 'an officer does not assign to someone else');
+    assert.equal(await code(assign(citizen, c.id, 1)), '42704');
+    assert.equal(await code(assign(adminA, c.id, 1)), '42704');
+    assert.equal((await assign(officerA, c.id, 1)).kind, 'claim');
+    assert.equal(await code(assign(officerA3, c.id, 2)), '55000', 'already claimed');
+    assert.equal(await code(assign({ ...supervisorA2, supervised: [] }, c.id, 2, officerA3.person)), '42501', 'a supervisor of another office');
+    const r = await assign(supervisorA2, c.id, 2, officerA3.person);
+    assert.deepEqual([r.version, r.seq, r.kind], [3, 3, 'assign']);
+    assert.equal(await code(assign(supervisorA2, c.id, 3, officerA3.person)), '55000', 'already assigned to this person');
+    const ev = (await owner.query('select actor_kind, actor_id, transition, from_state, to_state, data from cases.case_event where case_id = $1 and seq = 3', [c.id])).rows[0];
+    assert.deepEqual([ev.actor_kind, ev.actor_id, ev.transition, ev.from_state, ev.to_state], ['supervisor', supervisorA2.person, 'assign', 'submitted', 'submitted']);
+    assert.deepEqual(ev.data, { assignee: officerA3.person, previous: officerA.person });
+    assert.equal(await verify(officerA3, c.id), true);
+    assert.equal(await code(step(officerA, c.id, 3, 'officer', 'start-review', 'submitted', 'in-review')), '42501', 'no longer assigned');
+    await step(officerA3, c.id, 3, 'officer', 'start-review', 'submitted', 'in-review');
+    const ob = (await owner.query("select payload from cases.outbox where case_id = $1 and event_type = 'case.assigned' order by seq", [c.id])).rows;
+    assert.deepEqual(ob.map((o) => o.payload.assignee), [officerA.person, officerA3.person]);
+    // Tampering with the assignee is detected like any other change.
+    await owner.query('alter table cases.case_event disable trigger case_event_append_only');
+    try {
+      await owner.query("update cases.case_event set data = jsonb_set(data, '{assignee}', to_jsonb($2::text)) where case_id = $1 and seq = 3", [c.id, officerA.person]);
+    } finally {
+      await owner.query('alter table cases.case_event enable trigger case_event_append_only');
+    }
+    assert.equal(await verify(officerA3, c.id), false);
+  });
+
+  it('four-eyes: a supervisor cannot confirm their own step, even after an assignment in between; another supervisor can', async () => {
+    const c = await open(citizen);
+    await assign(supervisorA, c.id, 1);
+    await step(supervisorA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review');
+    await step(supervisorA, c.id, 3, 'officer', 'propose', 'in-review', 'pending-validation', { queue: 'supervisor' });
+    assert.equal(await code(step(supervisorA, c.id, 4, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided' })), '42501');
+    await assign(supervisorA, c.id, 4, officerA.person);
+    assert.equal(await code(step(supervisorA, c.id, 5, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided' })), '42501',
+      'the assignment does not hide who proposed');
+    assert.equal(await code(step({ ...supervisorA2, supervised: [] }, c.id, 5, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided' })), '42501',
+      'a supervisor who does not supervise this office');
+    await step(supervisorA2, c.id, 5, 'supervisor', 'validate', 'pending-validation', 'transcribed', { final: true, publicStatus: 'decided', queue: null });
     const row = (await owner.query('select state, public_status, version, closed_at from cases.case where id = $1', [c.id])).rows[0];
-    assert.deepEqual([row.state, row.public_status, row.version], ['transcribed', 'decided', 4]);
+    assert.deepEqual([row.state, row.public_status, row.version], ['transcribed', 'decided', 6]);
     assert.ok(row.closed_at instanceof Date);
     assert.equal((await owner.query("select count(*)::int as n from cases.task where case_id = $1 and state = 'open'", [c.id])).rows[0].n, 0, 'a closed case waits for nobody');
-    assert.equal(await code(step(citizen, c.id, 4, 'applicant', 'withdraw', 'transcribed', 'withdrawn', { final: true })), '55000', 'a closed case does not move');
+    assert.equal(await code(step(citizen, c.id, 6, 'applicant', 'withdraw', 'transcribed', 'withdrawn', { final: true })), '55000', 'a closed case does not move');
+    assert.equal(await code(assign(supervisorA2, c.id, 6, officerA3.person)), '55000', 'a closed case is not reassigned');
   });
 
   it('tampering with an event breaks the chain, even when done by someone who can switch the trigger off', async () => {
     const c = await open(citizen);
-    await step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review', { note: 'Original note (synthetic).' });
+    await assign(officerA, c.id, 1);
+    await step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review', { note: 'Original note (synthetic).' });
     await owner.query('alter table cases.case_event disable trigger case_event_append_only');
     try {
-      await owner.query("update cases.case_event set note = 'Rewritten note' where case_id = $1 and seq = 2", [c.id]);
+      await owner.query("update cases.case_event set note = 'Rewritten note' where case_id = $1 and seq = 3", [c.id]);
     } finally {
       await owner.query('alter table cases.case_event enable trigger case_event_append_only');
     }
-    assert.equal(await as(officerA, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [c.id])).rows[0].ok), false);
+    assert.equal(await verify(officerA, c.id), false);
+  });
+
+  it('the week-2 hash is the week-1 hash for an event without data, so earlier chains still verify', async () => {
+    const r = (await app.query(`select cases.event_hash(null, $1, 1, now(), 'applicant', $2, 'open', null, 'submitted', null, null)
+        = cases.event_hash(null, $1, 1, now(), 'applicant', $2, 'open', null, 'submitted', null, null, null::jsonb) as same,
+      cases.event_hash(null, $1, 1, now(), 'applicant', $2, 'open', null, 'submitted', null, null)
+        = cases.event_hash(null, $1, 1, now(), 'applicant', $2, 'open', null, 'submitted', null, null, '{"a":1}'::jsonb) as with_data`, [randomUUID(), randomUUID()])).rows[0];
+    assert.deepEqual([r.same, r.with_data], [true, false]);
+  });
+
+  it('an office keeps a jurisdiction (and stays open) while it has open cases of it', async () => {
+    const A4 = randomUUID();
+    await setOffice(adminA, A4, ['TN-16']);
+    const c = await open(citizen, tenantA, 'TN-16');
+    assert.equal(await code(setOffice(adminA, A4, ['TN-17'])), '55000', 'the open case would be left where nobody may act on it');
+    assert.equal(await code(setOffice(adminA, A4, ['TN-16'], false)), '55000');
+    await setOffice(adminA, A4, ['TN-16', 'TN-17']);
+    await step(citizen, c.id, 1, 'applicant', 'withdraw', 'submitted', 'withdrawn', { final: true, publicStatus: 'decided', queue: null });
+    await setOffice(adminA, A4, ['TN-17']);
+    await setOffice(adminA, A4, ['TN-17'], false);
+    assert.equal(await code(open(citizen, tenantA, 'TN-17')), '42704', 'a closed office takes no new case');
+  });
+
+  it('the status page looks up one exact reference (P3-R2)', async () => {
+    const c = await open(citizen);
+    const r = (await app.query('select * from cases.status_by_reference($1)', [c.reference])).rows;
+    assert.equal(r.length, 1);
+    assert.deepEqual([r[0].reference, r[0].tenant_id, r[0].applicant_id, r[0].public_status], [c.reference, tenantA, citizen.person, 'received']);
+    assert.deepEqual(r[0].institution, INST);
+    assert.ok(r[0].since instanceof Date);
+    assert.equal((await app.query('select * from cases.status_by_reference($1)', [c.reference.toLowerCase()])).rows.length, 0, 'exact match only');
+    assert.equal((await app.query("select * from cases.status_by_reference('%')")).rows.length, 0, 'no pattern matching');
   });
 
   it('the chain does not depend on the session time zone', async () => {
     const c = await open(citizen);
-    await step(officerA, c.id, 1, 'officer', 'start-review', 'submitted', 'in-review');
+    await assign(officerA, c.id, 1);
+    await step(officerA, c.id, 2, 'officer', 'start-review', 'submitted', 'in-review');
     await app.query("set time zone 'Pacific/Kiritimati'");
     try {
-      assert.equal(await as(officerA, async (cl) => (await cl.query('select cases.verify_chain($1) as ok', [c.id])).rows[0].ok), true);
+      assert.equal(await verify(officerA, c.id), true);
     } finally {
       await app.query('reset time zone');
     }

@@ -212,6 +212,11 @@ export class IamRepository {
       'select iam.record_staff_invitation($1, $2, $3, $4) as id', [subject, unitId, role, expiresAt])).rows[0]!.id);
   }
 
+  /** The role of a person in a unit of the caller's tenant (iam.unit_role checks the tenant), or null. */
+  unitRoleOf(staff: StaffContext, personId: string, unitId: string): Promise<string | null> {
+    return this.asStaff(staff, async (c) => (await c.query<{ role: string | null }>('select iam.unit_role($1, $2) as role', [personId, unitId])).rows[0]?.role ?? null);
+  }
+
   myMemberships(staff: StaffContext): Promise<{ unitId: string; kind: string; name: string; role: string }[]> {
     return this.asStaff(staff, async (c) => (await c.query(
       `select u.id as "unitId", u.kind, u.name, m.role from iam.membership m join iam.org_unit u on u.id = m.org_unit_id

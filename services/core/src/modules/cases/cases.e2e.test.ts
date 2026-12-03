@@ -7,13 +7,16 @@ import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { Client } from 'pg';
+import { Client, Pool } from 'pg';
+import { EngineCaseStatusDirectory } from './case-status';
 
 /**
- * Phase 6 week 1, end to end: the case API (P6-API1, P6-API4) on the real application, the core database as the
+ * Phase 6 weeks 1 and 2, end to end: the case API (P6-API1, P6-API4) on the real application, the core database as the
  * least-privilege role, case types from the verified TN country pack (synthetic), tokens signed the way Keycloak signs
- * them. Covers the citizen request flow (P6-D2), intake validation (P6-F1), the correction loop (P6-F5), reason codes
- * (P6-F6), tenant isolation through the API (P6-SEC1, P6-SEC3) and four-eyes validation. Runs only with TEST_DATABASE_URL.
+ * them, organisation units and memberships in iam. Covers the citizen request flow (P6-D2), intake validation (P6-F1),
+ * offices, jurisdiction routing, queues and assignment (P6-F3) decided in Cedar (P6-SEC2), the correction loop (P6-F5),
+ * reason codes (P6-F6), tenant and office isolation through the API (P6-SEC1, P6-SEC3), four-eyes validation, and the
+ * status page's lookup on the engine (P3-R2). Runs only with TEST_DATABASE_URL.
  */
 const adminUrl = process.env.TEST_DATABASE_URL;
 const STAFF = 'https://keycloak.test/realms/civora-staff';
@@ -24,7 +27,7 @@ const TRANSCRIPTION = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: '1990-01-31', birthMunicipality: 'Synthetic Town', copies: 1, delivery: 'pickup' };
 
-describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('cases API, end to end (Phase 6 weeks 1 and 2)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -32,6 +35,11 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
   const tenantA = randomUUID();
   const tenantB = randomUUID();
   const t: Record<string, string> = {};
+  const person: Record<string, string> = {};
+  // Organisation units in iam (created as the database owner: the org API needs a step-up the test tokens do not carry).
+  const unit = { northBranch: randomUUID(), northTeam: randomUUID(), south: randomUUID(), b: randomUUID() };
+  let dbUrl = '';
+  let appDbUrl = '';
 
   before(async () => {
     dbName = `cases_e2e_${Date.now()}_${process.pid}`;
@@ -44,11 +52,13 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
+    dbUrl = u.toString();
     execFileSync(resolve(root, 'node_modules', '.bin', 'node-pg-migrate'),
       ['up', '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations', '--check-order'],
       { cwd: root, env: { ...process.env, DATABASE_URL: u.toString() }, stdio: 'pipe' });
     u.username = 'civora_core_app';
     u.password = appPw;
+    appDbUrl = u.toString();
 
     const { publicKey, privateKey } = await generateKeyPair('ES256');
     const dir = mkdtempSync(join(tmpdir(), 'jwks-'));
@@ -68,9 +78,33 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     t.officerA = await sign('officer-a', { tenant: tenantA, roles: ['officer'] });
     t.leadA = await sign('lead-a', { tenant: tenantA, roles: ['case-handler', 'supervisor'] });
     t.supervisorA = await sign('supervisor-a', { tenant: tenantA, roles: ['supervisor'] });
+    t.southA = await sign('south-a', { tenant: tenantA, roles: ['case-handler'] });
     t.handlerB = await sign('handler-b', { tenant: tenantB, roles: ['case-handler'] });
     t.citizen = await sign('citizen-1');
     t.other = await sign('citizen-2');
+
+    // Each person exists once they first call the core; their ids come from /v1/me.
+    for (const k of ['handlerA', 'officerA', 'leadA', 'supervisorA', 'southA', 'handlerB', 'citizen']) {
+      const me = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${t[k]}` } });
+      person[k] = ((await me.json()) as { id: string }).id;
+    }
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query(`insert into iam.org_unit (id, tenant_id, parent_id, kind, name) values
+        ($1, $5, null, 'branch', 'North branch (synthetic)'), ($2, $5, $1, 'team', 'North civil status (synthetic)'),
+        ($3, $5, null, 'branch', 'South branch (synthetic)'), ($4, $6, null, 'branch', 'Branch of B (synthetic)')`,
+      [unit.northBranch, unit.northTeam, unit.south, unit.b, tenantA, tenantB]);
+      const m = (who: string, u: string, role: string) => owner.query('insert into iam.membership (person_id, org_unit_id, role) values ($1, $2, $3)', [person[who], u, role]);
+      await m('handlerA', unit.northTeam, 'member');
+      await m('officerA', unit.northTeam, 'member');
+      await m('supervisorA', unit.northTeam, 'supervisor');
+      await m('leadA', unit.northBranch, 'supervisor'); // supervises the team through its branch
+      await m('southA', unit.south, 'member');
+      await m('handlerB', unit.b, 'member');
+    } finally {
+      await owner.end();
+    }
   });
   after(async () => {
     await app?.close();
@@ -91,6 +125,9 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
   };
   const move = (id: string, token: string, transition: string, expectedVersion: number, extra: Record<string, unknown> = {}) =>
     call(`/v1/cases/${id}/transitions`, token, { method: 'POST', body: { transition, expectedVersion, ...extra } });
+  const assignment = (id: string, token: string, expectedVersion: number, assignee?: string) =>
+    call(`/v1/workspace/cases/${id}:assign`, token, { method: 'POST', body: { expectedVersion, ...(assignee ? { assignee } : {}) } });
+  const queue = (token: string, q = '') => call(`/v1/workspace/queues${q}`, token);
 
   it('case types are public configuration from the country pack (P6-D3)', async () => {
     const r = await call('/v1/case-types');
@@ -109,25 +146,50 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     assert.equal((await put(t.adminA!, BIRTH, { institution: INST, active: 'yes' })).status, 400);
     for (const ct of [BIRTH, TRANSCRIPTION]) assert.equal((await put(t.adminA!, ct, { institution: INST, active: true })).status, 204);
     assert.equal((await put(t.adminB!, BIRTH, { institution: INST, active: true })).status, 204);
-    const offers = (await call('/v1/case-offerings')).body as { tenantId: string; caseType: string }[];
+    const offers = (await call('/v1/case-offerings')).body as { tenantId: string; caseType: string; jurisdictions: string[] }[];
     assert.equal(offers.length, 3);
     assert.ok(offers.some((o) => o.tenantId === tenantA && o.caseType === TRANSCRIPTION));
+    assert.ok(offers.every((o) => o.jurisdictions.length === 0), 'no office yet: nowhere to apply');
+  });
+
+  it('offices (P6-F3): the administrator declares organisation units of the institution and the jurisdictions they serve', async () => {
+    const put = (token: string, u: string, body: unknown) => call(`/v1/workspace/offices/${u}`, token, { method: 'PUT', body });
+    const office = (en: string, jurisdictions: string[], active = true) => ({ name: { ar: 'مكتب اصطناعي', fr: `Bureau ${en}`, en: `Office ${en}` }, jurisdictions, active });
+    assert.equal((await put(t.handlerA!, unit.northTeam, office('north', ['TN-11']))).status, 403);
+    assert.equal((await put(t.adminA!, unit.b, office('B', ['TN-11']))).status, 404, 'a unit of another institution');
+    assert.equal((await put(t.adminA!, randomUUID(), office('x', ['TN-11']))).status, 404, 'no such unit');
+    assert.equal((await put(t.adminA!, unit.northTeam, office('north', ['tn-11']))).status, 400);
+    assert.equal((await put(t.adminA!, unit.northTeam, { ...office('north', ['TN-11']), name: { ar: 'x' } })).status, 400);
+    assert.equal((await put(t.adminA!, unit.northTeam, office('north', ['TN-11', 'TN-12']))).status, 204);
+    assert.equal((await put(t.adminA!, unit.south, office('south', ['TN-12', 'TN-13']))).status, 409, 'TN-12 is already served');
+    assert.equal((await put(t.adminA!, unit.south, office('south', ['TN-13']))).status, 204);
+    assert.equal((await put(t.adminB!, unit.b, office('B', ['TN-11']))).status, 204);
+    const listed = (await call(`/v1/case-offices?tenantId=${tenantA}`)).body as { unitId: string; jurisdictions: string[] }[];
+    assert.deepEqual(listed.map((o) => o.unitId).sort(), [unit.northTeam, unit.south].sort());
+    const offers = (await call('/v1/case-offerings')).body as { tenantId: string; jurisdictions: string[] }[];
+    assert.deepEqual(offers.find((o) => o.tenantId === tenantA)!.jurisdictions, ['TN-11', 'TN-12', 'TN-13']);
   });
 
   let caseId = '';
-  it('a citizen applies: the intake is checked against the case type\'s schema (P6-F1, P6-D2)', async () => {
-    const bad = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: { ...INTAKE, copies: 9, extra: 1 } } });
+  let reference = '';
+  it('a citizen applies: the intake is checked (P6-F1, P6-D2) and the case goes to the office for the jurisdiction (P6-F3)', async () => {
+    const body = (extra: Record<string, unknown> = {}) => ({ tenantId: tenantA, caseType: BIRTH, intake: INTAKE, jurisdiction: 'TN-11', ...extra });
+    const bad = await call('/v1/cases', t.citizen, { method: 'POST', body: body({ intake: { ...INTAKE, copies: 9, extra: 1 } }) });
     assert.equal(bad.status, 400);
     assert.ok(bad.body.errors.some((e: string) => /copies/.test(e)) && bad.body.errors.some((e: string) => /additional/.test(e)));
-    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: randomUUID(), caseType: BIRTH, intake: INTAKE } })).status, 404);
-    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: 'not-a-uuid', caseType: BIRTH, intake: INTAKE } })).status, 400);
-    assert.equal((await call('/v1/cases', t.handlerA, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE } })).status, 403);
-    assert.equal((await call('/v1/cases', undefined, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE } })).status, 401);
-    const ok = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE } });
+    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ tenantId: randomUUID() }) })).status, 404);
+    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ tenantId: 'not-a-uuid' }) })).status, 400);
+    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ jurisdiction: undefined }) })).status, 400, 'where the applicant applies is required');
+    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ jurisdiction: 'TN-99' }) })).status, 404, 'no office serves it');
+    assert.equal((await call('/v1/cases', t.handlerA, { method: 'POST', body: body() })).status, 403);
+    assert.equal((await call('/v1/cases', undefined, { method: 'POST', body: body() })).status, 401);
+    const ok = await call('/v1/cases', t.citizen, { method: 'POST', body: body() });
     assert.equal(ok.status, 201);
     assert.match(ok.body.reference, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
     assert.equal(ok.body.publicStatus, 'received');
+    assert.equal(ok.body.officeId, unit.northTeam);
     caseId = ok.body.id;
+    reference = ok.body.reference;
     const mine = await call('/v1/me/cases', t.citizen);
     assert.equal(mine.status, 200);
     assert.deepEqual(mine.body.map((c: { id: string }) => c.id), [caseId]);
@@ -135,11 +197,12 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     assert.equal((await call('/v1/me/cases', t.handlerA)).status, 403);
   });
 
-  it('who sees what: the applicant a public view, the tenant\'s case staff everything, everyone else "not found" (P6-SEC1, P6-SEC3)', async () => {
+  it('who sees what: the applicant a public view, the office\'s case staff everything, everyone else "not found" (P6-SEC1..SEC3)', async () => {
     const own = await call(`/v1/cases/${caseId}`, t.citizen);
     assert.equal(own.status, 200);
     assert.equal(own.body.publicStatus, 'received');
     assert.equal(own.body.state, undefined, 'no internal state for the applicant');
+    assert.equal(own.body.assignee, undefined, 'nor who handles it');
     assert.deepEqual(own.body.transitions.map((x: { code: string }) => x.code), ['withdraw']);
     const staff = await call(`/v1/cases/${caseId}`, t.handlerA);
     assert.equal(staff.status, 200);
@@ -147,23 +210,65 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     assert.equal(staff.body.queue, 'officer');
     assert.equal(staff.body.chainIntact, true);
     assert.deepEqual(staff.body.intake, INTAKE);
-    assert.deepEqual(staff.body.transitions.map((x: { code: string }) => x.code), ['start-review']);
+    assert.deepEqual([staff.body.officeId, staff.body.jurisdiction, staff.body.assignee], [unit.northTeam, 'TN-11', null]);
+    assert.deepEqual(staff.body.transitions, [], 'nobody acts on an unassigned case');
+    assert.equal(staff.body.canClaim, true);
+    assert.equal(staff.body.canAssign, false);
+    const lead = await call(`/v1/cases/${caseId}`, t.leadA);
+    assert.equal(lead.status, 200, 'a supervisor of the branch sees the team\'s cases');
+    assert.equal(lead.body.canAssign, true);
+    assert.equal((await call(`/v1/cases/${caseId}`, t.southA)).status, 404, 'another office of the same institution');
     assert.equal((await call(`/v1/cases/${caseId}`, t.handlerB)).status, 404, 'another tenant');
     assert.equal((await call(`/v1/cases/${caseId}`, t.other)).status, 404, 'another citizen');
     assert.equal((await call(`/v1/cases/${caseId}`, t.adminA)).status, 403, 'administering the tenant is not a case role');
     assert.equal((await call('/v1/cases/not-a-uuid', t.handlerA)).status, 404);
   });
 
+  it('queues and assignment (P6-F3): claim an unassigned case; a supervisor reassigns within the office only (Cedar W4, W5)', async () => {
+    const unassigned = await queue(t.handlerA!, '?filter=unassigned');
+    assert.equal(unassigned.status, 200);
+    assert.deepEqual(unassigned.body.map((c: { id: string }) => c.id), [caseId]);
+    assert.equal(unassigned.body[0].mine, false);
+    assert.deepEqual((await queue(t.southA!)).body, [], 'another office\'s queue is empty');
+    assert.deepEqual((await queue(t.handlerB!)).body, []);
+    assert.equal((await queue(t.citizen!)).status, 403);
+    assert.equal((await queue(t.handlerA!, '?queue=nobody')).status, 400);
+    assert.equal((await assignment(caseId, t.southA!, 1)).status, 404, 'an officer of another office cannot claim it');
+    assert.equal((await assignment(caseId, t.handlerA!, 1, person.officerA)).status, 403, 'an officer does not assign to someone else');
+    const claimed = await assignment(caseId, t.handlerA!, 1);
+    assert.equal(claimed.status, 200);
+    assert.deepEqual([claimed.body.kind, claimed.body.version, claimed.body.assignee], ['claim', 2, person.handlerA]);
+    assert.equal((await assignment(caseId, t.officerA!, 2)).status, 409, 'already claimed');
+    assert.deepEqual((await queue(t.handlerA!, '?filter=mine')).body.map((c: { id: string; mine: boolean }) => [c.id, c.mine]), [[caseId, true]]);
+    assert.deepEqual((await queue(t.handlerA!, '?filter=unassigned')).body, []);
+    assert.equal((await assignment(caseId, t.supervisorA!, 2, person.southA)).status, 403, 'only to a member of the office');
+    const re = await assignment(caseId, t.supervisorA!, 2, person.officerA);
+    assert.equal(re.status, 200);
+    assert.equal(re.body.kind, 'assign');
+    assert.equal((await move(caseId, t.handlerA!, 'start-review', 3)).status, 403, 'no longer assigned');
+    const back = await assignment(caseId, t.leadA!, 3, person.handlerA);
+    assert.equal(back.status, 200, 'a supervisor of the branch assigns within its team');
+    const full = await call(`/v1/cases/${caseId}`, t.handlerA);
+    assert.equal(full.body.assignee, person.handlerA);
+    assert.deepEqual(full.body.transitions.map((x: { code: string }) => x.code), ['start-review']);
+    assert.deepEqual(full.body.history.filter((e: { transition: string }) => ['claim', 'assign'].includes(e.transition)).map((e: { data: { assignee: string } }) => e.data.assignee),
+      [person.handlerA, person.officerA, person.handlerA]);
+    assert.equal(full.body.chainIntact, true);
+    const applicant = await call(`/v1/cases/${caseId}`, t.citizen);
+    assert.equal(applicant.body.history.length, 1, 'assignments are internal: the applicant sees no event for them');
+  });
+
   it('the correction loop (P6-F5) with reason codes (P6-F6); notes stay internal; stale versions are refused', async () => {
-    assert.equal((await move(caseId, t.handlerB!, 'start-review', 1)).status, 404);
-    assert.equal((await move(caseId, t.citizen!, 'start-review', 1)).status, 403, 'not the applicant\'s transition');
-    const r1 = await move(caseId, t.handlerA!, 'start-review', 1);
+    assert.equal((await move(caseId, t.handlerB!, 'start-review', 4)).status, 404);
+    assert.equal((await move(caseId, t.citizen!, 'start-review', 4)).status, 403, 'not the applicant\'s transition');
+    assert.equal((await move(caseId, t.officerA!, 'start-review', 4)).status, 403, 'not the assignee');
+    const r1 = await move(caseId, t.handlerA!, 'start-review', 4);
     assert.equal(r1.status, 200);
-    assert.deepEqual([r1.body.version, r1.body.state, r1.body.publicStatus], [2, 'in-review', 'in-analysis']);
-    assert.equal((await move(caseId, t.officerA!, 'approve', 1)).status, 409, 'stale version');
-    assert.equal((await move(caseId, t.handlerA!, 'request-correction', 2)).status, 400, 'a correction needs a reason code');
-    assert.equal((await move(caseId, t.handlerA!, 'request-correction', 2, { reasonCode: 'no-record-found' })).status, 400, 'a rejection reason does not fit');
-    const r2 = await move(caseId, t.officerA!, 'request-correction', 2, { reasonCode: 'illegible-document', note: 'Internal: page 2 is blurred (synthetic).' });
+    assert.deepEqual([r1.body.version, r1.body.state, r1.body.publicStatus], [5, 'in-review', 'in-analysis']);
+    assert.equal((await move(caseId, t.handlerA!, 'approve', 4)).status, 409, 'stale version');
+    assert.equal((await move(caseId, t.handlerA!, 'request-correction', 5)).status, 400, 'a correction needs a reason code');
+    assert.equal((await move(caseId, t.handlerA!, 'request-correction', 5, { reasonCode: 'no-record-found' })).status, 400, 'a rejection reason does not fit');
+    const r2 = await move(caseId, t.handlerA!, 'request-correction', 5, { reasonCode: 'illegible-document', note: 'Internal: page 2 is blurred (synthetic).' });
     assert.equal(r2.status, 200);
     assert.equal(r2.body.publicStatus, 'information-requested');
     const seen = await call(`/v1/cases/${caseId}`, t.citizen);
@@ -174,35 +279,57 @@ describe('cases API, end to end (Phase 6 week 1)', { skip: !adminUrl && 'TEST_DA
     assert.ok(!JSON.stringify(seen.body).includes('Internal:'), 'the note is not shown to the applicant');
     assert.ok(!JSON.stringify(seen.body).includes('actorId'), 'nor who acted');
     assert.deepEqual(seen.body.transitions.map((x: { code: string }) => x.code), ['resubmit', 'withdraw']);
-    assert.equal((await move(caseId, t.citizen!, 'resubmit', 3, { note: 'here it is' })).status, 400, 'applicants send no notes');
-    assert.equal((await move(caseId, t.citizen!, 'resubmit', 3)).status, 200);
-    assert.equal((await move(caseId, t.handlerA!, 'approve', 4)).status, 200);
-    const done = await move(caseId, t.handlerA!, 'mark-delivered', 5);
+    assert.deepEqual((await queue(t.handlerA!, '?queue=applicant&filter=mine')).body.map((c: { id: string }) => c.id), [caseId], 'waiting for the applicant');
+    assert.equal((await move(caseId, t.citizen!, 'resubmit', 6, { note: 'here it is' })).status, 400, 'applicants send no notes');
+    assert.equal((await move(caseId, t.citizen!, 'resubmit', 6)).status, 200);
+    assert.equal((await move(caseId, t.handlerA!, 'approve', 7)).status, 200, 'the same officer continues after the correction');
+    const done = await move(caseId, t.handlerA!, 'mark-delivered', 8);
     assert.equal(done.status, 200);
     assert.equal(done.body.state, 'delivered');
-    assert.equal((await move(caseId, t.citizen!, 'withdraw', 6)).status, 409, 'a closed case does not move');
+    assert.equal((await move(caseId, t.citizen!, 'withdraw', 9)).status, 409, 'a closed case does not move');
+    assert.equal((await assignment(caseId, t.supervisorA!, 9, person.officerA)).status, 409, 'nor is it reassigned');
     const full = await call(`/v1/cases/${caseId}`, t.handlerA);
-    assert.deepEqual(full.body.history.map((e: { transition: string }) => e.transition), ['open', 'start-review', 'request-correction', 'resubmit', 'approve', 'mark-delivered']);
-    assert.equal(full.body.history[2].note, 'Internal: page 2 is blurred (synthetic).');
+    assert.deepEqual(full.body.history.map((e: { transition: string }) => e.transition),
+      ['open', 'claim', 'assign', 'assign', 'start-review', 'request-correction', 'resubmit', 'approve', 'mark-delivered']);
+    assert.equal(full.body.history[5].note, 'Internal: page 2 is blurred (synthetic).');
     assert.equal(full.body.chainIntact, true);
     assert.ok(full.body.closedAt);
     assert.equal(full.body.queue, null);
+    assert.equal(full.body.canClaim, false);
   });
 
   it('supervisor validation with four-eyes on the consular transcription', async () => {
-    const opened = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: TRANSCRIPTION, intake: {
+    const opened = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: TRANSCRIPTION, jurisdiction: 'TN-12', intake: {
       childFullName: 'Synthetic Child', childBirthDate: '2026-10-01', birthCountry: 'FR', birthCity: 'Synthetic City', foreignCertificateNumber: 'SYN-0001',
       parent1Name: 'Synthetic Parent', consularPost: 'Synthetic consulate' } } });
     assert.equal(opened.status, 201);
     const id = opened.body.id as string;
-    assert.equal((await move(id, t.leadA!, 'start-review', 1)).status, 200);
-    assert.equal((await move(id, t.leadA!, 'propose-transcription', 2)).status, 200);
+    assert.equal((await assignment(id, t.leadA!, 1)).status, 200);
+    assert.equal((await move(id, t.leadA!, 'start-review', 2)).status, 200);
+    assert.equal((await move(id, t.leadA!, 'propose-transcription', 3)).status, 200);
     assert.equal((await call(`/v1/cases/${id}`, t.handlerA)).body.queue, 'supervisor');
-    assert.equal((await move(id, t.handlerA!, 'validate', 3)).status, 403, 'an officer cannot validate');
-    assert.equal((await move(id, t.leadA!, 'validate', 3)).status, 403, 'four-eyes: not one\'s own proposal');
-    const v = await move(id, t.supervisorA!, 'validate', 3);
+    assert.deepEqual((await queue(t.supervisorA!, '?queue=supervisor')).body.map((c: { id: string }) => c.id), [id]);
+    assert.equal((await move(id, t.handlerA!, 'validate', 4)).status, 403, 'an officer cannot validate');
+    assert.equal((await move(id, t.leadA!, 'validate', 4)).status, 403, 'four-eyes: not one\'s own proposal');
+    const v = await move(id, t.supervisorA!, 'validate', 4);
     assert.equal(v.status, 200);
     assert.equal(v.body.state, 'transcribed');
     assert.equal((await call(`/v1/cases/${id}`, t.citizen)).body.publicStatus, 'decided');
+  });
+
+  it('the status page reads the engine (P3-R2): the public status, the institution, and whose contact gets the code', async () => {
+    const pool = new Pool({ connectionString: appDbUrl, max: 1 });
+    try {
+      const d = new EngineCaseStatusDirectory(pool);
+      const v = await d.find(reference);
+      assert.ok(v);
+      assert.deepEqual([v.reference, v.status, v.institution, v.applicantPersonId, v.contactEmail], [reference, 'decided', INST.ar, person.citizen, '']);
+      assert.deepEqual(v.institutionNames, INST);
+      assert.match(v.since, /^\d{4}-\d{2}-\d{2}$/);
+      assert.equal(await d.find('SYN-RC-1-00001'), null, 'not an engine reference');
+      assert.equal(await d.find('0000-0000-0000'), null);
+    } finally {
+      await pool.end();
+    }
   });
 });

@@ -1,10 +1,27 @@
 import {
   type Actor, availableTransitions, type CaseType, decide, intakeValidator, type LoadedPack, nextQueue, stateOf, WorkflowError,
 } from '@civora/country-packs';
-import { type Caller, type CaseRow, CasesError, type CasesRepository, type EventRow } from './cases.repository';
+import type { PolicyEngine, ServiceCaseAction } from '@civora/policies';
+import { type Caller, type CaseRow, CasesError, type CasesRepository, type EventRow, type OfficeRow } from './cases.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LABEL_KEYS = ['ar', 'fr', 'en'] as const;
+const JURISDICTION = /^[A-Z]{2}-[A-Z0-9]{1,6}(-[A-Z0-9]{1,6}){0,2}$/;
+
+/** Whether a colleague works in a unit (from iam through the identity-access public API); null when unknown. */
+export interface OfficeMembership {
+  isMember(caller: Caller, personId: string, unitId: string): Promise<boolean>;
+  unitExists(caller: Caller, unitId: string): Promise<boolean>;
+}
+
+function labels(v: unknown, field: string): Record<'ar' | 'fr' | 'en', string> {
+  const o = v as Record<string, unknown> | undefined;
+  if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some((k) => !LABEL_KEYS.includes(k as never))
+    || LABEL_KEYS.some((k) => typeof o[k] !== 'string' || (o[k] as string).trim().length < 2 || (o[k] as string).length > 200)) {
+    throw new CasesError('invalid', `${field}: the name in ar, fr and en, 2 to 200 characters each`);
+  }
+  return { ar: (o.ar as string).trim(), fr: (o.fr as string).trim(), en: (o.en as string).trim() };
+}
 
 /** Staff actor kinds from realm roles (Keycloak staff realm): case-handler and officer process, supervisor validates. */
 export function staffActors(roles: readonly string[]): ('officer' | 'supervisor')[] {
@@ -29,7 +46,26 @@ const fromWorkflow = (e: unknown): never => {
  * notes or which officer acted; staff see their tenant's cases in full.
  */
 export class Cases {
-  constructor(private readonly repo: CasesRepository, private readonly pack: LoadedPack) {}
+  constructor(
+    private readonly repo: CasesRepository,
+    private readonly pack: LoadedPack,
+    private readonly policy: PolicyEngine,
+    private readonly membership: OfficeMembership,
+  ) {}
+
+  /**
+   * P6-SEC2, P6-SEC3: the office, jurisdiction and assignment rules, decided in Cedar (workspace.cedar) before every
+   * staff read or change. The database checks the same facts again (migration 1765929600000).
+   */
+  private async rules(caller: Caller, row: CaseRow, cache?: Map<string, OfficeRow | null>): Promise<(action: ServiceCaseAction, assigneeIsMember?: boolean) => boolean> {
+    if (!caller.tenantId || !row.officeId || !row.jurisdiction) return () => false;
+    const office = cache?.has(row.officeId) ? cache.get(row.officeId)! : await this.repo.office(row.officeId);
+    cache?.set(row.officeId, office);
+    const staff = { id: caller.personId, tenant: caller.tenantId, memberOf: caller.units, supervises: caller.supervised, actors: caller.actors };
+    const kase = { id: row.id, tenant: row.tenantId, office: row.officeId, jurisdiction: row.jurisdiction, assignee: row.assignee };
+    const offices = office ? [{ id: office.unitId, tenant: office.tenantId, jurisdictions: office.jurisdictions }] : [];
+    return (action, assigneeIsMember) => this.policy.serviceCaseDecision({ action, staff, case: kase, offices, assigneeIsMember }).allowed;
+  }
 
   /** Case types of this cell's country pack (configuration, no personal data). */
   caseTypes(): CaseType[] {
@@ -42,26 +78,50 @@ export class Cases {
     return ct;
   }
 
+  /** Offerings with the jurisdictions the institution's active offices serve (where an applicant can apply). */
   async offerings(): Promise<unknown[]> {
+    const offices = await this.repo.offices();
     return (await this.repo.offerings())
       .filter((o) => o.caseType in this.pack.caseTypes)
-      .map((o) => ({ tenantId: o.tenantId, caseType: o.caseType, institution: o.institution }));
+      .map((o) => ({
+        tenantId: o.tenantId, caseType: o.caseType, institution: o.institution,
+        jurisdictions: [...new Set(offices.filter((f) => f.tenantId === o.tenantId).flatMap((f) => f.jurisdictions))].sort(),
+      }));
+  }
+
+  /** Offices of an institution (public: names and jurisdictions only). */
+  async offices(tenantId: string | undefined): Promise<unknown[]> {
+    if (tenantId !== undefined && !UUID.test(tenantId)) throw new CasesError('invalid', 'tenantId: a uuid');
+    return (await this.repo.offices(tenantId?.toLowerCase())).map((o) => ({ unitId: o.unitId, tenantId: o.tenantId, name: o.name, jurisdictions: o.jurisdictions }));
   }
 
   async setOffering(caller: Caller, caseType: string, body: { institution?: unknown; active?: unknown }): Promise<void> {
     this.caseType(caseType);
-    const inst = body.institution as Record<string, unknown> | undefined;
-    if (!inst || typeof inst !== 'object' || Array.isArray(inst) || Object.keys(inst).some((k) => !LABEL_KEYS.includes(k as never))
-      || LABEL_KEYS.some((k) => typeof inst[k] !== 'string' || (inst[k] as string).trim().length < 2 || (inst[k] as string).length > 200)) {
-      throw new CasesError('invalid', 'institution: the name in ar, fr and en, 2 to 200 characters each');
-    }
+    const institution = labels(body.institution, 'institution');
     if (typeof body.active !== 'boolean') throw new CasesError('invalid', 'active: true or false');
-    await this.repo.setOffering(caller, caseType, { ar: (inst.ar as string).trim(), fr: (inst.fr as string).trim(), en: (inst.en as string).trim() }, body.active);
+    await this.repo.setOffering(caller, caseType, institution, body.active);
   }
 
-  async open(caller: Caller, body: { tenantId?: unknown; caseType?: unknown; intake?: unknown }): Promise<unknown> {
+  /** P6-F3. The tenant administrator declares an organisation unit as an office and the jurisdictions it serves. */
+  async setOffice(caller: Caller, unitId: string, body: { name?: unknown; jurisdictions?: unknown; active?: unknown }): Promise<void> {
+    if (!UUID.test(unitId)) throw new CasesError('not-found', 'no such organisation unit');
+    const name = labels(body.name, 'name');
+    const j = body.jurisdictions;
+    if (!Array.isArray(j) || j.length < 1 || j.length > 200 || j.some((x) => typeof x !== 'string' || !JURISDICTION.test(x))) {
+      throw new CasesError('invalid', 'jurisdictions: 1 to 200 codes such as TN-11 or TN-11-05');
+    }
+    if (typeof body.active !== 'boolean') throw new CasesError('invalid', 'active: true or false');
+    if (!caller.tenantAdmin) throw new CasesError('forbidden', 'tenant administrator only');
+    if (!(await this.membership.unitExists(caller, unitId.toLowerCase()))) throw new CasesError('not-found', 'no such organisation unit in this institution');
+    await this.repo.setOffice(caller, unitId.toLowerCase(), name, j as string[], body.active);
+  }
+
+  async open(caller: Caller, body: { tenantId?: unknown; caseType?: unknown; intake?: unknown; jurisdiction?: unknown }): Promise<unknown> {
     if (typeof body.tenantId !== 'string' || !UUID.test(body.tenantId)) throw new CasesError('invalid', 'tenantId: the institution, a uuid');
     if (typeof body.caseType !== 'string') throw new CasesError('invalid', 'caseType is required');
+    if (typeof body.jurisdiction !== 'string' || !JURISDICTION.test(body.jurisdiction)) {
+      throw new CasesError('invalid', 'jurisdiction: where the applicant applies, a code such as TN-11 (GET /v1/case-offerings)');
+    }
     const ct = this.caseType(body.caseType);
     const check = intakeValidator(ct)(body.intake);
     if (!check.ok) throw Object.assign(new CasesError('invalid', 'the intake form is not valid'), { errors: check.errors });
@@ -69,8 +129,9 @@ export class Cases {
     const r = await this.repo.openCase(caller, {
       tenantId: body.tenantId.toLowerCase(), caseType: ct.code, caseTypeVersion: ct.version, packDigest: this.pack.digest,
       initialState: initial.code, publicStatus: initial.publicStatus, intake: body.intake as Record<string, unknown>, queue: nextQueue(ct, initial.code),
+      jurisdiction: body.jurisdiction,
     });
-    return { id: r.id, reference: r.reference, caseType: ct.code, publicStatus: initial.publicStatus, version: r.version, submittedAt: r.submittedAt };
+    return { id: r.id, reference: r.reference, caseType: ct.code, publicStatus: initial.publicStatus, version: r.version, submittedAt: r.submittedAt, officeId: r.officeId };
   }
 
   /** A case as the caller may see it; not found when it is not theirs (or not their tenant's). */
@@ -79,12 +140,20 @@ export class Cases {
     const found = await this.repo.getCase(caller, id);
     if (!found) throw new CasesError('not-found', 'case not found');
     const { row, events } = found;
+    const allowed = await this.rules(caller, row);
+    if (caller.tenantId && !allowed('servicecase:view')) throw new CasesError('not-found', 'case not found');
     const ct = this.pack.caseTypes[row.caseType];
     const label = (code: string | null) => (code && ct ? ct.reasonCodes.find((r) => r.code === code)?.label ?? null : null);
     const current = ct?.version === row.caseTypeVersion;
     const actors: Actor[] = caller.tenantId ? caller.actors : ['applicant'];
-    const transitions = current && !row.closedAt ? availableTransitions(ct!, row.state, actors).map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null })) : [];
-    if (!caller.tenantId) return this.applicantView(row, events, ct, label, transitions);
+    let transitions = current && !row.closedAt ? availableTransitions(ct!, row.state, actors) : [];
+    if (!caller.tenantId) return this.applicantView(row, events, ct, label, transitions.map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null })));
+    // Only the steps this member of staff may take now: an officer on a case assigned to them, a supervisor on a case
+    // of an office they supervise.
+    const may = { officer: allowed('servicecase:act'), supervisor: allowed('servicecase:validate') };
+    transitions = transitions.filter((t) => (t.actor === 'officer' ? may.officer : t.actor === 'supervisor' ? may.supervisor : false));
+    const canClaim = !row.closedAt && !row.assignee && allowed('servicecase:claim');
+    const canAssign = !row.closedAt && caller.actors.includes('supervisor') && caller.supervised.includes(row.officeId ?? '');
     return {
       ...summary(row, ct),
       tenantId: row.tenantId,
@@ -95,11 +164,17 @@ export class Cases {
       caseTypeCurrent: current,
       packDigest: row.packDigest,
       intake: row.intake,
+      officeId: row.officeId,
+      jurisdiction: row.jurisdiction,
+      assignee: row.assignee,
+      assignedAt: row.assignedAt,
       queue: found.queue,
       chainIntact: found.chainIntact,
-      transitions,
+      transitions: transitions.map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null })),
+      canClaim,
+      canAssign,
       history: events.map((e) => ({ seq: e.seq, at: e.at, actorKind: e.actorKind, actorId: e.actorId, transition: e.transition, from: e.fromState,
-        to: e.toState, reasonCode: e.reasonCode, reason: label(e.reasonCode), note: e.note })),
+        to: e.toState, reasonCode: e.reasonCode, reason: label(e.reasonCode), note: e.note, data: e.data })),
     };
   }
 
@@ -135,17 +210,76 @@ export class Cases {
     if (!ct || ct.version !== row.caseTypeVersion) {
       throw new CasesError('conflict', `case type ${row.caseType} ${row.caseTypeVersion} is no longer in this cell's pack; moving open cases to a new version is not built`);
     }
+    const allowed = await this.rules(caller, row);
+    if (caller.tenantId && !allowed('servicecase:view')) throw new CasesError('not-found', 'case not found');
     const actors: Actor[] = caller.tenantId ? caller.actors : ['applicant'];
     let outcome;
     try {
       outcome = decide(ct, row.state, { transition: body.transition, actors, reasonCode: (body.reasonCode as string | undefined) ?? null });
     } catch (e) { return fromWorkflow(e); }
+    if (caller.tenantId) {
+      const action: ServiceCaseAction = outcome.transition.actor === 'supervisor' ? 'servicecase:validate' : 'servicecase:act';
+      if (!allowed(action)) {
+        throw new CasesError('forbidden', action === 'servicecase:act' ? 'only the officer the case is assigned to can act on it' : 'only a supervisor of the case\'s office can validate');
+      }
+    }
     const r = await this.repo.transition(caller, {
       caseId: row.id, expectedVersion: body.expectedVersion as number, actor: outcome.transition.actor, transition: outcome.transition.code,
       from: outcome.from.code, to: outcome.to.code, publicStatus: outcome.to.publicStatus, final: outcome.to.kind === 'final',
       reasonCode: outcome.reasonCode, note: typeof body.note === 'string' ? body.note.trim() : null, queue: nextQueue(ct, outcome.to.code),
     });
     return { id: row.id, version: r.version, seq: r.seq, publicStatus: outcome.to.publicStatus, ...(caller.tenantId ? { state: outcome.to.code } : {}) };
+  }
+
+  /**
+   * P6-F3. Claim (an officer takes an unassigned case of their office) or assign (a supervisor of the office gives it
+   * to a member of the office). `assignee` defaults to the caller.
+   */
+  async assign(caller: Caller, id: string, body: { assignee?: unknown; expectedVersion?: unknown }): Promise<unknown> {
+    if (!caller.tenantId) throw new CasesError('forbidden', 'this is for an institution\'s staff');
+    if (!UUID.test(id)) throw new CasesError('not-found', 'case not found');
+    if (!Number.isInteger(body.expectedVersion) || (body.expectedVersion as number) < 1) throw new CasesError('invalid', 'expectedVersion: the version you read');
+    if (body.assignee !== undefined && (typeof body.assignee !== 'string' || !UUID.test(body.assignee))) throw new CasesError('invalid', 'assignee: a person id');
+    const assignee = ((body.assignee as string | undefined) ?? caller.personId).toLowerCase();
+    const found = await this.repo.getCase(caller, id);
+    if (!found) throw new CasesError('not-found', 'case not found');
+    const { row } = found;
+    const allowed = await this.rules(caller, row);
+    if (!allowed('servicecase:view')) throw new CasesError('not-found', 'case not found');
+    if (row.closedAt) throw new CasesError('conflict', 'the case is closed');
+    const claim = assignee === caller.personId && !row.assignee && caller.actors.includes('officer');
+    // An officer of the office asking for a case someone already holds: a conflict, not a refusal.
+    const officerOfOffice = caller.actors.includes('officer') && caller.units.includes(row.officeId ?? '');
+    if (assignee === caller.personId && row.assignee && officerOfOffice && !caller.supervised.includes(row.officeId ?? '')) {
+      throw new CasesError('conflict', row.assignee === caller.personId ? 'the case is already assigned to you' : 'the case is already assigned');
+    }
+    const ok = claim ? allowed('servicecase:claim') : allowed('servicecase:assign', await this.membership.isMember(caller, assignee, row.officeId!));
+    if (!ok) {
+      throw new CasesError('forbidden', claim ? 'only an officer of the case\'s office can claim it'
+        : 'only a supervisor of the case\'s office assigns it, and only to a member of that office');
+    }
+    const r = await this.repo.assign(caller, { caseId: row.id, expectedVersion: body.expectedVersion as number, assignee });
+    return { id: row.id, version: r.version, seq: r.seq, kind: r.kind, assignee };
+  }
+
+  /** P6-F3. The work waiting in the caller's offices: a queue, filtered to the caller's own or the unassigned cases. */
+  async queue(caller: Caller, q: { queue?: unknown; filter?: unknown; officeId?: unknown }): Promise<unknown[]> {
+    if (!caller.tenantId) throw new CasesError('forbidden', 'this is for an institution\'s staff');
+    const queue = q.queue ?? (caller.actors.includes('officer') ? 'officer' : 'supervisor');
+    if (queue !== 'officer' && queue !== 'supervisor' && queue !== 'applicant') throw new CasesError('invalid', 'queue: officer, supervisor or applicant');
+    const filter = q.filter ?? 'all';
+    if (filter !== 'mine' && filter !== 'unassigned' && filter !== 'all') throw new CasesError('invalid', 'filter: mine, unassigned or all');
+    if (q.officeId !== undefined && (typeof q.officeId !== 'string' || !UUID.test(q.officeId))) throw new CasesError('invalid', 'officeId: a uuid');
+    const rows = await this.repo.queue(caller, { queue, filter, officeId: (q.officeId as string | undefined)?.toLowerCase() ?? null, limit: 200 });
+    const out: unknown[] = [];
+    const offices = new Map<string, OfficeRow | null>();
+    for (const r of rows) {
+      if (!(await this.rules(caller, r, offices))('servicecase:view')) continue;
+      const ct = this.pack.caseTypes[r.caseType];
+      out.push({ ...summary(r, ct), state: r.state, stateLabel: ct?.states.find((s) => s.code === r.state)?.label ?? null, queue: r.queue, waitingSince: r.taskSince,
+        officeId: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, mine: r.assignee === caller.personId });
+    }
+    return out;
   }
 
   close(): Promise<void> {

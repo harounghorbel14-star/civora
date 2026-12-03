@@ -14,3 +14,4 @@ export const SIGNIN_EVENTS = Symbol('SIGNIN_EVENTS');
 export const CONTACT_DETAILS = Symbol('CONTACT_DETAILS');
 export const CONTACT_RECOVERY = Symbol('CONTACT_RECOVERY');
 export const PERSON_CONTACTS = Symbol('PERSON_CONTACTS');
+export const STAFF_DIRECTORY = Symbol('STAFF_DIRECTORY');
