@@ -1,0 +1,1915 @@
+{
+ "about": "Procédures curées à la main d'après les pages officielles du ministère des Finances (finances.gov.tn), lues le 3 décembre 2026, en français et en arabe. Chaque partie cite la page dont elle vient. Brouillons : la relecture, l'approbation à quatre yeux et la publication restent à l'équipe éditoriale. Règle X-04 : rédaction propre, aucune copie en bloc.",
+ "sources": [
+  {
+   "key": "fin-idf-fr",
+   "kind": "official-page",
+   "title": "Octroi d'un identifiant fiscal | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/octroi-dun-identifiant-fiscal",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-idf-ar",
+   "kind": "official-page",
+   "title": "الحصول على معرف جبائي",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/alhswl-ly-mrf-jbayy",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-cert1-fr",
+   "kind": "official-page",
+   "title": "CERTIFICATS & ATTESTATIONS | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/certificats-attestations",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-cert1-ar",
+   "kind": "official-page",
+   "title": "الخدمات المقدّمة",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/alkhdmat-almqdwmt",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-cert2-fr",
+   "kind": "official-page",
+   "title": "Certificats et attestations | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/certificats-et-attestations",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-cert2-ar",
+   "kind": "official-page",
+   "title": "إسناد الشهادات",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/asnad-alshhadat",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-fu-fr",
+   "kind": "official-page",
+   "title": "Formalité unique pour la création des projets individuels | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/formalite-unique-pour-la-creation-des-projets-individuels",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-fu-ar",
+   "kind": "official-page",
+   "title": "الإجراء الموحد لبعث المشاريع الفردية",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/alajra-almwhd-lbth-almshary-alfrdyt",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-autres-fr",
+   "kind": "official-page",
+   "title": "AUTRES SERVICES | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/autres-services",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-autres-ar",
+   "kind": "official-page",
+   "title": "خدمات متفرّقة",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/ar/khdmat-mtfrwqt",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03"
+  },
+  {
+   "key": "fin-tele-fr",
+   "kind": "official-page",
+   "title": "Téléliquidation des impôts | Ministère des Finances",
+   "publisher": "Ministère des Finances",
+   "url": "https://www.finances.gov.tn/fr/teleliquidation-des-impots",
+   "jort_reference": null,
+   "language": "fr",
+   "accessed_on": "2026-12-03"
+  }
+ ],
+ "procedures": [
+  {
+   "code": "TN-FIN-001",
+   "slug": "identifiant-fiscal",
+   "category": "taxation",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "الحصول على معرّف جبائي",
+     "fr": "Obtenir un identifiant fiscal"
+    },
+    "summary": {
+     "ar": "للأشخاص المعنويين، وللأشخاص الطبيعيين الذين يعتزمون ممارسة نشاط يستوجب مؤهّلًا علميًا خاصًا ويخضع لرقابة هيئة مهنية. السند القانوني الذي تذكره الوزارة: الفصل 56 من مجلة الضريبة على دخل الأشخاص الطبيعيين والضريبة على الشركات، والأمر عدد 201 لسنة 2008 المؤرخ في 29 جانفي 2008.",
+     "fr": "Pour une personne morale, ou une personne physique dont l'activité exige une aptitude scientifique spécifique et relève d'un ordre professionnel. Base légale citée par le ministère : article 56 du code de l'IRPP et de l'IS ; décret n° 2008-201 du 29 janvier 2008."
+    },
+    "institution": {
+     "ar": "وزارة المالية، مكتب مراقبة الأداءات المختص أو إدارة المؤسسات الكبرى",
+     "fr": "Ministère des Finances, bureau de contrôle des impôts compétent ou Direction des grandes entreprises"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "بصفة حينية بعد إيداع كامل الوثائق",
+     "fr": "Immédiat, une fois le dossier complet déposé"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع تصريح في الوجود حسب الأنموذج المعدّ من الإدارة بمكتب الضبط بمكتب مراقبة الأداءات المختص أو بإدارة المؤسسات الكبرى.",
+       "fr": "Déposer une déclaration d'existence, sur le modèle de l'administration, au bureau d'ordre du bureau de contrôle des impôts compétent ou de la Direction des grandes entreprises."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "عند الاقتضاء، يقوم عونان من مصالح المراقبة الجبائية بمعاينة مقر النشاط.",
+       "fr": "Si nécessaire, deux agents du contrôle fiscal visitent le local de l'activité."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "يسلّم رئيس المكتب أو المدير بطاقة المعرّف الجبائي.",
+       "fr": "Le chef du bureau, ou le directeur, délivre la carte d'identification fiscale."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "شهادة ملكية أو عقد كراء أو ما يعادلهما بالنسبة إلى المحل.",
+       "fr": "Titre de propriété, contrat de location ou document équivalent pour le local."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "بالنسبة إلى الشخص المعنوي: العقود التأسيسية المسجّلة.",
+       "fr": "Pour une personne morale : les actes constitutifs enregistrés."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "بطاقة التعريف الوطنية للمستغل أو للممثل القانوني، أو بطاقة الإقامة بالنسبة إلى الأجنبي.",
+       "fr": "Carte d'identité nationale de l'exploitant ou du représentant légal, ou carte de séjour pour un étranger."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "بالنسبة إلى الأجنبي: بطاقة التاجر.",
+       "fr": "Pour un étranger : la carte de commerçant."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 5,
+      "text": {
+       "ar": "ما يثبت المؤهّل العلمي أو المهني المطلوب.",
+       "fr": "Le justificatif de l'aptitude scientifique ou professionnelle exigée."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 6,
+      "text": {
+       "ar": "عند الاقتضاء، شهادة الترسيم بالهيئة المهنية.",
+       "fr": "Le cas échéant, le certificat d'inscription à l'ordre professionnel."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 7,
+      "text": {
+       "ar": "إذا كان النشاط خاضعًا لترخيص مسبق: الترخيص المذكور.",
+       "fr": "Si l'activité est soumise à une autorisation préalable : cette autorisation."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 8,
+      "text": {
+       "ar": "إذا كان النشاط خاضعًا لكراس شروط: كراس الشروط ممضى أو وصل إيداعه.",
+       "fr": "Si l'activité relève d'un cahier des charges : le cahier des charges signé, ou le reçu de son dépôt."
+      },
+      "sources": [
+       "fin-idf-fr",
+       "fin-idf-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-002",
+   "slug": "conformite-des-copies",
+   "category": "taxation",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "الإشهاد بمطابقة النسخ للأصول",
+     "fr": "Attestation de conformité des copies aux originaux"
+    },
+    "summary": {
+     "ar": "يشهد المركز الجهوي لمراقبة الأداءات بمطابقة نسخ عقد أو كتب لأصله. السند القانوني الذي تذكره الوزارة: الفصلان 13 و92 من مجلة معاليم التسجيل والطابع الجبائي، والفصل 470 من مجلة الالتزامات والعقود.",
+     "fr": "Le centre régional de contrôle des impôts atteste que des copies d'un acte ou d'un contrat sont conformes à l'original. Base légale citée par le ministère : articles 13 et 92 du code des droits d'enregistrement et de timbre ; article 470 du code des obligations et des contrats."
+    },
+    "institution": {
+     "ar": "وزارة المالية، المركز الجهوي لمراقبة الأداءات المختص",
+     "fr": "Ministère des Finances, centre régional de contrôle des impôts compétent"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "يوم واحد من تاريخ إيداع كامل الوثائق",
+     "fr": "Un jour à partir du dépôt du dossier complet"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطلب بمكتب الضبط بالمركز الجهوي لمراقبة الأداءات المختص.",
+       "fr": "Déposer la demande au bureau d'ordre du centre régional de contrôle des impôts compétent."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "يُرجع رئيس المركز النسخ ممهورة بالإشهاد بالمطابقة.",
+       "fr": "Le chef du centre retourne les copies revêtues de l'attestation de conformité."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب باسم رئيس المركز الجهوي لمراقبة الأداءات المختص.",
+       "fr": "Une demande adressée au chef du centre régional de contrôle des impôts compétent."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "نسختان على الأقل من العقد أو الكتب المعني.",
+       "fr": "Au moins deux copies de l'acte ou du contrat concerné."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-003",
+   "slug": "attestation-liberation-vehicule",
+   "category": "vehicles",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "مذكرة تخص وسائل النقل الخاضعة للمعلوم الوحيد التعويضي على النقل بالطرقات",
+     "fr": "Attestation de libération de véhicule auprès du service des impôts"
+    },
+    "summary": {
+     "ar": "تُسلّمها مصالح الجباية إلى مالك وسيلة النقل لفائدة القابض المالي. السند القانوني الذي تذكره الوزارة: القانون عدد 113 لسنة 1983 المؤرخ في 30 ديسمبر 1983 (الفصل 42)، والأمر عدد 262 لسنة 1996 المؤرخ في 14 فيفري 1996.",
+     "fr": "Délivrée par le service des impôts au propriétaire d'un véhicule, à l'intention du receveur des finances. Base légale citée par le ministère : loi n° 83-113 du 30 décembre 1983, article 42 ; décret n° 96-262 du 14 février 1996."
+    },
+    "institution": {
+     "ar": "وزارة المالية، إدارة المؤسسات الكبرى أو مكتب مراقبة الأداءات الراجع إليه المالك بالنظر",
+     "fr": "Ministère des Finances, Direction des grandes entreprises ou bureau de contrôle des impôts du propriétaire"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "يوم واحد من تاريخ إيداع كامل الوثائق",
+     "fr": "Un jour à partir du dépôt du dossier complet"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع الملف بمكتب الضبط بإدارة المؤسسات الكبرى أو بمكتب مراقبة الأداءات الراجع إليه المالك بالنظر.",
+       "fr": "Déposer le dossier au bureau d'ordre de la Direction des grandes entreprises ou du bureau de contrôle des impôts dont relève le propriétaire."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "يدرس رئيس المصلحة الملف ويسلّم المذكرة لفائدة القابض المالي.",
+       "fr": "Le chef du service étudie le dossier et délivre l'attestation à l'intention du receveur des finances."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب.",
+       "fr": "Une demande."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "نسخة من شهادة التسجيل مع الاستظهار بالأصل.",
+       "fr": "Copie du certificat d'immatriculation, avec présentation de l'original."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "نسخة من رخصة الجولان مع الأصل أو ما يثبت إيداعها بالقباضة المالية.",
+       "fr": "Copie du permis de circulation, avec l'original ou le reçu de son dépôt à la recette des finances."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "نسخة من عقد البيع أو من كل وثيقة مبرّرة.",
+       "fr": "Copie du contrat de vente ou de tout document justificatif."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 5,
+      "text": {
+       "ar": "نسخة من بطاقة التعريف الوطنية للمالك.",
+       "fr": "Copie de la carte d'identité nationale du propriétaire."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "عدم وجود مخالفات جبائية تخص وسيلة النقل.",
+       "fr": "Aucune infraction fiscale ne concerne le véhicule."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "تسوية الوضعية الجبائية للمالك بإيداع جميع التصاريح المستوجبة.",
+       "fr": "La situation fiscale du propriétaire est régularisée : toutes les déclarations dues sont déposées."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-004",
+   "slug": "mainlevee-hypotheque-impots",
+   "category": "property",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة رفع اليد عن رهن",
+     "fr": "Attestation de mainlevée d'hypothèque"
+    },
+    "summary": {
+     "ar": "تُسلّم من المركز الجهوي لمراقبة الأداءات. السند القانوني الذي تذكره الوزارة: القانون عدد 115 لسنة 1976 المؤرخ في 31 ديسمبر 1976.",
+     "fr": "Délivrée par le centre régional de contrôle des impôts. Base légale citée par le ministère : loi n° 76-115 du 31 décembre 1976."
+    },
+    "institution": {
+     "ar": "وزارة المالية، المركز الجهوي لمراقبة الأداءات المختص",
+     "fr": "Ministère des Finances, centre régional de contrôle des impôts compétent"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "5 أيام من تاريخ إيداع كامل الوثائق",
+     "fr": "Cinq jours à partir du dépôt du dossier complet"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطلب بمكتب الضبط بالمركز الجهوي المختص.",
+       "fr": "Déposer la demande au bureau d'ordre du centre régional compétent."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "يُعدّ رئيس المركز شهادة رفع اليد ويسلّمها.",
+       "fr": "Le chef du centre établit et délivre l'attestation de mainlevée."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب باسم رئيس المركز الجهوي.",
+       "fr": "Une demande adressée au chef du centre régional."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "نسخة مطابقة للأصل من عقد البيع المرهون.",
+       "fr": "Copie certifiée conforme du contrat de vente hypothéqué."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "وضعية جبائية مسوّاة بإيداع جميع التصاريح المستوجبة.",
+       "fr": "La situation fiscale est en règle : toutes les déclarations dues sont déposées."
+      },
+      "sources": [
+       "fin-cert1-fr",
+       "fin-cert1-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-005",
+   "slug": "liberation-taxe-transport-routier",
+   "category": "vehicles",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2).",
+    "La condition n'apparaît que sur la page en français : elle cite cette seule page."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة تحرير من المعلوم الوحيد التعويضي على النقل بالطرقات",
+     "fr": "Certificat de libération de la taxe de compensation sur le transport routier"
+    },
+    "summary": {
+     "ar": "يطلبها مالك وسيلة النقل من القباضة المالية التي سلّمت رخصة الجولان. السند القانوني الذي تذكره الوزارة: قرار وزير النقل والمواصلات المؤرخ في 24 فيفري 1979، وقرار وزير المالية المؤرخ في 29 مارس 1997.",
+     "fr": "Demandé par le propriétaire du véhicule à la recette des finances qui a délivré le permis de circulation. Base légale citée par le ministère : arrêté du ministre du Transport et des Communications du 24 février 1979 ; arrêté du ministre des Finances du 29 mars 1997."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضة المالية التي سلّمت رخصة الجولان",
+     "fr": "Ministère des Finances, recette des finances qui a délivré le permis de circulation"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى ثلاثة أيام",
+     "fr": "De un à trois jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع الملف بالقباضة المالية التي سلّمت رخصة الجولان.",
+       "fr": "Déposer le dossier à la recette des finances qui a délivré le permis de circulation."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب الشهادة من نفس القباضة.",
+       "fr": "Retirer le certificat à la même recette."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي.",
+       "fr": "Une demande écrite."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "مذكرة من رئيس مكتب الأداءات تثبت عدم وجود نزاع يخص وسيلة النقل.",
+       "fr": "Une note du chef du bureau des impôts attestant l'absence de litige concernant le véhicule."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "أصل البطاقة الرمادية.",
+       "fr": "L'original de la carte grise."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "رخصة الجولان.",
+       "fr": "Le permis de circulation."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 5,
+      "text": {
+       "ar": "نسخة من عقد التفويت أو من كل وثيقة مبرّرة.",
+       "fr": "Copie du contrat de cession ou de tout document justificatif."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "وضعية جبائية مسوّاة، ويُقدّم المطلب من مالك وسيلة النقل.",
+       "fr": "La situation fiscale est en règle et la demande émane du propriétaire du véhicule."
+      },
+      "sources": [
+       "fin-cert2-fr"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-006",
+   "slug": "non-opposition-marches-publics",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة عدم اعتراض خاصة بالصفقات العمومية",
+     "fr": "Certificat de non-opposition sur marchés publics"
+    },
+    "summary": {
+     "ar": "تثبت أن المبالغ المستحقة بعنوان صفقة عمومية ليست موضوع اعتراض أو عقلة. السند القانوني الذي تذكره الوزارة: الفصل 117 (عدد 10) من مجلة معاليم التسجيل والطابع الجبائي، والأمر عدد 262 لسنة 1996 المؤرخ في 14 فيفري 1996.",
+     "fr": "Atteste que les sommes dues au titre d'un marché public ne font l'objet d'aucune opposition ni saisie. Base légale citée par le ministère : article 117 (n° 10) du code des droits d'enregistrement et de timbre ; décret n° 96-262 du 14 février 1996."
+    },
+    "institution": {
+     "ar": "وزارة المالية، المحاسب العمومي المكلّف بالدفع",
+     "fr": "Ministère des Finances, comptable public assignataire"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى ثلاثة أيام",
+     "fr": "De un à trois jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع الملف لدى المحاسب العمومي المكلّف بالدفع.",
+       "fr": "Déposer le dossier auprès du comptable public assignataire."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب الشهادة من نفس المحاسب.",
+       "fr": "Retirer le certificat auprès du même comptable."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "محضر تبليغ عن طريق عدل منفذ.",
+       "fr": "Le procès-verbal de notification par huissier-notaire."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "المبالغ المستحقة بعنوان الصفقة ليست موضوع اعتراض أو عقلة.",
+       "fr": "Les sommes dues au titre du marché ne font l'objet d'aucune opposition ni saisie."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "طابع جبائي بقيمة دينار واحد.",
+       "fr": "Un timbre fiscal de 1 dinar."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ],
+      "amount_tnd": 1
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-007",
+   "slug": "non-opposition",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة في عدم الاعتراض",
+     "fr": "Certificat de non-opposition"
+    },
+    "summary": {
+     "ar": "تثبت أن المستحقات الراجعة إلى الطالب ليست موضوع اعتراض أو عقلة توقيفية. السند القانوني الذي تذكره الوزارة: الفصل 117 من مجلة معاليم التسجيل والطابع الجبائي، والأمر عدد 262 لسنة 1996 المؤرخ في 14 فيفري 1996.",
+     "fr": "Atteste que les sommes dues au demandeur ne font l'objet d'aucune opposition ni saisie-arrêt. Base légale citée par le ministère : article 117 du code des droits d'enregistrement et de timbre ; décret n° 96-262 du 14 février 1996."
+    },
+    "institution": {
+     "ar": "وزارة المالية، المحاسب العمومي المكلّف بالدفع",
+     "fr": "Ministère des Finances, comptable public assignataire"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى ثلاثة أيام",
+     "fr": "De un à trois jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع الملف لدى المحاسب العمومي المكلّف بالدفع.",
+       "fr": "Déposer le dossier auprès du comptable public assignataire."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب الشهادة من نفس المحاسب.",
+       "fr": "Retirer le certificat auprès du même comptable."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي.",
+       "fr": "Une demande écrite."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "بطاقة خلاص أو شهادة في الأجر لا يتجاوز تاريخها ثلاثة أشهر.",
+       "fr": "Un bulletin de paie ou une attestation de salaire datant de moins de trois mois."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "المستحقات الراجعة إلى الطالب ليست موضوع اعتراض أو عقلة توقيفية.",
+       "fr": "Les sommes dues au demandeur ne font l'objet d'aucune opposition ni saisie-arrêt."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "طابع جبائي بقيمة دينار واحد.",
+       "fr": "Un timbre fiscal de 1 dinar."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ],
+      "amount_tnd": 1
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-008",
+   "slug": "depot-de-fonds-tresorerie",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة إيداع أموال بالخزينة العامة للبلاد التونسية",
+     "fr": "Attestation de dépôt de fonds à la Trésorerie générale de Tunisie"
+    },
+    "summary": {
+     "ar": "تثبت إيداع أموال بالخزينة العامة. السند القانوني الذي تذكره الوزارة: الفصل 465 من مجلة المرافعات المدنية والتجارية، والفصل 117 من مجلة معاليم التسجيل والطابع الجبائي، والأمر عدد 262 لسنة 1996 المؤرخ في 14 فيفري 1996.",
+     "fr": "Atteste un dépôt de fonds à la Trésorerie générale. Base légale citée par le ministère : article 465 du code de procédure civile et commerciale ; article 117 du code des droits d'enregistrement et de timbre ; décret n° 96-262 du 14 février 1996."
+    },
+    "institution": {
+     "ar": "وزارة المالية، الخزينة العامة للبلاد التونسية",
+     "fr": "Ministère des Finances, Trésorerie générale de Tunisie"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى سبعة أيام",
+     "fr": "De un à sept jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطلب بالخزينة العامة للبلاد التونسية، 10 شارع الحبيب ثامر، 1069 تونس.",
+       "fr": "Déposer la demande à la Trésorerie générale de Tunisie, 10 avenue Habib Thameur, 1069 Tunis."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب الشهادة من نفس المكان.",
+       "fr": "Retirer l'attestation au même endroit."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي يتضمّن مراجع الوصل بالنسبة إلى الإيداع المباشر، أو مراجع إعلام الخلاص بالنسبة إلى الإيداع بقباضة.",
+       "fr": "Une demande écrite indiquant les références de la quittance, pour un dépôt direct, ou de l'avis de règlement, pour un dépôt à une recette."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "أن يكون الطالب المودِع أو المنتفع أو أحد الخلف أو من ينوبهم، أو أن يكون بيده إذن قضائي.",
+       "fr": "Être le déposant, le bénéficiaire, un ayant droit ou son représentant, ou détenir une ordonnance du juge."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "طابع جبائي بقيمة دينار واحد.",
+       "fr": "Un timbre fiscal de 1 dinar."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ],
+      "amount_tnd": 1
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-009",
+   "slug": "mainlevee-caisse-fonciere",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "رفع رهن الصندوق العقاري التونسي السابق",
+     "fr": "Mainlevée d'hypothèque des prêts de l'ex-Caisse foncière"
+    },
+    "summary": {
+     "ar": "بالنسبة إلى قرض أسنده الصندوق العقاري التونسي السابق وتمّ خلاصه كليًا. السند القانوني الذي تذكره الوزارة: القانون عدد 85 لسنة 1959 المؤرخ في 21 جويلية 1959.",
+     "fr": "Pour un prêt accordé par l'ancienne Caisse foncière, remboursé en totalité. Base légale citée par le ministère : loi n° 59-85 du 21 juillet 1959."
+    },
+    "institution": {
+     "ar": "وزارة المالية، الإدارة العامة للمحاسبة العمومية والاستخلاص",
+     "fr": "Ministère des Finances, Direction générale de la comptabilité publique et du recouvrement"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من شهر إلى شهرين",
+     "fr": "De un à deux mois"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع الملف بالإدارة العامة للمحاسبة العمومية والاستخلاص، 36 نهج مرسيليا، 1001 تونس.",
+       "fr": "Déposer le dossier à la Direction générale de la comptabilité publique et du recouvrement, 36 rue de Marseille, 1001 Tunis."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب شهادة رفع الرهن من نفس المكان.",
+       "fr": "Retirer la mainlevée au même endroit."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي.",
+       "fr": "Une demande écrite."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "شهادة ملكية.",
+       "fr": "Un certificat de propriété."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "نسخة من عقد القرض.",
+       "fr": "Copie du contrat de prêt."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "أصل وصل الخلاص.",
+       "fr": "L'original du reçu de paiement."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "خلاص القرض كليًا أصلًا وفوائض.",
+       "fr": "Le prêt est remboursé en totalité, principal et intérêts."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-010",
+   "slug": "copie-acte-enregistre",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "نسخة أو مضمون من عقد مسجّل",
+     "fr": "Copie ou extrait d'un acte enregistré"
+    },
+    "summary": {
+     "ar": "نسخة أو مضمون من عقد مسجّل تسلّمه القباضة المالية التي سُجّل بها. السند القانوني الذي تذكره الوزارة: الفصل 15 من مجلة الحقوق والإجراءات الجبائية، والفصل 92 (ثانيًا) من مجلة معاليم التسجيل والطابع الجبائي.",
+     "fr": "Copie ou extrait d'un acte enregistré, délivré par la recette des finances où il a été enregistré. Base légale citée par le ministère : article 15 du code des droits et procédures fiscaux ; article 92 (II) du code des droits d'enregistrement et de timbre."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضة المالية التي سُجّل بها العقد",
+     "fr": "Ministère des Finances, recette des finances où l'acte a été enregistré"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى ثلاثة أيام",
+     "fr": "De un à trois jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطلب بالقباضة المالية التي سُجّل بها العقد.",
+       "fr": "Déposer la demande à la recette des finances où l'acte a été enregistré."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب النسخة أو المضمون من نفس القباضة.",
+       "fr": "Retirer la copie ou l'extrait à la même recette."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي.",
+       "fr": "Une demande écrite."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "إذن قضائي إذا لم يكن الطالب طرفًا في العقد.",
+       "fr": "Une ordonnance du juge si le demandeur n'est pas partie à l'acte."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "خلاص معاليم تسجيل العقد.",
+       "fr": "Les droits d'enregistrement de l'acte ont été payés."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "يُقدّم المطلب من الأطراف المتعاقدة أو ممن يمثلهم أو بموجب إذن قضائي.",
+       "fr": "La demande émane des parties, de leurs ayants cause ou représentants, ou d'une ordonnance du juge."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "خمسة عشر دينارًا عن كل صفحة.",
+       "fr": "Quinze dinars par page."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ],
+      "amount_tnd": 15
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-011",
+   "slug": "liberation-impots-collectivites-locales",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2).",
+    "La page en français cite le code de la fiscalité locale sans article ; la page en arabe cite son article 13."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "شهادة إبراء من الأداءات الراجعة إلى الجماعات المحلية",
+     "fr": "Certificat de libération des impôts dus aux collectivités locales"
+    },
+    "summary": {
+     "ar": "تثبت خلاص جميع الأداءات والمعاليم الراجعة إلى جماعة محلية. السند القانوني الذي تذكره الوزارة: الفصل 13 من مجلة الجباية المحلية.",
+     "fr": "Atteste le paiement de tous les impôts et taxes dus à une collectivité locale. Base légale citée par le ministère : article 13 du code de la fiscalité locale."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القابض المالي للجماعة المحلية",
+     "fr": "Ministère des Finances, receveur des finances de la collectivité locale"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "من يوم إلى ثلاثة أيام",
+     "fr": "De un à trois jours"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطلب لدى القابض المالي للجماعة المحلية.",
+       "fr": "Déposer la demande auprès du receveur des finances de la collectivité locale."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب الشهادة من نفس القابض.",
+       "fr": "Retirer le certificat auprès du même receveur."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب كتابي.",
+       "fr": "Une demande écrite."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "وصولات الخلاص.",
+       "fr": "Les quittances de paiement."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "خلاص جميع الأداءات والمعاليم الراجعة إلى الجماعة المحلية.",
+       "fr": "Tous les impôts et taxes dus à la collectivité locale sont payés."
+      },
+      "sources": [
+       "fin-cert2-fr",
+       "fin-cert2-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-012",
+   "slug": "formalite-unique-projet-individuel",
+   "category": "business",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "الإجراء الموحّد لبعث المشاريع الفردية",
+     "fr": "Formalité unique pour la création d'un projet individuel"
+    },
+    "summary": {
+     "ar": "يمكّن تصريح موحّد لدى القباضة المالية من الحصول على رقم الانخراط بالصندوق الوطني للضمان الاجتماعي والمعرّف الجبائي والرمز الديواني، وعند الاقتضاء وصل التصريح بالاستثمار. السند القانوني الذي تذكره الوزارة: الأمر عدد 2475 لسنة 2000 المؤرخ في 31 أكتوبر 2000 كما نُقّح بالأمر عدد 733 لسنة 2008 المؤرخ في 24 مارس 2008.",
+     "fr": "Une seule déclaration à la recette des finances donne l'affiliation à la CNSS, le matricule fiscal, le code en douane et, le cas échéant, le récépissé de déclaration d'investissement. Base légale citée par le ministère : décret n° 2000-2475 du 31 octobre 2000, modifié par le décret n° 2008-733 du 24 mars 2008."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضة المالية بمكان المشروع",
+     "fr": "Ministère des Finances, recette des finances du lieu du projet"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "سبعة أيام إذا لم يستوجب النشاط ترخيصًا مسبقًا، وواحد وعشرون يومًا في الحالة العكسية",
+     "fr": "Sept jours si l'activité n'exige pas d'autorisation préalable, vingt et un jours sinon"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "إيداع المطبوعة والوثائق بالقباضة المالية بمكان المشروع.",
+       "fr": "Déposer le formulaire et les pièces à la recette des finances du lieu du projet."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "سحب رقم الانخراط بالصندوق الوطني للضمان الاجتماعي والمعرّف الجبائي والرمز الديواني، وعند الاقتضاء وصل التصريح بالاستثمار والترخيص، في الأجل المحدّد.",
+       "fr": "Retirer, dans le délai, le numéro d'affiliation à la CNSS, le matricule fiscal, le code en douane et, le cas échéant, le récépissé de déclaration d'investissement et l'autorisation."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطبوعة التصريح الموحّد ممضاة، وتُسحب من القباضة المالية أو عن بعد.",
+       "fr": "Le formulaire de déclaration unique, signé, disponible à la recette des finances ou en ligne."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "نسخة من بطاقة التعريف الوطنية أو من بطاقة الإقامة.",
+       "fr": "Copie de la carte d'identité nationale ou de la carte de séjour."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "عند الاقتضاء، ما يثبت المؤهّل العلمي أو المهني المطلوب.",
+       "fr": "Le cas échéant, le justificatif de l'aptitude scientifique ou professionnelle exigée."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "بالنسبة إلى المشاريع الفلاحية: شهادة ملكية أو عقد كراء أو ما يعادلهما.",
+       "fr": "Pour un projet agricole : titre de propriété, contrat de location ou document équivalent."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 5,
+      "text": {
+       "ar": "قائمة اسمية في الأعوان إن وُجدوا.",
+       "fr": "La liste nominative des employés, s'il y en a."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 6,
+      "text": {
+       "ar": "كراس الشروط ممضى إذا كان النشاط خاضعًا له.",
+       "fr": "Le cahier des charges signé, si l'activité en relève."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 7,
+      "text": {
+       "ar": "الوثائق المستوجبة للترخيص المسبق إذا كان النشاط خاضعًا له.",
+       "fr": "Les documents exigés pour l'autorisation préalable, si l'activité en relève."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "الباعث شخص طبيعي يتولّى بنفسه تسيير المشروع.",
+       "fr": "Le promoteur est une personne physique qui gère elle-même le projet."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "المشروع غير منتصب في شكل شركة.",
+       "fr": "Le projet n'est pas constitué en société."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "المهنة غير خاضعة لهيئة مهنية منظّمة بقانون خاص.",
+       "fr": "La profession ne relève pas d'un ordre professionnel régi par une loi propre."
+      },
+      "sources": [
+       "fin-fu-fr",
+       "fin-fu-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-013",
+   "slug": "teleliquidation-impots",
+   "category": "taxation",
+   "status": "draft",
+   "missing": [
+    "Aucun frais n'est indiqué par la source : ni gratuité ni montant ne peuvent être affirmés.",
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2).",
+    "Le délai n'est pas indiqué par la source.",
+    "La page en arabe n'a pas été lue : le texte arabe est une traduction de la page française, à vérifier par la relecture (T4)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "الانخراط في منظومة التصفية عن بعد للأداءات",
+     "fr": "Adhésion à la téléliquidation des impôts"
+    },
+    "summary": {
+     "ar": "التصريح بالأداءات وتصفيتها عن بعد، ثم الخلاص بإحدى القباضات المالية بداية من اليوم الموالي نقدًا أو بصك أو ببطاقة بنكية. تشمل المرحلة الأولى التصاريح الشهرية. السند القانوني الذي تذكره الوزارة: الفصل 57 من القانون عدد 98 لسنة 2000 المؤرخ في 25 ديسمبر 2000 المتعلق بقانون المالية لسنة 2001.",
+     "fr": "Déclarer et liquider ses impôts en ligne, puis payer à une recette des finances dès le lendemain, en espèces, par chèque ou par carte bancaire. Première étape : les déclarations mensuelles. Base légale citée par le ministère : article 57 de la loi n° 2000-98 du 25 décembre 2000, loi de finances pour 2001."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضة المالية المختصة",
+     "fr": "Ministère des Finances, recette des finances compétente"
+    },
+    "online_url": null,
+    "processing_time": null,
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تنزيل مطبوعة الانخراط من موقع الوزارة وتعميرها.",
+       "fr": "Télécharger et remplir le formulaire d'adhésion sur le site du ministère."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "إيداع المطبوعة بالقباضة المالية المختصة.",
+       "fr": "Déposer le formulaire à la recette des finances compétente."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "تسلّم وصل يتضمّن كلمة عبور شخصية.",
+       "fr": "Recevoir un récépissé avec un mot de passe personnel."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 4,
+      "text": {
+       "ar": "تصفية الأداءات عن بعد ثم الخلاص بإحدى القباضات المالية.",
+       "fr": "Liquider les impôts en ligne, puis payer à une recette des finances."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطبوعة الانخراط معمّرة.",
+       "fr": "Le formulaire d'adhésion rempli."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "أن يكون الطالب مطالبًا بالأداء خاضعًا لنظام الباتيندة وغير ملزم بالتصريح عن بعد، أو مهنيًا (خبيرًا محاسبًا أو مستشارًا جبائيًا أو مكتب مساعدة) يتصرّف لفائدة حرفائه.",
+       "fr": "Être contribuable soumis à la patente et non soumis à la télédéclaration obligatoire, ou professionnel (expert-comptable, conseiller fiscal, bureau d'assistance) agissant pour ses clients."
+      },
+      "sources": [
+       "fin-tele-fr"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-014",
+   "slug": "pret-sur-gage",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2).",
+    "Le délai de remboursement (six mois, deux ans au plus) n'est lu que sur la page en français ; la restitution du gage après remboursement, que sur la page en arabe : chaque partie cite sa page."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "القروض الموثقة برهن",
+     "fr": "Prêt sur gage d'objets en or"
+    },
+    "summary": {
+     "ar": "قرض يُسند في نفس اليوم في حدود 60 بالمائة من القيمة المقدّرة، بين 60 و300 دينار، بنسبة فائض سنوية قدرها 8 بالمائة. السند القانوني الذي تذكره الوزارة: الفصلان 62 مكرّر و62 ثالثًا من مجلة المحاسبة العمومية، وقرار 18 جويلية 1983.",
+     "fr": "Prêt accordé le jour même, jusqu'à 60 % de la valeur estimée, de 60 à 300 dinars, au taux d'intérêt annuel de 8 %. Base légale citée par le ministère : articles 62 bis et 62 ter du code de la comptabilité publique ; arrêté du 18 juillet 1983."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضات المالية المكلّفة بإسناد القروض الموثقة برهن",
+     "fr": "Ministère des Finances, recettes des finances qui accordent les prêts sur gage"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "في نفس اليوم",
+     "fr": "Le jour même"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تقديم المصوغ والمطلب إلى إحدى القباضات المالية المكلّفة بإسناد هذه القروض.",
+       "fr": "Présenter les objets et la demande à une recette des finances qui accorde les prêts sur gage."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تسلّم القرض في نفس اليوم.",
+       "fr": "Recevoir le prêt le jour même."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "خلاص أصل القرض وفوائضه لاسترجاع المصوغ.",
+       "fr": "Rembourser le principal et les intérêts pour récupérer les objets."
+      },
+      "sources": [
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "وثيقة هوية.",
+       "fr": "Une pièce d'identité."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "مطلب كتابي حسب الأنموذج المعدّ من الإدارة، يُسحب من القباضة أو عن بعد.",
+       "fr": "Une demande écrite sur le modèle de l'administration, fourni à la recette ou à télécharger."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "مصوغ ذهبي يحمل الطابع التونسي.",
+       "fr": "Des objets en or portant le poinçon tunisien."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "عدم وجود قرض آخر موثق برهن لم يُخلّص.",
+       "fr": "Aucun autre prêt sur gage en cours."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "الخلاص في أجل ستة أشهر قابل للتجديد في حدود سنتين.",
+       "fr": "Remboursement dans les six mois, renouvelable dans la limite de deux ans."
+      },
+      "sources": [
+       "fin-autres-fr"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-FIN-015",
+   "slug": "produits-monopolises-tabac",
+   "category": "public-finance",
+   "status": "draft",
+   "missing": [
+    "Les bureaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [],
+   "draft": {
+    "title": {
+     "ar": "بيع منتوجات الاختصاص إلى بائعي التبغ",
+     "fr": "Achat des produits monopolisés par les débitants de tabac"
+    },
+    "summary": {
+     "ar": "بيع منتوجات الاختصاص إلى بائعي التبغ من قبل القباضة المالية المختصة. السند القانوني الذي تذكره الوزارة: الأمر عدد 1916 لسنة 1995 المؤرخ في 9 أكتوبر 1995، وقرار وزير المالية المؤرخ في 16 جويلية 1996.",
+     "fr": "Vente des produits monopolisés aux débitants de tabac par la recette des finances spécialisée. Base légale citée par le ministère : décret n° 95-1916 du 9 octobre 1995 ; arrêté du ministre des Finances du 16 juillet 1996."
+    },
+    "institution": {
+     "ar": "وزارة المالية، القباضة المالية المختصة المبيّنة ببطاقة البائع",
+     "fr": "Ministère des Finances, recette des finances spécialisée indiquée sur la carte de débitant"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "في نفس اليوم حسب المخزون المتوفّر",
+     "fr": "Le jour même, selon le stock disponible"
+    },
+    "change_note": "Première version, rédigée d'après les pages du ministère des Finances lues le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تقديم وصل الطلب إلى القباضة المالية المختصة المبيّنة بالبطاقة.",
+       "fr": "Présenter le bon de commande à la recette des finances spécialisée indiquée sur la carte."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تسلّم المنتوجات في نفس اليوم حسب المخزون المتوفّر.",
+       "fr": "Recevoir les produits le jour même, selon le stock disponible."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "وصل طلب حسب الأنموذج المعدّ من الإدارة يُسلّم من القباضة.",
+       "fr": "Le bon de commande sur le modèle de l'administration, fourni par la recette."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "بطاقة البائع المسلّمة من الخزينة الجهوية للمالية.",
+       "fr": "La carte de débitant délivrée par la trésorerie régionale des finances."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "الحصول على رخصة بيع التبغ.",
+       "fr": "Détenir une licence de débit de tabac."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "الحضور في أيام البيع المحدّدة.",
+       "fr": "Se présenter les jours de vente fixés."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "الخلاص نقدًا أو بصك مشهود بتوفّر رصيده.",
+       "fr": "Payer en espèces ou par chèque certifié."
+      },
+      "sources": [
+       "fin-autres-fr",
+       "fin-autres-ar"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  }
+ ],
+ "blocked": [
+  {
+   "code": "TN-FIN-B01",
+   "title": "Paiement des amendes pour infractions routières",
+   "status": "blocked",
+   "sources": [
+    "fin-autres-fr",
+    "fin-autres-ar"
+   ],
+   "reason": "Les deux versions de la page se contredisent : la française donne 21 à 60 dinars pour une infraction grave, l'arabe 60 dinars ; l'arabe indique un doublement de l'amende après quinze jours, la française non. Rien n'est publié avant la confirmation du ministère."
+  },
+  {
+   "code": "TN-FIN-B02",
+   "title": "Achat de la vignette (taxe de circulation)",
+   "status": "blocked",
+   "sources": [
+    "fin-autres-fr",
+    "fin-autres-ar"
+   ],
+   "reason": "Le tableau des montants porte la mention « 2010 » : les montants peuvent avoir changé depuis (lois de finances). Rien n'est publié avant de lire le texte en vigueur."
+  }
+ ]
+}
