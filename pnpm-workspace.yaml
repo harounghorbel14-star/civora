@@ -13,3 +13,4 @@ ignoredBuiltDependencies:
 # remove an entry once the direct dependency ships the fixed version itself.
 overrides:
   multer: ">=2.5.0 <3"            # CVE-2026-82333 et al. (via @nestjs/platform-express 11.2.8 -> multer 2.4.0)
+  cross-spawn: ">=7.1.0 <8"       # GHSA-ghv9-86vm-4v8m (via node-pg-migrate 8.0.4 -> glob 11.1.0 -> foreground-child 3.3.1 -> cross-spawn 7.0.6)
