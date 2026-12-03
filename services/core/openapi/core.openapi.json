@@ -2027,6 +2027,26 @@
         ]
       }
     },
+    "/v1/admin/services/audit": {
+      "get": {
+        "operationId": "CatalogueAdminController_audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The editorial record, newest first (editor or approver): sources, offices, services and drafts saved, report decisions, workflow decisions; who and when",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
     "/v1/admin/services/{id}/versions/{action}": {
       "post": {
         "operationId": "CatalogueAdminController_act",

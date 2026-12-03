@@ -66,10 +66,18 @@ describe('catalogue schema (Phase 5, P5-DB1..DB6)', { skip: !adminUrl && 'TEST_D
     ...extra,
   });
 
-  it('sources: legal texts need their official-journal reference; https only', async () => {
-    source = (await app.query("select catalogue.add_source('official-page', 'Test page', 'Test publisher', 'https://example.invalid/test-page', null, 'fr', current_date) as id")).rows[0].id;
-    await fails("select catalogue.add_source('legal-text', 'Décret', 'JORT', 'https://example.invalid/decret', null, 'fr', current_date)", [], /violates check/);
-    await fails("select catalogue.add_source('official-page', 'Page', 'P', 'http://example.invalid/x', null, 'fr', current_date)", [], /violates check/);
+  it('sources: legal texts need their official-journal reference; https only; registered by a named editor (editorial log)', async () => {
+    source = (await app.query("select catalogue.add_source('official-page', 'Test page', 'Test publisher', 'https://example.invalid/test-page', null, 'fr', current_date, $1) as id", [author])).rows[0].id;
+    await fails("select catalogue.add_source('legal-text', 'Décret', 'JORT', 'https://example.invalid/decret', null, 'fr', current_date, $1)", [author], /violates check/);
+    await fails("select catalogue.add_source('official-page', 'Page', 'P', 'http://example.invalid/x', null, 'fr', current_date, $1)", [author], /violates check/);
+    // Without the editor, the application cannot register a source (migration 1765670400000): every change names its author.
+    await fails("select catalogue.add_source('official-page', 'Page', 'P', 'https://example.invalid/anonymous', null, 'fr', current_date)", [], /permission denied/);
+    await fails("select catalogue.add_source('official-page', 'Page', 'P', 'https://example.invalid/anonymous', null, 'fr', current_date, null)", [], /editor is required/);
+    // The log itself is out of the application's reach: it cannot read, change or delete it, only call the functions.
+    await fails('select * from catalogue.editorial_event', [], /permission denied/);
+    await fails('delete from catalogue.editorial_event', [], /permission denied/);
+    const log = (await app.query('select actor, action, target from catalogue.editorial_audit(10)')).rows;
+    assert.ok(log.some((r: { actor: string; action: string; target: string }) => r.action === 'source-registered' && r.actor === author && r.target === source));
   });
 
   it('a draft goes to review only when complete and every part cites a source (P5-AC1)', async () => {

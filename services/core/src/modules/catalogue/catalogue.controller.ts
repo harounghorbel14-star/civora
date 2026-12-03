@@ -263,6 +263,12 @@ export class CatalogueAdminController {
     try { return await this.c().worklist(editor(req)); } catch (e) { rethrow(e); }
   }
 
+  @Get('audit')
+  @ApiOperation({ summary: 'The editorial record, newest first (editor or approver): sources, offices, services and drafts saved, report decisions, workflow decisions; who and when' })
+  async audit(@Req() req: IdentifiedRequest): Promise<unknown> {
+    try { return await this.c().audit(editor(req)); } catch (e) { rethrow(e); }
+  }
+
   @Get(':id/versions/:v')
   @ApiOperation({ summary: 'One version in any state (editor or approver): the draft as PUT takes it, what is missing before review, the editorial log' })
   async version(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('v') v: string): Promise<unknown> {

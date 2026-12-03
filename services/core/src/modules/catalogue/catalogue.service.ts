@@ -130,13 +130,13 @@ export class Catalogue {
   /** Editors register the sources they cite (official pages and legal texts). */
   async addSource(e: Editor, src: { kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }): Promise<string> {
     this.require(e, ROLES.editor);
-    return this.repo.addSource(src);
+    return this.repo.addSource(src, e.personId);
   }
 
   /** Editors register the offices that procedures send people to, each from an official source (P5-F2). */
   async addOffice(e: Editor, o: Parameters<CatalogueRepository['addOffice']>[0]): Promise<string> {
     this.require(e, ROLES.editor);
-    return this.repo.addOffice(o);
+    return this.repo.addOffice(o, e.personId);
   }
 
   /** The readers' error reports, for the operator's editors (P5-F4). Nothing in them identifies the reader. */
@@ -179,6 +179,12 @@ export class Catalogue {
     const v = await this.repo.editorVersion(serviceId, version);
     if (!v) throw new CatalogueError('not-found', 'no such version');
     return v;
+  }
+
+  /** The editorial record (P5-SEC1): who changed what and when, for the editors, approvers and the operator's auditors. */
+  async audit(e: Editor, limit = 200): Promise<Record<string, unknown>[]> {
+    this.requireEditorial(e);
+    return this.repo.audit(limit);
   }
 
   /** The registered sources, for the editors citing them in a draft. */
