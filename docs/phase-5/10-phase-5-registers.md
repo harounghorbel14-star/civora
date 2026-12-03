@@ -16,7 +16,7 @@ acceptance criteria are unchanged.
 | D2 editorial back office, four-eyes | done | doc 07; the editors' journey in Chromium, 31 checks (local, 30 Nov); commits 17fcfe8, a00beae, 267143d, 086eca9 | PR for these commits (see B-01) |
 | D3 public pages (SEO) | done | docs 02, 06; PR #32 merged after all 29 checks | a staging cell to deploy to (hosting provider) |
 | D4 search | done | doc 03 | — |
-| D5 ≥ 60 procedures with citations | **22 drafted of 60; 4 blocked** | `content/tn/curation/finance.json` (15), `justice.json` (7); doc 09; `curation.test.ts`; the curated drafts load through the API in `catalogue.e2e.test.ts`; commits b2c87c8, f2963d4 | 38 procedures (30 on hosts the environment cannot reach, B-02); then review, approval and publication by the content team (B-03) |
+| D5 ≥ 60 procedures with citations | **23 drafted of 60; 4 blocked** | `content/tn/curation/finance.json` (15), `justice.json` (8); doc 09; `curation.test.ts`; the curated drafts load through the API in `catalogue.e2e.test.ts`; commits b2c87c8, f2963d4 | 37 procedures (30 on hosts the environment cannot reach, B-02); then review, approval and publication by the content team (B-03) |
 | A1 pg-public | done | doc 01 §8 | — |
 | A2 static generation | done | docs 02, 06 | — |
 | A3 search with Arabic normalisation | done | doc 03 | — |
@@ -32,7 +32,7 @@ acceptance criteria are unchanged.
 | T2 link checking | done | doc 05 §2 | — |
 | T3 accessibility | automated audit done | doc 05 §3 | a review with assistive-technology users (B-06) |
 | T4 translation review | not started | — | native legal-language editors (B-05) |
-| AC1 60 procedures, 100 % citation coverage | not met | 22 drafts, 100 % cited, none published | D5, then publication |
+| AC1 60 procedures, 100 % citation coverage | not met | 23 drafts, 100 % cited, none published | D5, then publication |
 | AC2 median last-verified age < 90 days | not met | the drafts were verified on 3 Dec 2026; none published | publication |
 
 ## 2. Blocker and decision register
@@ -40,14 +40,14 @@ acceptance criteria are unchanged.
 | ID | Blocker or decision | Blocks | Owner | Since | Status and next step |
 |---|---|---|---|---|---|
 | B-01 | **Opening pull requests from the build session is refused by the session's permission check** ("Undermining Oversight"), twice. Merging after green checks therefore waits | Merging D2, D5 drafts, SEC1 audit | Founder | 30 Nov | Open the PR from branch `claude/keen-albattani-fjugy0` (description drafted), or allow PR creation for this session. Nothing is merged without all checks green on the head |
-| B-02 | Official hosts not reachable from the build environment: pm.gov.tn, legislation.tn, e-bawaba.tn, service.gov.tn, portail.interieur.gov.tn, attt, steg, sonede, collectivites locales, data.gov.tn (no DNS answer, though allowed); b3.interieur.gov.tn, douane.gov.tn, cnrps.nat.tn, cpf.gov.tn, servicenligne.domainetat.tn, social.tn (no DNS answer, 3 Dec); iort, interieur, cnss, cnam (HTTP 503) | 30 of the 38 remaining procedures; JORT texts | Environment, institutions | 3 Dec | Ask why allowed hosts do not resolve; retry the 503s; read from Tunisia if they refuse traffic from abroad |
+| B-02 | Official hosts not reachable from the build environment: pm.gov.tn, legislation.tn, e-bawaba.tn, service.gov.tn, portail.interieur.gov.tn, attt, steg, sonede, collectivites locales, data.gov.tn (no DNS answer, though allowed); b3.interieur.gov.tn, douane.gov.tn, cnrps.nat.tn, cpf.gov.tn, servicenligne.domainetat.tn, social.tn (no DNS answer, 3 Dec); iort, interieur, cnss, cnam (HTTP 503) | 30 of the 37 remaining procedures; JORT texts | Environment, institutions | 3 Dec | Ask why allowed hosts do not resolve; retry the 503s; read from Tunisia if they refuse traffic from abroad |
 | B-03 | **Content team (Q5-1)**: two people to approve each procedure (four-eyes, signed) | Publication; AC1, AC2 | Founder | 27 Nov | Name the editors and approvers (staff of the cell operator, catalogue roles) |
 | B-04 | **Dalil licence (X-04, Q5-2)** | Reuse of the Presidency's procedure content beyond manual curation | Founder, Presidency of Government | 27 Nov | Licence request; until then, manual curation from official public pages, no bulk copy |
 | B-05 | **Translation review (T4)**: native legal-language editors for Arabic and French | T4; every draft keeps `translation_review = pending` | Founder | 27 Nov | Engage reviewers |
 | B-06 | **Accessibility review with assistive-technology users (T3)** | T3 | Founder | 28 Nov | Organise the sessions (Phase 1 usability kit) |
 | B-07 | **Traffic fines: the French and Arabic pages of the Ministry of Finance disagree** (TN-FIN-B01) | That procedure | Ministry of Finance | 3 Dec | Ask the ministry which version is current; nothing published meanwhile |
 | B-08 | **Vehicle stickers: the amounts table is headed 2010** (TN-FIN-B02) | That procedure | — | 3 Dec | Read the finance law in force (JORT, B-02) |
-| B-09 | **Ministry of Justice guides are dated 2008–2012** | The 7 Justice drafts (TN-JUS-001..007). Two guides are superseded by later laws and blocked (nationality, Law 2010-55; commercial register, Law 2018-52) | Ministry of Justice | 3 Dec | Confirm that the requirements are still current before approval; each draft lists it as missing, and a curation test enforces that for any source more than three years old |
+| B-09 | **Ministry of Justice guides are dated 2008–2012** | The 8 Justice drafts (TN-JUS-001..008). Two guides are superseded by later laws and blocked (nationality, Law 2010-55; commercial register, Law 2018-52) | Ministry of Justice | 3 Dec | Confirm that the requirements are still current before approval; each draft lists it as missing, and a curation test enforces that for any source more than three years old |
 | B-10 | **Internal documents (manuals, circulars)**: obtainable only by access-to-information requests (Organic Law 2016-22) | Requirements not stated on public pages | Founder | 3 Dec | File requests in the founder's or the content team's own name (doc 08, A-18) |
 
 **Decisions taken on the way (defaults, revisable by the founder):**
@@ -69,11 +69,12 @@ acceptance criteria are unchanged.
 | 3 Dec | Core suite after the 19 offices (6b9d27d): 213 tests; the offices load through the API with their source, a second load changes nothing, an office code is registered once | local | all passed |
 | 3 Dec | Core suite after the Justice drafts (f2963d4): 214 tests; content QA on 22 drafts; the dated-source rule; all 22 drafts and 19 offices load through the API, nothing blocking on the server's QA | local | all passed |
 | 3 Dec | Branch head f2963d4 on GitHub: all 214 tests passed; the `pnpm audit` step failed on a new critical advisory (cross-spawn, GHSA-ghv9-86vm-4v8m), fixed by a security-floor override in the next commit | GitHub | build job failed on the audit only; fixed, re-run on the new head |
+| 3 Dec | Core suite after the land-registration draft (TN-JUS-008): 214 tests; content QA on 23 drafts; all 23 drafts and 19 offices load through the API | local | all passed |
 
 ## 4. Phase 5 completion assessment (3 Dec 2026)
 
 Counted as in doc 00 §5: 31 items, each scored 0, 25, 50, 75 or 100 % by what is built **and tested**.
-- **D5 moves from 0 to 25 %:** 22 of 60 procedures are curated with full citations, as drafts (15 Finance, 7 Justice), and 4 are blocked. None is approved or published. 22 of 60 is 37 %, scored at the 25 % step below it.
+- **D5 moves from 0 to 25 %:** 23 of 60 procedures are curated with full citations, as drafts (15 Finance, 8 Justice), and 4 are blocked. None is approved or published. 23 of 60 is 38 %, scored at the 25 % step below it.
 - **F2 stays at 75 %:** 19 offices are curated, from one institution in one governorate.
 - **Nothing else changes.**
 
@@ -81,7 +82,7 @@ Counted as in doc 00 §5: 31 items, each scored 0, 25, 50, 75 or 100 % by what i
 acceptance decision.
 
 **What the remaining 14 % needs, and from whom:**
-- **D5:** 38 more procedures. Most need official sources this environment cannot reach (B-02), or requests filed by the founder (B-10). The 7 Justice drafts also need the ministry's confirmation (B-09).
+- **D5:** 37 more procedures. Most need official sources this environment cannot reach (B-02), or requests filed by the founder (B-10). The 8 Justice drafts also need the ministry's confirmation (B-09).
 - **AC1 and AC2:** publication, which needs the content team (B-03).
 - **F2:** offices from the other official directories (courts, other institutions, other governorates).
 - **T3 and T4:** people (B-05, B-06).

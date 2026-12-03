@@ -66,6 +66,17 @@
    "language": "ar",
    "accessed_on": "2026-12-03",
    "document_date": "2012-04-16"
+  },
+  {
+   "key": "jus-318",
+   "kind": "official-page",
+   "title": "التسجيل العقاري (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=318",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2009-10-21"
   }
  ],
  "procedures": [
@@ -1041,6 +1052,189 @@
     ],
     "office_ids": []
    }
+  },
+  {
+   "code": "TN-JUS-008",
+   "slug": "immatriculation-fonciere-facultative",
+   "category": "property",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2009 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Les montants des trois paiements ne sont pas indiqués par le guide.",
+    "La liste des sièges du tribunal immobilier (Tunis et 15 sections) date de 2009 ; elle n'est pas reprise et doit être vérifiée.",
+    "Le délai n'est pas indiqué par le guide.",
+    "Les textes cités par le guide n'ont pas été lus au JORT (inaccessible depuis l'environnement, B-02).",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Le guide décrit aussi l'immatriculation obligatoire (cadastre gratuit ouvert par arrêté du ministre de la Justice) et l'appel des jugements de mise à jour ; elles ne sont pas rédigées ici.",
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "التسجيل العقاري الاختياري",
+     "fr": "Immatriculation foncière facultative"
+    },
+    "summary": {
+     "ar": "التسجيل العقاري هو تثبيت الحالة المادية والقانونية للعقار بضبط حدوده ومساحته وتعيين مالكه وبيان الحقوق العينية المرتبة عليه وإقامة رسم ملكية له بالسجل العقاري. التسجيل الاختياري يتحمل تكاليفه المالك. السند الذي يذكره الدليل: مجلة الحقوق العينية الصادرة بموجب القانون عدد 5 لسنة 1965 المؤرخ في 12 فيفري 1965، الفصول من 303 إلى 405.",
+     "fr": "L'immatriculation foncière fixe la situation matérielle et juridique d'un immeuble : ses limites et sa superficie, son propriétaire et les droits réels qui le grèvent, avec un titre foncier au registre foncier. L'immatriculation facultative est à la charge du propriétaire. Base citée par le guide : code des droits réels (loi n° 5 de 1965 du 12 février 1965), articles 303 à 405."
+    },
+    "institution": {
+     "ar": "وزارة العدل، المحكمة العقارية",
+     "fr": "Ministère de la Justice, tribunal immobilier"
+    },
+    "online_url": null,
+    "processing_time": null,
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "الاتصال بكتابة المحكمة العقارية التي يوجد بدائرتها العقار لتسلم مطبوعة مطلب التسجيل.",
+       "fr": "S'adresser au greffe du tribunal immobilier dont relève l'immeuble pour retirer le formulaire de réquisition d'immatriculation."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تعمير المطبوعة بكل دقة وإرجاعها إلى كاتب المحكمة مصحوبة بجميع المؤيدات والحجج القانونية.",
+       "fr": "Remplir le formulaire avec soin et le rendre au greffier avec tous les justificatifs et titres."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "تسلم ثلاث بطاقات من كاتب المحكمة: الأولى لخلاص المعاليم الراجعة لديوان قيس الأراضي ورسم الخرائط، والثانية لتأمين مبلغ مصاريف توجه الحاكم لدى قباضة نقل الملكية العقارية والتركات، والثالثة لتأمين مبلغ مصاريف الإشهار بواسطة حوالة بريدية باسم المدير العام للمطبعة الرسمية.",
+       "fr": "Recevoir du greffier trois bulletins : le premier pour payer les droits dus à l'Office de la topographie et du cadastre ; le second pour consigner les frais de transport du juge à la recette des mutations immobilières et des successions ; le troisième pour consigner les frais de publicité par mandat postal à l'ordre du directeur général de l'Imprimerie officielle."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 4,
+      "text": {
+       "ar": "تسليم وصولات الخلاص إلى كاتب المحكمة، الذي يسلم وصلا في إيداع مطلب التسجيل بصفة قانونية.",
+       "fr": "Remettre les reçus de paiement au greffier, qui délivre un récépissé de dépôt de la réquisition."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 5,
+      "text": {
+       "ar": "حضور عملية التحديد التي يقوم بها أعوان ديوان قيس الأراضي ورسم الخرائط. وعند تعيين موعد التوجه، الاتصال بالقاضي المقرر وإحضار الشهود على عين العقار.",
+       "fr": "Assister au bornage effectué par les agents de l'Office de la topographie et du cadastre ; à la date de la descente sur les lieux, prendre contact avec le juge rapporteur et amener ses témoins sur l'immeuble."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 6,
+      "text": {
+       "ar": "حضور الجلسات.",
+       "fr": "Assister aux audiences."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطبوعة مطلب التسجيل معمرة.",
+       "fr": "Le formulaire de réquisition rempli."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "المؤيدات والحجج القانونية التي تثبت الحق.",
+       "fr": "Les justificatifs et titres établissant le droit."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "وصولات خلاص المعاليم والمصاريف الثلاثة.",
+       "fr": "Les reçus des trois paiements."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "يقدم المطلب المالك أو من ينوبه بصفة قانونية، أو الشريك في الملكية أو من ينوبه، أو كل صاحب حق عيني (حق ارتفاق، حق انتفاع، حق سكنى، امتياز، رهن).",
+       "fr": "Peuvent déposer la réquisition : le propriétaire ou son représentant légal, le copropriétaire ou son représentant, et tout titulaire d'un droit réel (servitude, usufruit, droit d'habitation, privilège, hypothèque)."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "يمكن لمن اكتسب حقا على عقار موضوع مطلب تسجيل منشور أن يتدخل في المطلب ويطلب التسجيل لفائدته عرضيا، ويمكن للمالك أن يعارض في مطلب قدمه غيره ويطلب التسجيل لفائدته مباشرة.",
+       "fr": "Le titulaire d'un droit sur un immeuble faisant l'objet d'une réquisition publiée peut intervenir et demander l'immatriculation à son profit ; un propriétaire peut faire opposition à la réquisition d'un tiers et demander directement l'immatriculation à son profit."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "في صورة رفض المطلب يمكن تقديم مطلب ثان بناء على أدلة جديدة.",
+       "fr": "En cas de rejet, une nouvelle réquisition peut être déposée sur la base de preuves nouvelles."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 4,
+      "text": {
+       "ar": "تقبل أحكام المحكمة العقارية القاضية بالتسجيل الطعن بالتعقيب بعريضة كتابية بواسطة محام لدى التعقيب، في أجل لا يتجاوز ستين يوما من تاريخ صدور الحكم.",
+       "fr": "Les jugements d'immatriculation du tribunal immobilier peuvent faire l'objet d'un pourvoi en cassation, par requête écrite d'un avocat près la Cour de cassation, dans les soixante jours du prononcé."
+      },
+      "sources": [
+       "jus-318"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
   }
  ],
  "offices": [],
@@ -1062,13 +1256,6 @@
     "jus-321"
    ],
    "reason": "Le guide (2012) décrit le registre de commerce tenu par les greffes. La loi n° 2018-52 du 29 octobre 2018 a créé le registre national des entreprises, qui l'a remplacé ; les démarches actuelles relèvent du RNE, dont le site ne se lit pas depuis l'environnement (contenu chargé par script, A-15). Le texte extrait du guide est en outre illisible par endroits."
-  }
- ],
- "read_not_drafted": [
-  {
-   "url": "https://www.justice.gov.tn/index.php?id=318",
-   "title": "التسجيل العقاري (2009)",
-   "reason": "Guide obtenu (PDF, 2009) ; pas encore lu en détail ni rédigé."
   }
  ]
 }

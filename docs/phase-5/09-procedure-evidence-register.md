@@ -13,16 +13,15 @@
 
 | Status | Count | Meaning |
 |---|---|---|
-| **Drafted** | **22** | Cited draft, content QA clean (nothing blocking), loads through the API; not approved, not published |
+| **Drafted** | **23** | Cited draft, content QA clean (nothing blocking), loads through the API; not approved, not published |
 | **Blocked** | **4** | The official source was read, but it contradicts itself or is out of date; nothing is drafted until it is resolved |
-| Source obtained, not drafted | 1 | The document is in hand; not yet drafted |
 | Source identified, not read | 3 | The official source is known but has not been tried yet |
 | Source not reachable | 30 | The official host gives no DNS answer or a 503 from the build environment (B-02), or is a script-only application. Each was tried on 3 Dec 2026 |
 | **Total** | **60** | The target list (§3), a working selection by the build team: frequent citizen and business procedures across the main institutions. The founder or the content team can change it |
 
-**Citation coverage of the 22 drafts:** 100 %. Every step, document, condition and fee cites a source read on 3 Dec 2026.
+**Citation coverage of the 23 drafts:** 100 %. Every step, document, condition and fee cites a source read on 3 Dec 2026.
 
-**AC1 (60 published, 100 % cited): not met.** 22 drafted, 0 published.
+**AC1 (60 published, 100 % cited): not met.** 23 drafted, 0 published.
 
 ## 2. Sources read (all on 3 Dec 2026)
 
@@ -41,17 +40,17 @@
 | jus-312 | Ministry of Justice | Maintenance | `index.php?id=312` (PDF) | ar | 2008-03-10 |
 | jus-319 | Ministry of Justice | Nationality | `index.php?id=319` (PDF) | ar | 2008-03-10 |
 | jus-321 | Ministry of Justice | Commercial register | `index.php?id=321` (PDF) | ar | 2012-04-16 |
-| (jus-318) | Ministry of Justice | Land registration | `index.php?id=318` (PDF) | ar | 2009-10-21 |
+| jus-318 | Ministry of Justice | Land registration | `index.php?id=318` (PDF) | ar | 2009-10-21 |
 
 The Justice guides are PDFs. Their text was extracted with `pdftotext`, then normalised (NFKC, Arabic presentation forms). Their date is the PDF's creation date, because the guides carry none of their own.
 
 ## 3. The 60 procedures
 
 Columns:
-- **Status:** D drafted · B blocked · O obtained, not drafted · I identified, not read · U not reachable.
+- **Status:** D drafted · B blocked · I identified, not read · U not reachable.
 - **Missing:** what the source does not state, or what must be confirmed before approval. It is shortened here; each draft lists it in full under `missing`.
 
-### 3.1 Drafted (22)
+### 3.1 Drafted (23)
 
 | # | Code | Procedure | Institution | Sources | Status | Missing (short) |
 |---|---|---|---|---|---|---|
@@ -77,23 +76,23 @@ Columns:
 | 20 | TN-JUS-005 | Proof of death and heirs (hujjat al-wafat) | Justice | jus-323 | D | 2008 guide; fee not stated (art. 78 cited); time; texts not read in the JORT |
 | 21 | TN-JUS-006 | Legal aid | Justice | jus-311 | D | 2008 guide; the law may have changed since 2007 |
 | 22 | TN-JUS-007 | Maintenance claim | Justice | jus-312 | D | 2008 guide; bailiff costs; who is entitled, to be written from the code in force |
+| 23 | TN-JUS-008 | Voluntary land registration | Justice (Land Court) | jus-318 | D | **guide dated 2009 (B-09)**; the amounts of the three payments; the list of court seats (2009) not repeated; time; French translated |
 
-For all 22: the content team's review, the four-eyes approval and the publication (B-03), and the translation review (T4, B-05).
+For all 23: the content team's review, the four-eyes approval and the publication (B-03), and the translation review (T4, B-05).
 
 ### 3.2 Blocked (4)
 
 | # | Code | Procedure | Institution | Source | Why blocked | To unblock |
 |---|---|---|---|---|---|---|
-| 23 | TN-FIN-B01 | Traffic fines | Finance | fin-autres-fr, -ar | The French and Arabic versions disagree on the amounts (21–60 vs 60 TND) and on doubling after 15 days | The ministry says which version is right (B-07) |
-| 24 | TN-FIN-B02 | Vehicle sticker (circulation tax) | Finance | fin-autres-fr, -ar | The amounts table is headed 2010 | The finance law in force, read in the JORT (B-08) |
-| 25 | TN-JUS-B01 | Nationality certificate and acquisition | Justice | jus-319 | The 2008 guide predates Law 2010-55, which replaced article 6 of the Nationality Code (secondary sources) | The code in force, read in the JORT (B-02) |
-| 26 | TN-JUS-B02 | Commercial register | Justice | jus-321 | The 2012 guide predates Law 2018-52 (national business register) | The RNE's own pages (A-15) |
+| 24 | TN-FIN-B01 | Traffic fines | Finance | fin-autres-fr, -ar | The French and Arabic versions disagree on the amounts (21–60 vs 60 TND) and on doubling after 15 days | The ministry says which version is right (B-07) |
+| 25 | TN-FIN-B02 | Vehicle sticker (circulation tax) | Finance | fin-autres-fr, -ar | The amounts table is headed 2010 | The finance law in force, read in the JORT (B-08) |
+| 26 | TN-JUS-B01 | Nationality certificate and acquisition | Justice | jus-319 | The 2008 guide predates Law 2010-55, which replaced article 6 of the Nationality Code (secondary sources) | The code in force, read in the JORT (B-02) |
+| 27 | TN-JUS-B02 | Commercial register | Justice | jus-321 | The 2012 guide predates Law 2018-52 (national business register) | The RNE's own pages (A-15) |
 
-### 3.3 Not yet drafted (34)
+### 3.3 Not yet drafted (33)
 
 | # | Procedure | Institution | Authoritative source | Status | Next step |
 |---|---|---|---|---|---|
-| 27 | Land registration | Justice (and the land registry) | justice.gov.tn `index.php?id=318` (PDF, 2009) | O | Read and draft, flagged as dated |
 | 28 | Birth certificate extract | Municipalities; e-Bawaba online | collectiviteslocales.gov.tn; e-bawaba.tn | U (DNS) | B-02 |
 | 29 | Death certificate extract | Municipalities | as above | U (DNS) | B-02 |
 | 30 | Marriage certificate extract | Municipalities | as above | U (DNS) | B-02 |
@@ -132,6 +131,6 @@ The national portal (tunisie.gov.tn) lists 560 online services by theme. Its pag
 
 ## 4. What would move the count
 
-1. **The network (B-02):** 30 of the 34 remaining targets are on hosts that do not resolve, or answer 503, from the build environment. Fixing that is a matter of environment settings, or of reading the pages from Tunisia.
-2. **Ministry confirmations (B-07, B-09):** they would unblock TN-FIN-B01 and let the content team approve the 7 Justice drafts.
+1. **The network (B-02):** 30 of the 33 remaining targets are on hosts that do not resolve, or answer 503, from the build environment. Fixing that is a matter of environment settings, or of reading the pages from Tunisia.
+2. **Ministry confirmations (B-07, B-09):** they would unblock TN-FIN-B01 and let the content team approve the 8 Justice drafts.
 3. **The content team (B-03):** nothing counts toward AC1 until it is approved and published.
