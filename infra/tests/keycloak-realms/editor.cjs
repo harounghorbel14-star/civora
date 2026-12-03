@@ -4,7 +4,7 @@
  * the cell operator's staff (APP_MODE=editor), against the real staff realm, the core and its catalogue database, with
  * the cell's content key on SoftHSM. Two staff members of the operator's institution enrol a security key from their
  * invitation; the editor registers a source, writes a procedure and submits it; the author is never offered the
- * approval; the approver sends it back with a comment, then approves it (signed in the HSM) and publishes it; the
+ * approval; the approver sends it back with a comment, then attests the human review and legal verification, approves it (signed in the HSM) and publishes it; the
  * public API serves the signed version; a reader's error report is decided; a new version starts from the published
  * one. Synthetic content only: a test procedure citing a test source on an invalid domain.
  * Run by run.sh (EDITOR_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD).
@@ -139,7 +139,12 @@ async function act(m, action, extra) {
     await open(ed, versionUrl.slice(ED.length), '[data-testid=editor-version]');
     check('resubmitted', await act(ed, 'submit') && await hasNotice(ed.x.page, 'editorSubmitted'));
     await open(ap, versionUrl.slice(ED.length), '[data-testid=editor-version]');
-    check('approved: signed with the cell\'s content key', await act(ap, 'approve') && await hasNotice(ap.x.page, 'editorApproved', 20000) && (await state(ap.x.page)) === 'approved');
+    check('the approval asks for the attestation of the human review and legal verification', await visible(ap.x.page, '[data-testid=attestation]'));
+    const attest = async (f) => {
+      for (const k of ['sources', 'legal', 'findings']) await f.locator(`[data-testid=attest-${k}]`).check();
+      await f.locator('[data-testid=attest-note]').fill('Chaque partie comparée à sa source ; texte en vigueur (données de test).');
+    };
+    check('approved: attested, then signed with the cell\'s content key', await act(ap, 'approve', attest) && await hasNotice(ap.x.page, 'editorApproved', 20000) && (await state(ap.x.page)) === 'approved');
     check('published', await act(ap, 'publish') && await hasNotice(ap.x.page, 'editorPublished') && (await state(ap.x.page)) === 'published');
 
     const pub = await core(undefined, `/v1/services/${code}/versions/1/content`);

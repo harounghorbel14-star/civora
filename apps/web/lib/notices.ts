@@ -55,6 +55,7 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   editorUnavailable: { key: 'editor.unavailable', tone: 'warning' },
   editorInvalid: { key: 'editor.notice.invalid', tone: 'danger' },
   editorCommentNeeded: { key: 'editor.notice.commentNeeded', tone: 'danger' },
+  editorAttestationNeeded: { key: 'editor.notice.attestationNeeded', tone: 'danger' },
   editorDraftTooLarge: { key: 'editor.draft.tooLarge', tone: 'danger' },
   editorDraftNotJson: { key: 'editor.draft.notJson', tone: 'danger' },
   editorDraftShape: { key: 'editor.draft.shape', tone: 'danger' },

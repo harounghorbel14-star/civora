@@ -105,6 +105,8 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
   const approverSub = `staff-${randomUUID()}`;
   const editor = () => sign(editorSub, { tenant: OPERATOR, roles: ['catalogue-editor'] });
   const approver = () => sign(approverSub, { tenant: OPERATOR, roles: ['catalogue-approver', 'catalogue-editor'] });
+  // The approver's attestation of the human review and legal verification (doc phase-5/12); synthetic test data.
+  const ATTESTED = { attestation: { sources_checked: true, legal_basis_in_force: true, review_findings_confirmed: true, note: 'Each part checked against its source; the decree is in force.' } };
   let serviceId: string;
   let sourceId: string;
   const draft = (note = 'first version') => ({
@@ -140,10 +142,20 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/1/qa`, await sign(`citizen-${randomUUID()}`))).status, 403);
     assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:submit`, await editor())).status, 200);
     // The editor holding the approver role too would still be the author: four-eyes is enforced on the person.
-    const selfApprove = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await sign(editorSub, { tenant: OPERATOR, roles: ['catalogue-approver'] }));
+    const selfApprove = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await sign(editorSub, { tenant: OPERATOR, roles: ['catalogue-approver'] }), ATTESTED);
     assert.equal(selfApprove.status, 403, JSON.stringify(selfApprove.body));
-    const a = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await approver());
+    // No approval, and so no publication, without the approver's attestation: each check true and a note of what was verified.
+    assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await approver())).status, 400, 'no attestation');
+    for (const partial of [{ legal_basis_in_force: false }, { sources_checked: 'yes' }, { note: 'too short' }]) {
+      const r = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await approver(), { attestation: { ...ATTESTED.attestation, ...partial } });
+      assert.equal(r.status, 400, JSON.stringify(partial));
+    }
+    assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:publish`, await approver())).status, 409, 'a version in review cannot be published');
+    const a = await http('POST', `/v1/admin/services/${serviceId}/versions/1:approve`, await approver(), ATTESTED);
     assert.equal(a.status, 200, JSON.stringify(a.body));
+    const audit = await http('GET', '/v1/admin/services/audit', await editor());
+    const approval = (audit.body as { action: string; target: string; detail: unknown }[]).find((x) => x.action === 'version-approved' && x.target === `${serviceId}/1`);
+    assert.deepEqual(approval?.detail, ATTESTED, 'the editorial record keeps the attestation with the approval');
     assert.match(a.body.signature, /^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$/);
     assert.equal((await http('GET', '/v1/services/TN-TST-002')).status, 404, 'approved is not yet published');
     assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/1:publish`, await approver())).status, 200);
@@ -158,7 +170,7 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     const qa = await http('GET', `/v1/admin/services/${c.body.id}/versions/1/qa`, await approver());
     assert.deepEqual(qa.body.findings.filter((f: { severity: string }) => f.severity === 'block').map((f: { rule: string; where: string }) => `${f.rule}:${f.where}`), ['Q05:fee 1', 'Q04:summary']);
     assert.equal((await http('POST', `/v1/admin/services/${c.body.id}/versions/1:submit`, await editor())).status, 200, 'the database\'s completeness check passes');
-    const a = await http('POST', `/v1/admin/services/${c.body.id}/versions/1:approve`, await approver());
+    const a = await http('POST', `/v1/admin/services/${c.body.id}/versions/1:approve`, await approver(), ATTESTED);
     assert.equal(a.status, 400, JSON.stringify(a.body));
     assert.equal((await http('GET', '/v1/services/TN-TST-009')).status, 404, 'not approved, not published');
     assert.equal((await http('GET', `/v1/admin/services/${c.body.id}/versions/1/qa`, await approver())).body.findings.filter((f: { severity: string }) => f.severity === 'block').length, 2,
@@ -261,7 +273,7 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     await http('POST', `/v1/admin/services/${serviceId}/versions/2:submit`, await editor());
     assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/2:request-changes`, await approver(), { comment: 'add the legal text' })).status, 200);
     await http('POST', `/v1/admin/services/${serviceId}/versions/2:submit`, await editor());
-    await http('POST', `/v1/admin/services/${serviceId}/versions/2:approve`, await approver());
+    assert.equal((await http('POST', `/v1/admin/services/${serviceId}/versions/2:approve`, await approver(), ATTESTED)).status, 200);
     await http('POST', `/v1/admin/services/${serviceId}/versions/2:publish`, await approver());
     const h = await http('GET', '/v1/services/TN-TST-002/versions');
     assert.deepEqual(h.body.map((v: { version: number; state: string }) => [v.version, v.state]), [[2, 'published'], [1, 'superseded']]);

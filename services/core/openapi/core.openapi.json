@@ -2078,7 +2078,7 @@
             "bearer": []
           }
         ],
-        "summary": "Workflow: {v}:submit (editor), {v}:approve (approver, not the author; signs), {v}:request-changes, {v}:publish",
+        "summary": "Workflow: {v}:submit (editor), {v}:approve (approver, not the author, with their attestation of the human review and legal verification; signs), {v}:request-changes, {v}:publish",
         "tags": [
           "catalogue"
         ]

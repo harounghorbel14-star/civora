@@ -40,7 +40,7 @@ describe('catalogue configuration (P5-SEC1, P5-SEC2)', () => {
     await refused(cat.addSource(staff('operator', []), src), /catalogue-editor role/);
     assert.equal(await cat.addSource(staff('operator', [ROLES.editor]), src), 'src');
     assert.deepEqual(calls, ['addSource']);
-    await refused(cat.approve(staff('operator', [ROLES.approver]), '00000000-0000-4000-8000-000000000002', 1), /signing is not configured/);
+    await refused(cat.approve(staff('operator', [ROLES.approver]), '00000000-0000-4000-8000-000000000002', 1, undefined), /signing is not configured/);
     assert.deepEqual(await cat.keys(), { keys: [] }, 'no key in this cell: an empty key set, not an error');
   });
 });

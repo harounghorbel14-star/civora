@@ -55,6 +55,13 @@ export async function createService(form: FormData): Promise<void> {
 }
 
 const ACTIONS = ['save', 'submit', 'approve', 'request-changes', 'publish', 'new-version'] as const;
+
+/** The approve form's three checks (each ticked) and the note of what was verified (10 to 2000 characters), or null. */
+function attestationOf(form: FormData): { sources_checked: true; legal_basis_in_force: true; review_findings_confirmed: true; note: string } | null {
+  const note = str(form, 'attest-note').trim();
+  const ticked = ['attest-sources', 'attest-legal', 'attest-findings'].every((k) => str(form, k) === 'yes');
+  return ticked && note.length >= 10 && note.length <= 2000 ? { sources_checked: true, legal_basis_in_force: true, review_findings_confirmed: true, note } : null;
+}
 const DONE: Record<(typeof ACTIONS)[number], string> = {
   save: 'editorSaved', submit: 'editorSubmitted', approve: 'editorApproved', 'request-changes': 'editorChangesRequested', publish: 'editorPublished', 'new-version': 'editorSaved',
 };
@@ -91,8 +98,11 @@ export async function versionAction(form: FormData): Promise<void> {
     }
     const comment = str(form, 'comment').trim();
     if (action === 'request-changes' && (comment.length < 3 || comment.length > 2000)) back('editorCommentNeeded');
+    // Approval carries the approver's attestation of the human review and legal verification (doc phase-5/12).
+    const attestation = action === 'approve' ? attestationOf(form) : null;
+    if (action === 'approve' && !attestation) back('editorAttestationNeeded');
     const r = await core(s, `/v1/admin/services/${id}/versions/${v}:${action}`, `/${lang}/${here}`,
-      { method: 'POST', body: action === 'request-changes' ? { comment } : {} });
+      { method: 'POST', body: action === 'request-changes' ? { comment } : attestation ? { attestation } : {} });
     back(noticeFor(r.status, DONE[action]));
   } catch (e) {
     if (e instanceof StepUpRequired) back('stepUp');

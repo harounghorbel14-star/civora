@@ -5,6 +5,11 @@ import type { Pool } from 'pg';
  * application role: published content through views, every change through the schema's functions.
  */
 export interface Localised { ar: string; fr: string; en?: string }
+/**
+ * What an approver attests when approving (doc phase-5/12): each part checked against its cited sources, the legal
+ * basis still in force, the review findings of the content QA confirmed, and a note on what they verified.
+ */
+export interface Attestation { sources_checked: true; legal_basis_in_force: true; review_findings_confirmed: true; note: string }
 
 export interface PublishedService {
   code: string;
@@ -140,8 +145,8 @@ export class CatalogueRepository {
     return (await this.q<{ c: string | null }>('select catalogue.canonical_content($1, $2)::text as c', [serviceId, version]))[0]?.c ?? null;
   }
 
-  async approve(serviceId: string, version: number, actor: string, digest: Buffer, signature: string): Promise<void> {
-    await this.q('select catalogue.approve($1, $2, $3, $4, $5)', [serviceId, version, actor, digest, signature]);
+  async approve(serviceId: string, version: number, actor: string, digest: Buffer, signature: string, attestation: Attestation): Promise<void> {
+    await this.q('select catalogue.approve($1, $2, $3, $4, $5, $6)', [serviceId, version, actor, digest, signature, JSON.stringify(attestation)]);
   }
 
   async requestChanges(serviceId: string, version: number, actor: string, comment: string): Promise<void> {
