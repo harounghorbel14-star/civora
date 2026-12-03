@@ -15,6 +15,7 @@ import { CatalogueRepository } from './catalogue.repository';
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
 const ar = (a: string, f: string) => ({ ar: a, fr: f });
+const ATTESTED = { sources_checked: true, legal_basis_in_force: true, review_findings_confirmed: true, note: 'Checked against the decree cited, in force (synthetic test).' };
 
 describe('catalogue schema (Phase 5, P5-DB1..DB6)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let dbName: string;
@@ -97,9 +98,17 @@ describe('catalogue schema (Phase 5, P5-DB1..DB6)', { skip: !adminUrl && 'TEST_D
     const sig = 'eyJhbGciOiJFUzI1NiJ9..c2lnbmF0dXJl';
     assert.equal((await app.query('select count(*)::int as n from catalogue.published_version')).rows[0].n, 0, 'nothing published yet');
     await fails('select * from catalogue.service_version', [], /permission denied/);
-    await fails('select catalogue.approve($1, 1, $2, $3, $4)', [service, author, digest, sig], /four-eyes/);
-    await fails('select catalogue.approve($1, 1, $2, $3, $4)', [service, approver, createHash('sha256').update('other').digest(), sig], /digest/);
-    await app.query('select catalogue.approve($1, 1, $2, $3, $4)', [service, approver, digest, sig]);
+    // Human review and legal verification (doc phase-5/12): no approval without the approver's attestation, all three checks true and a note.
+    await fails('select catalogue.approve($1, 1, $2, $3, $4)', [service, approver, digest, sig], /does not exist/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, digest, sig, null], /attestation/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, digest, sig, JSON.stringify({ ...ATTESTED, legal_basis_in_force: false })], /attestation/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, digest, sig, JSON.stringify({ ...ATTESTED, note: 'short' })], /attestation/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, digest, sig, JSON.stringify({ ...ATTESTED, extra: true })], /attestation/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, author, digest, sig, JSON.stringify(ATTESTED)], /four-eyes/);
+    await fails('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, createHash('sha256').update('other').digest(), sig, JSON.stringify(ATTESTED)], /digest/);
+    await app.query('select catalogue.approve($1, 1, $2, $3, $4, $5)', [service, approver, digest, sig, JSON.stringify({ ...ATTESTED, note: `  ${ATTESTED.note}  ` })]);
+    const audit = (await app.query("select actor, detail from catalogue.editorial_audit(50) where action = 'version-approved' and target = $1 || '/1'", [service])).rows;
+    assert.deepEqual(audit, [{ actor: approver, detail: { attestation: ATTESTED } }], 'the attestation is kept with the approval, its note trimmed');
     await app.query('select catalogue.publish($1, 1, $2)', [service, approver]);
     const pub = (await app.query("select code, version, state, approved_by, encode(content_digest, 'hex') as d from catalogue.published_version")).rows;
     assert.deepEqual(pub, [{ code: 'TN-TST-001', version: 1, state: 'published', approved_by: approver, d: digest.toString('hex') }]);
@@ -122,7 +131,7 @@ describe('catalogue schema (Phase 5, P5-DB1..DB6)', { skip: !adminUrl && 'TEST_D
     await app.query("select catalogue.request_changes($1, 2, $2, 'cite the decree')", [service, approver]);
     await app.query('select catalogue.submit($1, 2, $2)', [service, author]);
     const canonical = (await app.query('select catalogue.canonical_content($1, 2)::text as c', [service])).rows[0].c as string;
-    await app.query('select catalogue.approve($1, 2, $2, $3, $4)', [service, approver, createHash('sha256').update(canonical, 'utf8').digest(), 'eyJhbGciOiJFUzI1NiJ9..c2ln']);
+    await app.query('select catalogue.approve($1, 2, $2, $3, $4, $5)', [service, approver, createHash('sha256').update(canonical, 'utf8').digest(), 'eyJhbGciOiJFUzI1NiJ9..c2ln', JSON.stringify(ATTESTED)]);
     await app.query('select catalogue.publish($1, 2, $2)', [service, approver]);
     const versions = (await app.query('select version, state from catalogue.published_version order by version')).rows;
     assert.deepEqual(versions, [{ version: 1, state: 'superseded' }, { version: 2, state: 'published' }]);

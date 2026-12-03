@@ -300,8 +300,8 @@ export class CatalogueAdminController {
   /** `…/versions/{v}:submit`, `:approve`, `:request-changes`, `:publish` (Google API style custom methods, as in the spec). */
   @Post(':id/versions/:action')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Workflow: {v}:submit (editor), {v}:approve (approver, not the author; signs), {v}:request-changes, {v}:publish' })
-  async act(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('action') action: string, @Body() body: { comment?: string }): Promise<unknown> {
+  @ApiOperation({ summary: 'Workflow: {v}:submit (editor), {v}:approve (approver, not the author, with their attestation of the human review and legal verification; signs), {v}:request-changes, {v}:publish' })
+  async act(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('action') action: string, @Body() body: { comment?: string; attestation?: unknown }): Promise<unknown> {
     const m = /^([0-9]{1,4}):(submit|approve|request-changes|publish)$/.exec(action);
     if (!m) throw new NotFoundException();
     const v = Number(m[1]);
@@ -309,7 +309,7 @@ export class CatalogueAdminController {
     try {
       switch (m[2]) {
         case 'submit': await this.c().submit(e, id, v); return { state: 'in-review' };
-        case 'approve': return { state: 'approved', ...(await this.c().approve(e, id, v)) };
+        case 'approve': return { state: 'approved', ...(await this.c().approve(e, id, v, body?.attestation)) };
         case 'request-changes':
           if (typeof body?.comment !== 'string' || body.comment.length < 3) throw new BadRequestException('a comment is required');
           await this.c().requestChanges(e, id, v, body.comment); return { state: 'draft' };

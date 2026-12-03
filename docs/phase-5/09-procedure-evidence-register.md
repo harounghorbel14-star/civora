@@ -13,15 +13,14 @@
 
 | Status | Count | Meaning |
 |---|---|---|
-| **Drafted** | **23** | Cited draft, content QA clean (nothing blocking), loads through the API; not approved, not published |
+| **Drafted** | **26** | Cited draft, content QA clean (nothing blocking), loads through the API; not approved, not published |
 | **Blocked** | **4** | The official source was read, but it contradicts itself or is out of date; nothing is drafted until it is resolved |
-| Source identified, not read | 3 | The official source is known but has not been tried yet |
-| Source not reachable | 30 | The official host gives no DNS answer or a 503 from the build environment (B-02), or is a script-only application. Each was tried on 3 Dec 2026 |
+| Source not reachable | 30 | From the build environment, the official host resets the connection or sends an incomplete certificate chain (B-02). Or the host holds no procedure text (the local-authorities portal; e-Bawaba behind a sign-in). Or the page is a script-only application. Each was tried on 3 Dec 2026, the network hosts three times |
 | **Total** | **60** | The target list (§3), a working selection by the build team: frequent citizen and business procedures across the main institutions. The founder or the content team can change it |
 
-**Citation coverage of the 23 drafts:** 100 %. Every step, document, condition and fee cites a source read on 3 Dec 2026.
+**Citation coverage of the 26 drafts:** 100 %. Every step, document, condition and fee cites a source read on 3 Dec 2026.
 
-**AC1 (60 published, 100 % cited): not met.** 23 drafted, 0 published.
+**AC1 (60 published, 100 % cited): not met.** 26 drafted, 0 published.
 
 ## 2. Sources read (all on 3 Dec 2026)
 
@@ -41,6 +40,11 @@
 | jus-319 | Ministry of Justice | Nationality | `index.php?id=319` (PDF) | ar | 2008-03-10 |
 | jus-321 | Ministry of Justice | Commercial register | `index.php?id=321` (PDF) | ar | 2012-04-16 |
 | jus-318 | Ministry of Justice | Land registration | `index.php?id=318` (PDF) | ar | 2009-10-21 |
+| dou-devises-fr / -ar | Customs | Currency and exchange | douane.gov.tn `/devises-et-change/`, `/ar/devises-et-change_ar/` | fr, ar | current site |
+| dou-form | Customs | Online currency declaration | douane.gov.tn `/declaration-devise/` | fr | current site |
+| son-faq-fr / -ar | SONEDE | Customer FAQ (subscriptions) | sonede.com.tn `/espace-client/faq/` and its Arabic version | fr, ar | current site |
+| inai-loi-2016-22 | INAI (JORT extract) | Organic Law 2016-22 on access to information, JORT n° 26 of 29 March 2016, p. 1029 | inai.tn `/wp-content/uploads/2016/03/loi-22-inai.pdf` | ar | 2016-03-29 |
+| inai-espace-ar / -fr | INAI | Access-to-information page, with the request and appeal forms | inai.tn `/espace-acces-information/`, `/fr/espace-acces-information/` | ar, fr | current site |
 
 The Justice guides are PDFs. Their text was extracted with `pdftotext`, then normalised (NFKC, Arabic presentation forms). Their date is the PDF's creation date, because the guides carry none of their own.
 
@@ -50,7 +54,9 @@ Columns:
 - **Status:** D drafted · B blocked · I identified, not read · U not reachable.
 - **Missing:** what the source does not state, or what must be confirmed before approval. It is shortened here; each draft lists it in full under `missing`.
 
-### 3.1 Drafted (23)
+### 3.1 Drafted (26)
+
+Rows keep their number in the target list: rows 45, 54 and 60 were drafted after the first pass.
 
 | # | Code | Procedure | Institution | Sources | Status | Missing (short) |
 |---|---|---|---|---|---|---|
@@ -77,6 +83,9 @@ Columns:
 | 21 | TN-JUS-006 | Legal aid | Justice | jus-311 | D | 2008 guide; the law may have changed since 2007 |
 | 22 | TN-JUS-007 | Maintenance claim | Justice | jus-312 | D | 2008 guide; bailiff costs; who is entitled, to be written from the code in force |
 | 23 | TN-JUS-008 | Voluntary land registration | Justice (Land Court) | jus-318 | D | **guide dated 2009 (B-09)**; the amounts of the three payments; the list of court seats (2009) not repeated; time; French translated |
+| 45 | TN-DOU-001 | Currency declaration at the border | Customs | dou-devises-fr, -ar; dou-form | D | **two French/Arabic disagreements left out (B-11):** the 10-dinar stamp, the 30,000-dinar re-export wording; the online form's status; the texts not read in the JORT; border posts (F2) |
+| 54 | TN-SON-001 | Drinking-water subscription | SONEDE | son-faq-fr, -ar | D | **French/Arabic disagreement left out (B-12):** who may apply; the arrears condition (French only); no cost or time published; Decree 2017-157 not read in the JORT; districts (F2) |
+| 60 | TN-AIN-001 | Request for access to information | Every public body (Organic Law 2016-22) | inai-loi-2016-22; inai-espace-ar, -fr | D | the French is a translation of the JORT's Arabic text (T4); later amendments not checked (B-02); exceptions (arts 24–28) to be summarised with a legal reviewer; officers (F2) |
 
 For all 23: the content team's review, the four-eyes approval and the publication (B-03), and the translation review (T4, B-05).
 
@@ -89,48 +98,58 @@ For all 23: the content team's review, the four-eyes approval and the publicatio
 | 26 | TN-JUS-B01 | Nationality certificate and acquisition | Justice | jus-319 | The 2008 guide predates Law 2010-55, which replaced article 6 of the Nationality Code (secondary sources) | The code in force, read in the JORT (B-02) |
 | 27 | TN-JUS-B02 | Commercial register | Justice | jus-321 | The 2012 guide predates Law 2018-52 (national business register) | The RNE's own pages (A-15) |
 
-### 3.3 Not yet drafted (33)
+### 3.3 Not yet drafted (30)
+
+Status:
+- **U (reset):** the host resets the connection during the TLS handshake.
+- **U (chain):** the host sends an incomplete certificate chain; verification is not bypassed.
+- **U (no text):** the host answers but holds no procedure text, or holds it behind a citizen's sign-in.
+- **U (script):** the page is a script-only application.
+
+R-nn are the access-to-information requests of [11](11-access-to-information-requests.md).
 
 | # | Procedure | Institution | Authoritative source | Status | Next step |
 |---|---|---|---|---|---|
-| 28 | Birth certificate extract | Municipalities; e-Bawaba online | collectiviteslocales.gov.tn; e-bawaba.tn | U (DNS) | B-02 |
-| 29 | Death certificate extract | Municipalities | as above | U (DNS) | B-02 |
-| 30 | Marriage certificate extract | Municipalities | as above | U (DNS) | B-02 |
-| 31 | Certification of a signature | Municipalities | as above | U (DNS) | B-02 |
-| 32 | Certified copy | Municipalities | as above | U (DNS) | B-02 |
-| 33 | Residence certificate | Municipalities / Interior | as above; interieur.gov.tn | U | B-02 |
-| 34 | Building permit | Municipalities | collectiviteslocales.gov.tn | U (DNS) | B-02 |
-| 35 | National identity card | Interior | interieur.gov.tn | U (503) | Retry; B-02 |
-| 36 | Passport | Interior | interieur.gov.tn | U (503) | Retry; B-02 |
-| 37 | Criminal record extract (bulletin n° 3) | Interior | b3.interieur.gov.tn (linked from the national portal) | U (DNS) | B-02 |
-| 38 | Driving licence, first issue | ATTT | attt.com.tn | U (DNS) | B-02 |
-| 39 | Registering for the driving test | ATTT | attt.com.tn `inscription.php` (portal link) | U (DNS) | B-02 |
-| 40 | Vehicle registration | ATTT | attt.com.tn | U (DNS) | B-02 |
-| 41 | Change of vehicle owner | ATTT | attt.com.tn | U (DNS) | B-02 |
-| 42 | Vehicle technical inspection | ATTT | attt.com.tn | U (DNS) | B-02 |
-| 43 | Registering a company | RNE | registre-entreprises.tn | U (script-only page) | Read in a browser, or ask the RNE (A-15) |
-| 44 | Business register extract | RNE | registre-entreprises.tn | U (script-only page) | As above |
-| 45 | Currency declaration at the border | Customs | douane.gov.tn `/declaration-devise/` (portal link) | U (DNS) | B-02 |
-| 46 | Employee affiliation | CNSS | cnss.tn | U (503) | Retry; B-02 |
-| 47 | Self-employed affiliation | CNSS | cnss.tn | U (503) | Retry |
-| 48 | Career statement | CNSS | cnss.tn (portal link) | U (503) | Retry |
-| 49 | Retirement pension, private sector | CNSS | cnss.tn | U (503) | Retry |
-| 50 | Health insurance card and choice of scheme | CNAM | cnam.nat.tn | U (503) | Retry |
-| 51 | Reimbursement of medical costs | CNAM | cnam.nat.tn | U (503) | Retry |
-| 52 | Public-sector pension identifier | CNRPS | cnrps.nat.tn `/pratiques/mon-identifiant-cnrps` (portal link) | U (DNS) | B-02 |
-| 53 | Electricity connection | STEG | steg.com.tn | U (DNS) | B-02 |
-| 54 | Water connection | SONEDE | sonede.com.tn | U (DNS) | B-02 |
-| 55 | Land title information (titre foncier) | Land registry (CPF) | cpf.gov.tn (portal link) | U (DNS) | B-02 |
-| 56 | Release certificate, State property | Ministry of State Property | servicenligne.domainetat.tn (portal link) | U (DNS) | B-02 |
-| 57 | Social services guide | Ministry of Social Affairs | social.tn (portal link) | U (DNS) | B-02 |
-| 58 | Recognition of a foreign diploma | Ministry of Higher Education | mes.tn | I | Not tried yet |
-| 59 | Registering as a job seeker | ANETI | emploi.nat.tn | I | Not tried yet |
-| 60 | Request for access to information | Every public body (Organic Law 2016-22) | The law in the JORT; a copy on legislation-securite.tn | I | Read the law, then draft (A-17) |
+| 28 | Birth certificate extract | Municipalities; e-Bawaba online | collectiviteslocales.gov.tn; e-bawaba.tn | U (no text) | A municipality's own pages; R-06 (doc 11) |
+| 29 | Death certificate extract | Municipalities | as above | U (no text) | As above |
+| 30 | Marriage certificate extract | Municipalities | as above | U (no text) | As above |
+| 31 | Certification of a signature | Municipalities | as above | U (no text) | As above |
+| 32 | Certified copy | Municipalities | as above | U (no text) | As above |
+| 33 | Residence certificate | Municipalities / Interior | as above; interieur.gov.tn | U (chain) | Read in a browser or from Tunisia; R-05 |
+| 34 | Building permit | Municipalities | collectiviteslocales.gov.tn | U (no text) | A municipality's own pages; R-06 |
+| 35 | National identity card | Interior | interieur.gov.tn | U (chain) | Read in a browser or from Tunisia; R-05 |
+| 36 | Passport | Interior | interieur.gov.tn | U (chain) | As above |
+| 37 | Criminal record extract (bulletin n° 3) | Interior | b3.interieur.gov.tn (linked from the national portal) | U (chain) | As above |
+| 38 | Driving licence, first issue | ATTT | attt.com.tn | U (reset) | Read from Tunisia; R-07 |
+| 39 | Registering for the driving test | ATTT | attt.com.tn `inscription.php` (portal link) | U (reset) | As above |
+| 40 | Vehicle registration | ATTT | attt.com.tn | U (reset) | As above |
+| 41 | Change of vehicle owner | ATTT | attt.com.tn | U (reset) | As above |
+| 42 | Vehicle technical inspection | ATTT | attt.com.tn | U (reset) | As above |
+| 43 | Registering a company | RNE | registre-entreprises.tn | U (script) | Read in a browser, or R-14 |
+| 44 | Business register extract | RNE | registre-entreprises.tn | U (script) | As above |
+| 46 | Employee affiliation | CNSS | cnss.tn | U (reset) | Read from Tunisia; R-08 |
+| 47 | Self-employed affiliation | CNSS | cnss.tn | U (reset) | As above |
+| 48 | Career statement | CNSS | cnss.tn (portal link) | U (reset) | As above |
+| 49 | Retirement pension, private sector | CNSS | cnss.tn | U (reset) | As above |
+| 50 | Health insurance card and choice of scheme | CNAM | cnam.nat.tn | U (reset) | Read from Tunisia; R-09 |
+| 51 | Reimbursement of medical costs | CNAM | cnam.nat.tn | U (reset) | As above |
+| 52 | Public-sector pension identifier | CNRPS | cnrps.nat.tn `/pratiques/mon-identifiant-cnrps` (portal link) | U (chain) | Read in a browser or from Tunisia; R-10 |
+| 53 | Electricity connection | STEG | steg.com.tn | U (reset) | Read from Tunisia; R-11 |
+| 55 | Land title information (titre foncier) | Land registry (CPF) | cpf.gov.tn (portal link) | U (chain) | Read in a browser or from Tunisia; R-12 |
+| 56 | Release certificate, State property | Ministry of State Property | servicenligne.domainetat.tn (portal link) | U (reset) | Read from Tunisia; R-13 |
+| 57 | Social services guide | Ministry of Social Affairs | social.tn (portal link) | U (reset) | Read from Tunisia; R-15 |
+| 58 | Recognition of a foreign diploma | Ministry of Higher Education | mes.tn | U (chain) | Read in a browser or from Tunisia; R-16 |
+| 59 | Registering as a job seeker | ANETI | emploi.nat.tn | U (reset) | Read from Tunisia; R-17 |
 
-The national portal (tunisie.gov.tn) lists 560 online services by theme. Its pages for administrative services, transport, social affairs and justice were read (HTTP 200). They name services and link to each agency's site, but they hold no procedure text of their own. That is why they serve only to find sources (rows 37, 39, 45, 52, 55–57). Those seven agency pages were tried on 3 Dec 2026, and none of their hosts resolves from the build environment.
+The national portal (tunisie.gov.tn) lists 560 online services by theme. Its pages for administrative services, transport, social affairs and justice were read (HTTP 200). They name services and link to each agency's site, but they hold no procedure text of their own. That is why they serve only to find sources (rows 37, 39, 45, 52, 55–57). After the hosts were allowed (3 Dec 2026), the customs pages were read (row 45). The other six agency hosts reset the connection or send an incomplete certificate chain.
 
 ## 4. What would move the count
 
-1. **The network (B-02):** 30 of the 33 remaining targets are on hosts that do not resolve, or answer 503, from the build environment. Fixing that is a matter of environment settings, or of reading the pages from Tunisia.
-2. **Ministry confirmations (B-07, B-09):** they would unblock TN-FIN-B01 and let the content team approve the 8 Justice drafts.
+1. **The network (B-02).** Of the 30 remaining targets:
+   - 15 are on hosts that reset the connection;
+   - 7 are on hosts that send an incomplete certificate chain;
+   - 6 are municipal procedures the local-authorities portal does not carry;
+   - 2 are on a script-only page.
+   Reading the pages from Tunisia, or in a browser, would settle most of them. The access-to-information requests (doc 11, wave 2) ask for the internal texts behind them.
+2. **Confirmations by the institutions (B-07, B-09, B-11, B-12; requests R-01 to R-04 of doc 11):** they would unblock TN-FIN-B01, let the content team approve the 8 Justice drafts, and restore the facts left out of the customs and SONEDE drafts.
 3. **The content team (B-03):** nothing counts toward AC1 until it is approved and published.

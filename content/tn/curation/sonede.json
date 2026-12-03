@@ -1,0 +1,195 @@
+{
+  "about": "SONEDE : la foire aux questions de l'espace client, en français et en arabe, lue sur sonede.com.tn le 3 décembre 2026. Les faits sur lesquels les deux versions divergent ne sont pas repris ; les faits présents dans une seule version ne citent que celle-ci.",
+  "sources": [
+    {
+      "key": "son-faq-fr",
+      "kind": "official-page",
+      "title": "FAQ (espace client)",
+      "publisher": "Société nationale d'exploitation et de distribution des eaux (SONEDE)",
+      "url": "https://www.sonede.com.tn/espace-client/faq/",
+      "jort_reference": null,
+      "language": "fr",
+      "accessed_on": "2026-12-03"
+    },
+    {
+      "key": "son-faq-ar",
+      "kind": "official-page",
+      "title": "أجوبة عن أسئلتكم (فضاء الحرفاء)",
+      "publisher": "الشركة الوطنية لاستغلال وتوزيع المياه (SONEDE)",
+      "url": "https://www.sonede.com.tn/ar/%d9%81%d8%b6%d8%a7%d8%a1-%d8%a7%d9%84%d8%ad%d8%b1%d9%81%d8%a7%d8%a1/%d8%a3%d8%ac%d9%88%d8%a8%d8%a9-%d8%b9%d9%86-%d8%a3%d8%b3%d8%a6%d9%84%d8%aa%d9%83%d9%85/",
+      "jort_reference": null,
+      "language": "ar",
+      "accessed_on": "2026-12-03"
+    }
+  ],
+  "procedures": [
+    {
+      "code": "TN-SON-001",
+      "slug": "abonnement-eau-potable",
+      "category": "utilities",
+      "status": "draft",
+      "missing": [
+        "Qui peut demander : la page française dit « être propriétaire du local », la page arabe « propriétaire, possesseur ou exploitant ». Condition non reprise jusqu'à confirmation par la SONEDE ; les pièces demandées à l'occupant légal figurent dans les deux versions.",
+        "Arriérés d'abonnements provisoires : condition présente seulement dans la liste française des conditions, absente de la liste arabe. Non reprise.",
+        "Coût : fixé par devis après une étude technique ; aucun montant n'est publié. Délai : non indiqué.",
+        "Base légale : décret gouvernemental n° 2017-157 du 19 janvier 2017 portant approbation du règlement des abonnements à l'eau potable, cité par la SONEDE ; non lu au JORT (B-02).",
+        "Bureaux : les districts de la SONEDE ne sont pas enregistrés dans l'annuaire (F2).",
+        "Traduction : les textes reprennent chaque version de la page ; à relire (T4)."
+      ],
+      "notes": [
+        "La même page traite de la facturation et du paiement des factures : procédures distinctes, non rédigées ici."
+      ],
+      "draft": {
+        "title": {
+          "ar": "الاشتراك في الماء الصالح للشرب",
+          "fr": "Abonnement et branchement à l'eau potable"
+        },
+        "summary": {
+          "ar": "طلب اشتراك في شبكة الماء الصالح للشرب للاستهلاك المنزلي لدى الشركة الوطنية لاستغلال وتوزيع المياه.",
+          "fr": "Demande d'abonnement au réseau d'eau potable de la SONEDE pour un usage domestique."
+        },
+        "institution": {
+          "ar": "الشركة الوطنية لاستغلال وتوزيع المياه",
+          "fr": "Société nationale d'exploitation et de distribution des eaux (SONEDE)"
+        },
+        "online_url": null,
+        "processing_time": null,
+        "change_note": "Première version, rédigée d'après la FAQ de la SONEDE lue le 3 décembre 2026",
+        "last_verified_on": "2026-12-03",
+        "requirements": [
+          {
+            "kind": "condition",
+            "position": 1,
+            "text": {
+              "ar": "أن يكون المحل داخل منطقة بها شبكة توزيع تابعة للشركة الوطنية لاستغلال وتوزيع المياه.",
+              "fr": "Le local doit se trouver dans une zone desservie par le réseau de distribution de la SONEDE."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 2,
+            "text": {
+              "ar": "يمكن للحريف المنزلي خلاص معاليم الربط بالتقسيط على مدة تصل إلى 8 سنوات مع فواتير الثلاثية، ويخلص بقية الحرفاء بالحاضر.",
+              "fr": "Les frais de branchement d'un client domestique peuvent être payés par facilités sur une période allant jusqu'à 8 ans, avec les factures trimestrielles ; les autres usages paient au comptant."
+            },
+            "sources": [
+              "son-faq-fr"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 1,
+            "text": {
+              "ar": "إيداع المطلب مباشرة لدى إقليم الشركة الذي يتبعه المحل.",
+              "fr": "Déposer la demande directement auprès du district de la SONEDE dont dépend le local."
+            },
+            "sources": [
+              "son-faq-fr"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 2,
+            "text": {
+              "ar": "يقوم الإقليم بدراسة فنية على عين المكان ويعد كشف تقديري لكلفة الربط.",
+              "fr": "Le district réalise une étude technique sur le terrain et établit le devis du branchement."
+            },
+            "sources": [
+              "son-faq-fr"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 1,
+            "text": {
+              "ar": "مطلب اشتراك للتزود بالماء الصالح للشرب (مطبوعة الشركة، ملحق عدد 1).",
+              "fr": "La demande de raccordement au réseau d'eau potable (formulaire de la SONEDE, annexe 1)."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 2,
+            "text": {
+              "ar": "شهادة ملكية لا تتجاوز مدة صلوحيتها سنة، أو نسخة مطابقة للأصل من عقد الشراء، أو عقد بيع مسجل بالقباضة المالية.",
+              "fr": "Une attestation de propriété de moins d'un an, ou une copie conforme du contrat d'achat, ou un contrat d'achat enregistré à la recette des finances."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 3,
+            "text": {
+              "ar": "نسخة مطابقة للأصل من رخصة البناء لا تتجاوز مدة صلوحيتها 3 سنوات، أو ترخيص لإدخال الماء الصالح للشرب صالح لمدة ثلاثة أشهر.",
+              "fr": "Une copie conforme du permis de bâtir de moins de 3 ans, ou une autorisation de raccordement au réseau d'eau potable valable trois mois."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 4,
+            "text": {
+              "ar": "مثال موقعي للمحل أو رقم أقرب اشتراك في الماء الصالح للشرب.",
+              "fr": "Le plan du bien, ou le numéro de l'abonnement à l'eau le plus proche."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 5,
+            "text": {
+              "ar": "نسخة من بطاقة التعريف الوطنية.",
+              "fr": "Une copie de la carte d'identité nationale."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 6,
+            "text": {
+              "ar": "إذا كان الطالب شاغلا للعقار بصفة شرعية دون أن يكون مالكه: الوثائق المذكورة أعلاه، والوثيقة المثبتة لشغل العقار بصفة شرعية (عقد كراء، استغلال على وجه الفضل…)، ونسخة من وثيقة هوية الشاغل.",
+              "fr": "Si le demandeur occupe légalement le bien sans en être propriétaire : en plus des pièces ci-dessus, la pièce prouvant l'occupation légale (contrat de location, exploitation à titre gracieux…) et la pièce d'identité de l'occupant."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 7,
+            "text": {
+              "ar": "وفي هذه الحالة أيضا: ترخيص وضمان كتابيان من مالك العقار، معرف بالإمضاء (الملحقان عدد 2 و3).",
+              "fr": "Dans ce cas aussi : une autorisation et une garantie écrites du propriétaire, signature légalisée (annexes 2 et 3 de la SONEDE)."
+            },
+            "sources": [
+              "son-faq-fr",
+              "son-faq-ar"
+            ]
+          }
+        ],
+        "office_ids": []
+      }
+    }
+  ],
+  "blocked": []
+}

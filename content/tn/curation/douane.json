@@ -1,0 +1,183 @@
+{
+  "about": "Douane tunisienne : pages « Devises et Change » (français et arabe) et module en ligne de déclaration de devises, lus sur douane.gov.tn le 3 décembre 2026. Les faits sur lesquels les deux versions divergent ne sont pas repris (voir `missing`).",
+  "sources": [
+    {
+      "key": "dou-devises-fr",
+      "kind": "official-page",
+      "title": "Devises et Change",
+      "publisher": "Douane tunisienne",
+      "url": "https://www.douane.gov.tn/devises-et-change/",
+      "jort_reference": null,
+      "language": "fr",
+      "accessed_on": "2026-12-03"
+    },
+    {
+      "key": "dou-devises-ar",
+      "kind": "official-page",
+      "title": "العملة والصرف",
+      "publisher": "الديوانة التونسية (Douane tunisienne)",
+      "url": "https://www.douane.gov.tn/ar/devises-et-change_ar/",
+      "jort_reference": null,
+      "language": "ar",
+      "accessed_on": "2026-12-03"
+    },
+    {
+      "key": "dou-form",
+      "kind": "official-page",
+      "title": "Formulaire d'importation de devises en billets de banque (service en ligne)",
+      "publisher": "Douane tunisienne",
+      "url": "https://www.douane.gov.tn/declaration-devise/",
+      "jort_reference": null,
+      "language": "fr",
+      "accessed_on": "2026-12-03"
+    }
+  ],
+  "procedures": [
+    {
+      "code": "TN-DOU-001",
+      "slug": "declaration-de-devises",
+      "category": "travel",
+      "status": "draft",
+      "missing": [
+        "Timbre fiscal de 10 dinars : la page française le limite à la déclaration faite au retour en Tunisie, la page arabe l'applique à toute déclaration. Le droit n'est pas repris tant que la douane n'a pas dit quelle version est juste.",
+        "Réexportation par les non-résidents au-delà de 30 000 dinars : la page française parle d'un montant qui « dépasse » ce seuil, la page arabe d'un montant qui l'« égale ou dépasse ». Règle non reprise jusqu'à confirmation.",
+        "Déclaration en ligne : la page ne dit pas si elle remplace la déclaration visée par la douane à la frontière, ni si elle vaut aussi à la sortie et en transit.",
+        "Textes cités par la page (arrêté du ministre des Finances du 24 juillet 2019 ; loi organique n° 2015-26 du 7 août 2015 ; avis de change publié au JORT du 3 février 2006) : non lus au JORT (B-02).",
+        "Bureaux : les postes de douane aux frontières ne sont pas enregistrés dans l'annuaire (F2).",
+        "Traduction : chaque texte reprend la version de la page dans sa langue ; à relire (T4)."
+      ],
+      "notes": [
+        "La page arabe ajoute que l'absence de déclaration expose à la confiscation des sommes et aux sanctions prévues par la loi ; ce fait, absent de la page française lue, n'est pas repris.",
+        "Les allocations (touristique, études, soins, affaires) décrites sur les mêmes pages sont des procédures bancaires distinctes, non rédigées ici."
+      ],
+      "draft": {
+        "title": {
+          "ar": "التصريح بالعملة الأجنبية لدى الديوانة",
+          "fr": "Déclaration de devises à la douane"
+        },
+        "summary": {
+          "ar": "كل عملية توريد أو تصدير عملة أجنبية تعادل قيمتها أو تفوق 20 ألف دينار تونسي تخضع للتصريح لدى مصالح الديوانة عند الدخول أو الخروج أو العبور.",
+          "fr": "Toute importation ou exportation de devises d'une valeur égale ou supérieure à l'équivalent de 20 000 dinars doit être déclarée à la douane, à l'entrée, à la sortie et en transit."
+        },
+        "institution": {
+          "ar": "الديوانة التونسية",
+          "fr": "Douane tunisienne"
+        },
+        "online_url": "https://www.douane.gov.tn/declaration-devise/",
+        "processing_time": null,
+        "change_note": "Première version, rédigée d'après les pages de la douane lues le 3 décembre 2026",
+        "last_verified_on": "2026-12-03",
+        "requirements": [
+          {
+            "kind": "condition",
+            "position": 1,
+            "text": {
+              "ar": "يخضع للتصريح لدى مصالح الديوانة عند الدخول أو الخروج أو العبور كل توريد أو تصدير لعملة أجنبية تعادل قيمتها أو تفوق 20 ألف دينار تونسي.",
+              "fr": "La déclaration est obligatoire pour toute importation ou exportation de devises d'une valeur égale ou supérieure à l'équivalent de 20 000 dinars, à l'entrée, à la sortie et lors d'un transit."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 2,
+            "text": {
+              "ar": "لا يمكن للمسافر غير المقيم إعادة تصدير ما يفوق 5000 دينار من الأوراق النقدية التي وردها إلا إذا صرح بها عند دخوله وتحصل على تصريح كتابي مؤشر عليه من الديوانة.",
+              "fr": "Un voyageur non résident ne peut réexporter plus de l'équivalent de 5 000 dinars en billets de banque qu'il a importés que s'il les a déclarés à son entrée et a obtenu une déclaration visée par la douane."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 3,
+            "text": {
+              "ar": "مدة صلوحية التصريح بتوريد العملة الأجنبية ثلاثة أشهر من تاريخ دخول المسافر غير المقيم، ولا يستعمل إلا لسفرة واحدة.",
+              "fr": "La déclaration d'importation de devises est valable trois mois à compter de l'entrée du voyageur non résident, et pour un seul voyage."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 4,
+            "text": {
+              "ar": "التصريح الكتابي بتوريد العملات الأجنبية شخصي وغير قابل للإحالة.",
+              "fr": "La déclaration est personnelle : elle ne peut pas être cédée à une autre personne."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 5,
+            "text": {
+              "ar": "يحجر توريد وتصدير الدينار التونسي في شكل أوراق نقدية أو قطع نقدية، إلا بمقتضى اتفاقيات يبرمها البنك المركزي التونسي.",
+              "fr": "L'importation et l'exportation de dinars tunisiens en billets ou en pièces sont interdites, sauf accords conclus par la Banque centrale de Tunisie."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 1,
+            "text": {
+              "ar": "عند الوصول إلى نقطة المراقبة، طلب مطبوعة التصريح من مصالح الديوانة أو التوجه إلى شباك الديوانة الخاص بالتصريح بالعملة.",
+              "fr": "À la frontière, demander le formulaire de déclaration aux services de la douane, ou s'adresser au guichet « Déclaration de devises »."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 2,
+            "text": {
+              "ar": "القيام بالتصريح قبل الخروج من منطقة المراقبة الديوانية.",
+              "fr": "Faire la déclaration avant de quitter la zone sous douane."
+            },
+            "sources": [
+              "dou-devises-fr",
+              "dou-devises-ar"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 3,
+            "text": {
+              "ar": "عند الدخول إلى تونس، يمكن للمسافر أيضا التصريح بالعملات التي يحملها عبر الخدمة الإلكترونية للديوانة.",
+              "fr": "À l'entrée en Tunisie, le voyageur peut aussi déclarer les devises qu'il transporte au moyen du service en ligne de la douane."
+            },
+            "sources": [
+              "dou-form"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 1,
+            "text": {
+              "ar": "للتصريح عبر الخط: الاسم واللقب والجنسية ورقم جواز السفر وبلد الإقامة والعنوان، ثم كل عملة يحملها المسافر.",
+              "fr": "Pour la déclaration en ligne : nom, prénom, nationalité, numéro de passeport, pays de résidence, adresse, puis chaque devise transportée."
+            },
+            "sources": [
+              "dou-form"
+            ]
+          }
+        ],
+        "office_ids": []
+      }
+    }
+  ],
+  "blocked": []
+}

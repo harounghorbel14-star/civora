@@ -108,7 +108,16 @@ export default async function EditorVersionPage({ params, searchParams }: {
             <form key={a} action={versionAction} className="card" data-testid={`form-${a}`}>
               {hidden}<input type="hidden" name="action" value={a} />
               {a === 'request-changes' && <><label htmlFor="comment">{t.t('editor.comment.label')}</label><textarea id="comment" name="comment" rows={3} minLength={3} maxLength={2000} required data-testid="comment" /></>}
-              {a === 'approve' && <p className="hint">{t.t('editor.approve.hint')}</p>}
+              {a === 'approve' && <>
+                <p className="hint">{t.t('editor.approve.hint')}</p>
+                <fieldset data-testid="attestation"><legend>{t.t('editor.attest.legend')}</legend>
+                  {(['sources', 'legal', 'findings'] as const).map((k) => (
+                    <div key={k}><input type="checkbox" id={`attest-${k}`} name={`attest-${k}`} value="yes" required data-testid={`attest-${k}`} /> <label htmlFor={`attest-${k}`}>{t.t(`editor.attest.${k}`)}</label></div>
+                  ))}
+                  <label htmlFor="attest-note">{t.t('editor.attest.note')}</label>
+                  <textarea id="attest-note" name="attest-note" rows={3} minLength={10} maxLength={2000} required dir="auto" data-testid="attest-note" />
+                </fieldset>
+              </>}
               <button type="submit" className={a === 'request-changes' ? 'secondary' : undefined} data-testid={`action-${a}`}>{t.t(`editor.action.${a}`)}</button>
             </form>
           ))}

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { b64u, pkcs11Signer, type Pkcs11Signer } from '@civora/credentials';
 import type { JWK } from 'jose';
-import { CatalogueError, type CatalogueRepository, type PublishedService } from './catalogue.repository';
+import { type Attestation, CatalogueError, type CatalogueRepository, type PublishedService } from './catalogue.repository';
 import { blocking, CHECKLIST, contentQa, type Finding } from './content-qa';
 import { CONTENT_TYP, verifyContent } from './content-signature';
 import { IntegrityMonitor } from './integrity';
@@ -18,6 +18,16 @@ export { CONTENT_TYP, verifyContent };
  * (integrity monitoring, P5-SEC3).
  */
 export const ROLES = { editor: 'catalogue-editor', approver: 'catalogue-approver' } as const;
+
+/** The approver's attestation as the API takes it: exactly the three checks, each true, and a note of 10 to 2000 characters. */
+export function attestationOf(a: unknown): Attestation | null {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
+  const o = a as Record<string, unknown>;
+  if (Object.keys(o).sort().join() !== 'legal_basis_in_force,note,review_findings_confirmed,sources_checked') return null;
+  if (o.sources_checked !== true || o.legal_basis_in_force !== true || o.review_findings_confirmed !== true || typeof o.note !== 'string') return null;
+  const note = o.note.trim();
+  return note.length >= 10 && note.length <= 2000 ? { sources_checked: true, legal_basis_in_force: true, review_findings_confirmed: true, note } : null;
+}
 
 export interface CatalogueConfig {
   /** The cell's content-signing key in the HSM; null = no key in this cell: pages are served, approvals are refused. */
@@ -226,10 +236,15 @@ export class Catalogue {
     return contentQa(canonical, await this.repo.sources(ids), new Date().toISOString().slice(0, 10));
   }
 
-  /** Four-eyes approval: the database refuses the author; the content QA must pass; the canonical content is signed in the HSM. */
-  async approve(e: Editor, serviceId: string, version: number): Promise<{ content_digest: string; signature: string }> {
+  /**
+   * Four-eyes approval: the database refuses the author; the approver's attestation (human review and legal
+   * verification, doc phase-5/12) is required; the content QA must pass; the canonical content is signed in the HSM.
+   */
+  async approve(e: Editor, serviceId: string, version: number, attestation: unknown): Promise<{ content_digest: string; signature: string }> {
     this.require(e, ROLES.approver);
     this.hsm(); // a cell without the content key refuses approvals before anything else (doc phase-5/01 §4)
+    const attested = attestationOf(attestation);
+    if (!attested) throw new CatalogueError('invalid', 'approval needs the approver\'s attestation: sources checked, legal basis in force, review findings confirmed, and a note of 10 to 2000 characters');
     const canonical = await this.repo.canonical(serviceId, version);
     if (!canonical) throw new CatalogueError('not-found', 'no such version');
     const blocks = blocking(await this.findings(canonical));
@@ -239,7 +254,7 @@ export class Catalogue {
     const sig = b64u(await signer.sign(Buffer.from(`${header}.${b64u(canonical)}`, 'ascii')));
     const digest = createHash('sha256').update(canonical, 'utf8').digest();
     const signature = `${header}..${sig}`;
-    await this.repo.approve(serviceId, version, e.personId, digest, signature);
+    await this.repo.approve(serviceId, version, e.personId, digest, signature, attested);
     return { content_digest: digest.toString('base64url'), signature };
   }
 
