@@ -42,6 +42,7 @@
     "email": { "pattern": "^[^@\\s]+@[^@\\s]+$", "syntheticPattern": "^[^@\\s]+@[a-z0-9-]+\\.invalid$", "note": "RFC 2606 reserves .invalid" }
   },
   "rulePacks": ["RP-BCT-2022-08", "RP-BCT-2026-10", "RP-BCT-2020-11"],
+  "caseTypes": ["CT-TN-CIV-BIRTH-EXTRACT", "CT-TN-CIV-RESIDENCE", "CT-TN-CON-BIRTH-TRANSCRIPTION"],
   "featureFlags": {
     "meta.locales.english": true,
     "platform.synthetic-banner": true,

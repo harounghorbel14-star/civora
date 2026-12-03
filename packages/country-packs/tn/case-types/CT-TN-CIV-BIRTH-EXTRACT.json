@@ -1,0 +1,338 @@
+{
+  "code": "CT-TN-CIV-BIRTH-EXTRACT",
+  "version": "0.1.0",
+  "status": "synthetic-development-only",
+  "provenance": "SYNTHETIC EXAMPLE for development only (ADR-025, Q6-2). The states, documents, reason codes and deadline are illustrative: they are not taken from an official source or from any institution. No catalogue service is linked: the civil-status procedures are not yet in the catalogue (Phase 5, B-02).",
+  "title": {
+    "ar": "مضمون ولادة (مثال اصطناعي)",
+    "fr": "Extrait d'acte de naissance (exemple synthétique)",
+    "en": "Birth certificate extract (synthetic example)"
+  },
+  "catalogueService": null,
+  "intake": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "relationship",
+      "fullName",
+      "birthDate",
+      "birthMunicipality",
+      "copies",
+      "delivery"
+    ],
+    "properties": {
+      "relationship": {
+        "enum": [
+          "self",
+          "parent",
+          "child",
+          "spouse",
+          "mandate"
+        ]
+      },
+      "fullName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "birthDate": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "maxLength": 10
+      },
+      "birthMunicipality": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "fatherName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "motherName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "copies": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "delivery": {
+        "enum": [
+          "pickup",
+          "e-delivery"
+        ]
+      }
+    }
+  },
+  "documents": [
+    {
+      "code": "applicant-id",
+      "label": {
+        "ar": "بطاقة هوية الطالب",
+        "fr": "Pièce d'identité du demandeur",
+        "en": "Applicant's identity document"
+      },
+      "required": true
+    },
+    {
+      "code": "proof-of-relationship",
+      "label": {
+        "ar": "ما يثبت صلة القرابة أو التوكيل",
+        "fr": "Justificatif du lien ou du mandat",
+        "en": "Proof of relationship or mandate"
+      },
+      "required": false
+    }
+  ],
+  "states": [
+    {
+      "code": "submitted",
+      "label": {
+        "ar": "مودَع",
+        "fr": "Déposée",
+        "en": "Submitted"
+      },
+      "kind": "open",
+      "publicStatus": "received"
+    },
+    {
+      "code": "in-review",
+      "label": {
+        "ar": "قيد الدراسة",
+        "fr": "En cours d'examen",
+        "en": "In review"
+      },
+      "kind": "open",
+      "publicStatus": "in-analysis"
+    },
+    {
+      "code": "correction-requested",
+      "label": {
+        "ar": "في انتظار استكمال الملف",
+        "fr": "Complément demandé",
+        "en": "Correction requested"
+      },
+      "kind": "waiting-applicant",
+      "publicStatus": "information-requested"
+    },
+    {
+      "code": "ready",
+      "label": {
+        "ar": "جاهز للتسليم",
+        "fr": "Prête à être remise",
+        "en": "Ready"
+      },
+      "kind": "open",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "delivered",
+      "label": {
+        "ar": "سُلِّم",
+        "fr": "Remise",
+        "en": "Delivered"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "rejected",
+      "label": {
+        "ar": "مرفوض",
+        "fr": "Rejetée",
+        "en": "Rejected"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "withdrawn",
+      "label": {
+        "ar": "مسحوب",
+        "fr": "Retirée",
+        "en": "Withdrawn"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    }
+  ],
+  "initial": "submitted",
+  "transitions": [
+    {
+      "code": "start-review",
+      "label": {
+        "ar": "بدء الدراسة",
+        "fr": "Commencer l'examen",
+        "en": "Start review"
+      },
+      "from": [
+        "submitted"
+      ],
+      "to": "in-review",
+      "actor": "officer"
+    },
+    {
+      "code": "request-correction",
+      "label": {
+        "ar": "طلب استكمال",
+        "fr": "Demander un complément",
+        "en": "Request a correction"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "correction-requested",
+      "actor": "officer",
+      "reason": "correction"
+    },
+    {
+      "code": "resubmit",
+      "label": {
+        "ar": "إعادة الإيداع",
+        "fr": "Redéposer",
+        "en": "Resubmit"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "in-review",
+      "actor": "applicant"
+    },
+    {
+      "code": "approve",
+      "label": {
+        "ar": "قبول",
+        "fr": "Accepter",
+        "en": "Approve"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "ready",
+      "actor": "officer"
+    },
+    {
+      "code": "reject",
+      "label": {
+        "ar": "رفض",
+        "fr": "Rejeter",
+        "en": "Reject"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "mark-delivered",
+      "label": {
+        "ar": "تسجيل التسليم",
+        "fr": "Enregistrer la remise",
+        "en": "Record delivery"
+      },
+      "from": [
+        "ready"
+      ],
+      "to": "delivered",
+      "actor": "officer"
+    },
+    {
+      "code": "close-no-response",
+      "label": {
+        "ar": "غلق لعدم الرد",
+        "fr": "Clôturer sans réponse",
+        "en": "Close for no response"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "withdraw",
+      "label": {
+        "ar": "سحب الطلب",
+        "fr": "Retirer la demande",
+        "en": "Withdraw"
+      },
+      "from": [
+        "submitted",
+        "in-review",
+        "correction-requested"
+      ],
+      "to": "withdrawn",
+      "actor": "applicant"
+    }
+  ],
+  "reasonCodes": [
+    {
+      "code": "missing-identity-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة الهوية ناقصة",
+        "fr": "Pièce d'identité manquante",
+        "en": "Identity document missing"
+      }
+    },
+    {
+      "code": "illegible-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة غير مقروءة",
+        "fr": "Document illisible",
+        "en": "Document illegible"
+      }
+    },
+    {
+      "code": "data-mismatch",
+      "kind": "correction",
+      "label": {
+        "ar": "عدم تطابق المعطيات",
+        "fr": "Données non concordantes",
+        "en": "Details do not match"
+      }
+    },
+    {
+      "code": "no-record-found",
+      "kind": "rejection",
+      "label": {
+        "ar": "لا يوجد رسم مطابق",
+        "fr": "Aucun acte correspondant",
+        "en": "No matching record"
+      }
+    },
+    {
+      "code": "not-entitled",
+      "kind": "rejection",
+      "label": {
+        "ar": "الطالب غير مخوَّل",
+        "fr": "Demandeur non habilité",
+        "en": "Applicant not entitled"
+      }
+    },
+    {
+      "code": "no-response-to-correction",
+      "kind": "rejection",
+      "label": {
+        "ar": "عدم الرد على طلب الاستكمال",
+        "fr": "Pas de réponse à la demande de complément",
+        "en": "No answer to the correction request"
+      }
+    }
+  ],
+  "sla": {
+    "deadline": 3,
+    "unit": "working-days",
+    "basis": "illustrative-synthetic",
+    "rulePack": null
+  },
+  "retention": null
+}

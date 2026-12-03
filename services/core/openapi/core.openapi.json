@@ -1149,6 +1149,28 @@
         ],
         "type": "object"
       },
+      "OfferingDto": {
+        "properties": {
+          "active": {
+            "example": true,
+            "type": "boolean"
+          },
+          "institution": {
+            "description": "The institution's name in ar, fr and en",
+            "example": {
+              "ar": "بلدية اصطناعية",
+              "en": "Synthetic municipality",
+              "fr": "Commune synthétique"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "institution",
+          "active"
+        ],
+        "type": "object"
+      },
       "OfficeDto": {
         "properties": {
           "address": {
@@ -1200,6 +1222,30 @@
           "address",
           "source_id",
           "last_verified_on"
+        ],
+        "type": "object"
+      },
+      "OpenCaseDto": {
+        "properties": {
+          "caseType": {
+            "example": "CT-TN-CIV-BIRTH-EXTRACT",
+            "type": "string"
+          },
+          "intake": {
+            "additionalProperties": true,
+            "description": "The intake form, valid against the case type's intake schema (GET /v1/case-types)",
+            "type": "object"
+          },
+          "tenantId": {
+            "description": "The institution (tenant) that offers the case type (GET /v1/case-offerings)",
+            "example": "6f1c2c5e-3a43-4d8e-9c55-2b7f0d1e9a10",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenantId",
+          "caseType",
+          "intake"
         ],
         "type": "object"
       },
@@ -1651,6 +1697,34 @@
         "required": [
           "uri",
           "idx"
+        ],
+        "type": "object"
+      },
+      "TransitionDto": {
+        "properties": {
+          "expectedVersion": {
+            "description": "The case version the caller read: a changed case answers 409",
+            "example": 2,
+            "type": "number"
+          },
+          "note": {
+            "description": "Staff only, internal: never shown to the applicant. 1 to 2000 characters",
+            "type": "string"
+          },
+          "reasonCode": {
+            "description": "Required by correction and rejection transitions (F5, F6)",
+            "example": "illegible-document",
+            "type": "string"
+          },
+          "transition": {
+            "description": "A transition of the case type, available from the current state to the caller",
+            "example": "request-correction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transition",
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -2306,6 +2380,134 @@
         "summary": "An issued credential: type, issuer, status, dates, history (no claim values, not the subject)",
         "tags": [
           "wallet"
+        ]
+      }
+    },
+    "/v1/case-offerings": {
+      "get": {
+        "operationId": "CaseTypesController_offerings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Which institution (tenant) accepts which case type",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/case-types": {
+      "get": {
+        "operationId": "CaseTypesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Case types of the country pack: intake schema, documents, states, transitions, reason codes, deadline (P6-D3, P6-F1)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases": {
+      "post": {
+        "operationId": "CasesController_open",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCaseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A citizen opens a case with an institution (P6-D2); the intake is validated against the case type's schema (P6-F1)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}": {
+      "get": {
+        "operationId": "CasesController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A case: the applicant sees public statuses and reasons; the tenant's staff see state, intake and the audited history",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/transitions": {
+      "post": {
+        "operationId": "CasesController_transition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One step of the workflow (P6-A2): checked by the engine and the database, recorded as a hash-chained event with an outbox entry (P6-SEC5, P6-A3)",
+        "tags": [
+          "cases"
         ]
       }
     },
@@ -3006,6 +3208,26 @@
         "summary": "Remove one of your authenticators; refused if you could no longer sign in",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/v1/me/cases": {
+      "get": {
+        "operationId": "CasesController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The citizen's own cases, newest first (P6-API4)",
+        "tags": [
+          "cases"
         ]
       }
     },
@@ -4551,6 +4773,45 @@
         "summary": "{id}:revoke — revoke one of your credentials (reason holder-request or lost-device); final",
         "tags": [
           "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/offerings/{caseType}": {
+      "put": {
+        "operationId": "OfferingsController_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Offer a case type of the pack in this tenant, or stop offering it (tenant administrator)",
+        "tags": [
+          "cases"
         ]
       }
     }

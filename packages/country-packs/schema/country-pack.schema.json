@@ -45,6 +45,7 @@
     "dataProtection": { "type": "object", "required": ["law", "authority"], "properties": { "law": { "type": "string" }, "authority": { "type": "string" }, "authorityStatusNote": { "type": "string" } } },
     "identifiers": { "type": "object", "additionalProperties": { "type": "object", "required": ["pattern", "syntheticPattern"], "properties": { "pattern": { "type": "string" }, "syntheticPattern": { "type": "string" }, "note": { "type": "string" } } } },
     "rulePacks": { "type": "array", "items": { "type": "string", "pattern": "^RP-[A-Z0-9-]+$" }, "uniqueItems": true },
+    "caseTypes": { "type": "array", "items": { "type": "string", "pattern": "^CT-[A-Z]{2}-[A-Z0-9]+(-[A-Z0-9]+){1,5}$" }, "uniqueItems": true, "maxItems": 200, "description": "Case types (P6-D3), one file per code under case-types/" },
     "featureFlags": { "type": "object", "additionalProperties": { "type": ["boolean", "string", "number"] } }
   }
 }
