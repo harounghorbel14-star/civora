@@ -81,6 +81,8 @@ acceptance criteria are unchanged.
 
 ## 4. Phase 5 completion assessment (3 Dec 2026)
 
+The close-out record, with the acceptance checklist and what is carried over, is [13](13-phase-5-close-out.md).
+
 Counted as in doc 00 §5: 31 items, each scored 0, 25, 50, 75 or 100 % by what is built **and tested**.
 - **D5 moves from 0 to 25 %:** 26 of 60 procedures are curated with full citations, as drafts (15 Finance, 8 Justice, 1 each from Customs, SONEDE and the INAI), and 4 are blocked. None is approved or published. 26 of 60 is 43 %, scored at the 25 % step below it.
 - **F2 stays at 75 %:** 19 offices are curated, from one institution in one governorate.
