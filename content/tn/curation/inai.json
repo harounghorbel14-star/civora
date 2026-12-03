@@ -1,0 +1,213 @@
+{
+  "about": "Droit d'accès à l'information : la loi organique n° 2016-22 du 24 mars 2016, lue dans sa version arabe publiée au JORT (copie mise en ligne par l'Instance d'accès à l'information), et l'espace « accès à l'information » de l'Instance, en arabe et en français. Lus sur inai.tn le 3 décembre 2026.",
+  "sources": [
+    {
+      "key": "inai-loi-2016-22",
+      "kind": "legal-text",
+      "title": "Loi organique n° 2016-22 du 24 mars 2016 relative au droit d'accès à l'information (texte arabe du JORT)",
+      "publisher": "Journal officiel de la République tunisienne ; copie publiée par l'Instance d'accès à l'information",
+      "url": "https://inai.tn/wp-content/uploads/2016/03/loi-22-inai.pdf",
+      "jort_reference": "JORT n° 26 du 29 mars 2016, p. 1029",
+      "language": "ar",
+      "accessed_on": "2026-12-03"
+    },
+    {
+      "key": "inai-espace-ar",
+      "kind": "official-page",
+      "title": "فضاء النفاذ إلى المعلومة",
+      "publisher": "هيئة النفاذ إلى المعلومة (Instance d'accès à l'information)",
+      "url": "https://inai.tn/espace-acces-information/",
+      "jort_reference": null,
+      "language": "ar",
+      "accessed_on": "2026-12-03"
+    },
+    {
+      "key": "inai-espace-fr",
+      "kind": "official-page",
+      "title": "Espace accès à l'information",
+      "publisher": "Instance d'accès à l'information",
+      "url": "https://inai.tn/fr/espace-acces-information/",
+      "jort_reference": null,
+      "language": "fr",
+      "accessed_on": "2026-12-03"
+    }
+  ],
+  "procedures": [
+    {
+      "code": "TN-AIN-001",
+      "slug": "demande-d-acces-a-l-information",
+      "category": "public-information",
+      "status": "draft",
+      "missing": [
+        "Version française de la loi : seule la version arabe du JORT a été lue ; le texte français est une traduction, à relire par un juriste (T4).",
+        "Modifications : la loi n'a pas été comparée à d'éventuels textes modificatifs postérieurs à 2016 (JORT et legislation.tn inaccessibles, B-02).",
+        "Exceptions (articles 24 à 28) : non résumées ; à rédiger avec un relecteur juridique avant approbation.",
+        "Bureaux : les chargés d'accès à l'information de chaque organisme ne sont pas enregistrés dans l'annuaire (F2)."
+      ],
+      "notes": [
+        "Le formulaire de demande publié par l'Instance (PDF, en arabe) reprend les mentions des articles 10 et 12 : identité du demandeur, information demandée et organisme concerné, forme de l'accès ; il comporte un récépissé de dépôt."
+      ],
+      "draft": {
+        "title": {
+          "ar": "مطلب نفاذ إلى المعلومة",
+          "fr": "Demande d'accès à l'information"
+        },
+        "summary": {
+          "ar": "يمكن لكل شخص طبيعي أو معنوي أن يطلب كتابيا النفاذ إلى معلومة يحوزها هيكل عمومي، دون ذكر الأسباب، طبقا للقانون الأساسي عدد 22 لسنة 2016 المؤرخ في 24 مارس 2016.",
+          "fr": "Toute personne physique ou morale peut demander par écrit l'accès à une information détenue par un organisme public, sans en donner les raisons, en vertu de la loi organique n° 2016-22 du 24 mars 2016."
+        },
+        "institution": {
+          "ar": "كل هيكل خاضع للقانون الأساسي عدد 22 لسنة 2016 (المكلف بالنفاذ إلى المعلومة)",
+          "fr": "Tout organisme soumis à la loi organique n° 2016-22 (chargé d'accès à l'information)"
+        },
+        "online_url": null,
+        "processing_time": {
+          "ar": "20 يوما على الأكثر، و10 أيام للاطلاع على عين المكان",
+          "fr": "20 jours au plus ; 10 jours pour une consultation sur place"
+        },
+        "change_note": "Première version, rédigée d'après la loi organique n° 2016-22 (JORT) et les pages de l'Instance lues le 3 décembre 2026",
+        "last_verified_on": "2026-12-03",
+        "requirements": [
+          {
+            "kind": "condition",
+            "position": 1,
+            "text": {
+              "ar": "يمكن لكل شخص طبيعي أو معنوي تقديم مطلب، ولا يلزم بذكر الأسباب أو المصلحة من الحصول على المعلومة (الفصلان 9 و11).",
+              "fr": "Toute personne physique ou morale peut présenter une demande ; elle n'a pas à indiquer les raisons ni l'intérêt de sa demande (articles 9 et 11)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 2,
+            "text": {
+              "ar": "النفاذ إلى المعلومة مجاني. وإذا اقتضى توفيرها مصاريف، يعلم الطالب مسبقا بدفع مقابل لا يتجاوز المصاريف الحقيقية، ولا تسلم الوثائق إلا عند تقديم ما يفيد الدفع (الفصل 23).",
+              "fr": "L'accès est gratuit. Si fournir l'information entraîne des frais, le demandeur en est informé d'avance ; le montant ne dépasse pas les frais réels, et les documents sont remis sur preuve du paiement (article 23)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 3,
+            "text": {
+              "ar": "يتولى المكلف بالنفاذ تقديم المساعدة اللازمة للطالب في حالة العجز أو عدم القدرة على القراءة والكتابة أو عندما يكون فاقدا لحاسة السمع والبصر (الفصل 9).",
+              "fr": "Le chargé d'accès aide le demandeur qui ne peut pas lire ou écrire, ou qui est privé de l'ouïe et de la vue (article 9)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 4,
+            "text": {
+              "ar": "يرد الهيكل في أجل أقصاه 20 يوما (10 أيام للاطلاع على عين المكان)، وفي أجل 48 ساعة إذا كان للمطلب تأثير على حياة شخص أو حريته. ويمكن التمديد بعشرة أيام إذا تعلق الأمر بعدة معلومات لدى نفس الهيكل (الفصول 14 و17 و19).",
+              "fr": "L'organisme répond dans un délai de 20 jours au plus (10 jours pour une consultation sur place), et dans les 48 heures si la demande touche la vie ou la liberté d'une personne. Le délai peut être prolongé de 10 jours si plusieurs informations sont demandées au même organisme (articles 14, 17 et 19)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "condition",
+            "position": 5,
+            "text": {
+              "ar": "يكون قرار الرفض كتابيا ومعللا مع التنصيص على آجال وطرق الطعن. ويعتبر عدم الرد في الآجال القانونية رفضا ضمنيا (الفصلان 14 و15).",
+              "fr": "Un refus est écrit et motivé, et indique les délais et voies de recours. L'absence de réponse dans le délai vaut refus implicite (articles 14 et 15)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 1,
+            "text": {
+              "ar": "مطلب كتابي على النموذج الذي يضعه الهيكل على ذمة العموم أو على ورق عادي، يتضمن الاسم واللقب والعنوان (شخص طبيعي) أو التسمية الاجتماعية والمقر (شخص معنوي)، والتوضيحات اللازمة حول المعلومة المطلوبة والهيكل المعني (الفصلان 9 و10).",
+              "fr": "Une demande écrite, sur le formulaire que l'organisme publie ou sur papier libre, indiquant : nom, prénom et adresse (personne physique) ou dénomination et siège (personne morale) ; l'information demandée et l'organisme concerné (articles 9 et 10)."
+            },
+            "sources": [
+              "inai-loi-2016-22",
+              "inai-espace-ar",
+              "inai-espace-fr"
+            ]
+          },
+          {
+            "kind": "document",
+            "position": 2,
+            "text": {
+              "ar": "صيغة النفاذ المطلوبة: الاطلاع على عين المكان، أو نسخة ورقية، أو نسخة إلكترونية عند الإمكان، أو مقتطفات من المعلومة (الفصل 12).",
+              "fr": "La forme d'accès choisie : consultation sur place, copie papier, copie électronique si possible, ou extraits (article 12)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 1,
+            "text": {
+              "ar": "إيداع المطلب لدى المكلف بالنفاذ إلى المعلومة بالهيكل: مباشرة مقابل وصل يسلم وجوبا، أو عن طريق البريد مضمون الوصول أو الفاكس أو البريد الإلكتروني مع الإعلام بالبلوغ (الفصل 9).",
+              "fr": "Déposer la demande auprès du chargé d'accès à l'information de l'organisme : sur place contre un récépissé, qui doit être remis, ou par lettre recommandée, fax ou courrier électronique avec accusé de réception (article 9)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 2,
+            "text": {
+              "ar": "إذا لم يتضمن المطلب البيانات الوجوبية، يعلم المكلف بالنفاذ الطالب كتابيا في أجل 15 يوما. وإذا كانت المعلومة لدى هيكل آخر، يعلمه بعدم الاختصاص أو يحيل مطلبه في أجل 5 أيام (الفصلان 13 و18).",
+              "fr": "Si la demande est incomplète, le chargé d'accès en informe le demandeur par écrit dans les 15 jours. Si l'information est détenue par un autre organisme, il l'en informe ou y transmet la demande dans les 5 jours (articles 13 et 18)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 3,
+            "text": {
+              "ar": "عند رفض القرار، التظلم لدى رئيس الهيكل في أجل أقصاه 20 يوما من الإعلام به، ويرد رئيس الهيكل في أجل أقصاه 10 أيام، ويعتبر عدم رده رفضا ضمنيا. ويمكن الطعن مباشرة لدى هيئة النفاذ إلى المعلومة (الفصل 29).",
+              "fr": "En cas de refus, former un recours gracieux auprès du chef de l'organisme dans les 20 jours qui suivent la notification ; il répond dans les 10 jours, et son silence vaut refus. Le demandeur peut aussi saisir directement l'Instance d'accès à l'information (article 29)."
+            },
+            "sources": [
+              "inai-loi-2016-22",
+              "inai-espace-ar",
+              "inai-espace-fr"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 4,
+            "text": {
+              "ar": "بعد رفض رئيس الهيكل صراحة أو ضمنيا، الطعن لدى هيئة النفاذ إلى المعلومة في أجل لا يتجاوز 20 يوما، وتبت الهيئة في أجل أقصاه 45 يوما ويكون قرارها ملزما للهيكل (الفصل 30).",
+              "fr": "Après le refus du chef de l'organisme, exprès ou implicite, saisir l'Instance d'accès à l'information dans les 20 jours ; elle statue dans les 45 jours et sa décision s'impose à l'organisme (article 30)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          },
+          {
+            "kind": "step",
+            "position": 5,
+            "text": {
+              "ar": "يمكن الطعن في قرار الهيئة استئنافيا أمام المحكمة الإدارية في أجل 30 يوما من تاريخ الإعلام به (الفصل 31).",
+              "fr": "La décision de l'Instance peut être portée en appel devant le tribunal administratif dans les 30 jours de sa notification (article 31)."
+            },
+            "sources": [
+              "inai-loi-2016-22"
+            ]
+          }
+        ],
+        "office_ids": []
+      }
+    }
+  ],
+  "blocked": []
+}
