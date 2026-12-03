@@ -1,0 +1,1074 @@
+{
+ "about": "Ministère de la Justice : guides de procédure publiés sur justice.gov.tn, en arabe seulement, datés de 2008 à 2012 (date de création des PDF). Chaque brouillon le signale : rien n'est approuvé avant que le ministère confirme que le guide est à jour (B-09). Le français est une traduction (T4). Deux guides sont périmés sur le fond et bloqués.",
+ "sources": [
+  {
+   "key": "jus-322",
+   "kind": "official-page",
+   "title": "الحصول على شهادة عدم الإفلاس، ترقيم الدفاتر التجارية، ترسيم الرهن على الأصل التجاري (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=322",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2008-03-10"
+  },
+  {
+   "key": "jus-323",
+   "kind": "official-page",
+   "title": "إقامة حجة الوفاة (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=323",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2008-03-10"
+  },
+  {
+   "key": "jus-311",
+   "kind": "official-page",
+   "title": "الإعانة العدلية (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=311",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2008-03-10"
+  },
+  {
+   "key": "jus-312",
+   "kind": "official-page",
+   "title": "النفقة (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=312",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2008-03-10"
+  },
+  {
+   "key": "jus-319",
+   "kind": "official-page",
+   "title": "إجراءات الجنسية (دليل، PDF)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=319",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2008-03-10"
+  },
+  {
+   "key": "jus-321",
+   "kind": "official-page",
+   "title": "Registre de commerce (guide, PDF, 2012)",
+   "publisher": "وزارة العدل (Ministère de la Justice)",
+   "url": "https://www.justice.gov.tn/index.php?id=321",
+   "jort_reference": null,
+   "language": "ar",
+   "accessed_on": "2026-12-03",
+   "document_date": "2012-04-16"
+  }
+ ],
+ "procedures": [
+  {
+   "code": "TN-JUS-001",
+   "slug": "certificat-de-non-faillite",
+   "category": "business",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Droit d'enregistrement : le guide indique un droit fixe de 5 dinars à la recette des finances. Ce montant date de 2008 ; il doit être confirmé au code des droits d'enregistrement et de timbre en vigueur. Aucun montant n'est repris d'ici là.",
+    "Depuis la loi n° 2018-52 du 29 octobre 2018, le registre de commerce a laissé place au registre national des entreprises : le nom de l'extrait demandé est à confirmer.",
+    "Les textes cités par le guide n'ont pas été lus au JORT (inaccessible depuis l'environnement, B-02).",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "شهادة في عدم الإفلاس",
+     "fr": "Certificat de non-faillite"
+    },
+    "summary": {
+     "ar": "قد تطلب للمشاركة في بعض المناقصات. السند القانوني الذي يذكره الدليل: الأمر عدد 2568 لسنة 1995 المؤرخ في 25 ديسمبر 1995 المتعلق بضبط الشهادات الإدارية التي يجوز لمصالح وزارة العدل تسليمها.",
+     "fr": "Peut être demandé pour participer à certains appels d'offres. Base légale citée par le guide : texte n° 2568 de 1995 du 25 décembre 1995 fixant les certificats administratifs que les services du ministère de la Justice peuvent délivrer."
+    },
+    "institution": {
+     "ar": "وزارة العدل، المحكمة الابتدائية",
+     "fr": "Ministère de la Justice, tribunal de première instance"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "15 يوما",
+     "fr": "15 jours"
+    },
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "التقدم إلى المحكمة الابتدائية التي يتبعها مقر السكنى والاتصال بكاتب الدائرة التجارية الإدارية.",
+       "fr": "Se présenter au tribunal de première instance du lieu de résidence, auprès du greffier de la chambre commerciale."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "يعمر كاتب المحكمة المطبوعة المعدة للغرض على ضوء بطاقة التعريف، ويحدد للطالب العودة بعد 15 يوما لتسلم الشهادة.",
+       "fr": "Le greffier remplit le formulaire prévu au vu de la carte d'identité et invite le demandeur à revenir après 15 jours."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "تسلم الشهادة غير ممضاة وتسجيلها بالقباضة المالية بمعلوم قار.",
+       "fr": "Retirer le certificat non signé et le faire enregistrer à la recette des finances, contre un droit fixe."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 4,
+      "text": {
+       "ar": "إرجاع الشهادة إلى كاتب المحكمة لإمضائها وإكسائها بطابع المحكمة وتسليمها نهائيا.",
+       "fr": "Rapporter le certificat au greffier, qui le fait signer, y appose le cachet du tribunal et le remet définitivement."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "إذا كان الطلب مقدما من شخص طبيعي: بطاقة التعريف لا غير.",
+       "fr": "Pour une personne physique : la carte d'identité seulement."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "إذا كان الطلب لفائدة ذات معنوية (شركة): مضمون من السجل التجاري للشركة وبطاقة تعريف ممثلها القانوني.",
+       "fr": "Pour une personne morale (société) : un extrait du registre de commerce de la société et la carte d'identité de son représentant légal."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-002",
+   "slug": "cote-et-paraphe-des-livres-de-commerce",
+   "category": "business",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Depuis la loi n° 2018-52 du 29 octobre 2018, le registre de commerce a laissé place au registre national des entreprises : le nom de l'extrait demandé est à confirmer.",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Le guide indique aussi que la cote et le paraphe peuvent être faits par le président de la municipalité ; cette voie n'est pas décrite.",
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "ترقيم الدفاتر التجارية",
+     "fr": "Cote et paraphe des livres de commerce"
+    },
+    "summary": {
+     "ar": "تحتم المجلة التجارية على كل تاجر ترقيم وإمضاء دفتره اليومي ودفتر الحصر، بوضع أرقام عددية على صفحاتهما وإمضائهما. السند الذي يذكره الدليل: الفصول 7 و9 و10 و11 من المجلة التجارية.",
+     "fr": "Le code de commerce impose à tout commerçant de faire coter et parapher son livre-journal et son livre d'inventaire : pages numérotées et signées. Base citée par le guide : articles 7, 9, 10 et 11 du code de commerce."
+    },
+    "institution": {
+     "ar": "وزارة العدل، المحكمة الابتدائية",
+     "fr": "Ministère de la Justice, tribunal de première instance"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "أسبوع",
+     "fr": "Une semaine"
+    },
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "التقدم إلى المحكمة الابتدائية التي يتبعها مقر التجارة، والاتصال بكاتب الدائرة التجارية الإدارية وتسليمه الدفاتر.",
+       "fr": "Se présenter au tribunal de première instance du lieu du commerce, auprès du greffier de la chambre commerciale, et lui remettre les livres."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تسلم الدفاتر بعد أسبوع مرقمة وممضاة من طرف رئيس المحكمة ورئيس الكتبة.",
+       "fr": "Retirer les livres une semaine plus tard, cotés et signés par le président du tribunal et le greffier en chef."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "الدفاتر، مع كتابة اسم التاجر وعنوانه أو الاسم الجماعي للشركة ومقرها الاجتماعي، وعدد السجل التجاري، ونوع الدفتر (يومي أو حصر أو فرعي) في الصفحة الأولى من كل دفتر.",
+       "fr": "Les livres, portant en première page le nom et l'adresse du commerçant (ou la raison sociale et le siège de la société), le numéro du registre de commerce et le type de livre (journal, inventaire ou auxiliaire)."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "هذه العملية مجانية.",
+       "fr": "Cette opération est gratuite."
+      },
+      "sources": [
+       "jus-322"
+      ],
+      "amount_tnd": 0
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-003",
+   "slug": "inscription-du-nantissement-sur-fonds-de-commerce",
+   "category": "business",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Les droits d'enregistrement du contrat de prêt à la recette des finances ne sont pas indiqués par le guide : seule l'inscription au tribunal est dite gratuite.",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "ترسيم الرهن على الأصل التجاري",
+     "fr": "Inscription du nantissement sur un fonds de commerce"
+    },
+    "summary": {
+     "ar": "عند الاقتراض من مؤسسة مع منح رهن على الأصل التجاري لضمان الدين، يسجل عقد القرض بالقباضة المالية ثم يقدم للمحكمة التي يقع بدائرتها الأصل التجاري لترسيم الرهن بدفتر الرهون. السند الذي يذكره الدليل: الفصل 238 من المجلة التجارية.",
+     "fr": "En cas d'emprunt auprès d'un établissement avec nantissement du fonds de commerce, le contrat de prêt est enregistré à la recette des finances puis présenté au tribunal dans le ressort duquel se trouve le fonds, pour inscription au registre des nantissements. Base citée par le guide : article 238 du code de commerce."
+    },
+    "institution": {
+     "ar": "وزارة العدل، المحكمة الابتدائية",
+     "fr": "Ministère de la Justice, tribunal de première instance"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "حالا عند تقديم العقد",
+     "fr": "Immédiate, à la présentation du contrat"
+    },
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تسجيل عقد القرض بالقباضة المالية.",
+       "fr": "Faire enregistrer le contrat de prêt à la recette des finances."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تقديم العقد إلى كاتب الدائرة التجارية الإدارية بالمحكمة الابتدائية التي يقع بدائرتها الأصل التجاري.",
+       "fr": "Présenter le contrat au greffier de la chambre commerciale du tribunal de première instance dans le ressort duquel se trouve le fonds."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "يرسم كاتب المحكمة الرهن حالا بدفتر الرهون، ويحتفظ بأصل العقد مع الملخص بالعربية، ويرجع النسخ الباقية محلاة بطابع الترسيم وبإمضائه.",
+       "fr": "Le greffier inscrit aussitôt le nantissement, conserve l'original avec le résumé en arabe et rend les autres exemplaires revêtus du cachet d'inscription et de sa signature."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "أصل العقد والنظائر المسلمة من طرف المؤسسة الدائنة.",
+       "fr": "L'original du contrat et les exemplaires remis par l'établissement créancier."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "ملخص بالعربية.",
+       "fr": "Un résumé en arabe."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "يقدم العقد إلى المحكمة خلال 15 يوما من تاريخ تسجيله بالقباضة المالية.",
+       "fr": "Le contrat est présenté au tribunal dans les 15 jours de son enregistrement à la recette des finances."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "يقع التشطيب على الرهن بكتب رسمي مسجل بالقباضة المالية يفيد رفع يد المؤسسة الدائنة بناء على خلاص الدين.",
+       "fr": "La radiation se fait sur acte authentique enregistré constatant la mainlevée de l'établissement créancier après paiement de la dette."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "fee",
+      "position": 1,
+      "text": {
+       "ar": "هذا الترسيم مجاني.",
+       "fr": "Cette inscription est gratuite."
+      },
+      "sources": [
+       "jus-322"
+      ],
+      "amount_tnd": 0
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-004",
+   "slug": "certificat-de-nantissement-fonds-de-commerce",
+   "category": "business",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Droit d'enregistrement : le guide indique un droit fixe de 5 dinars. Ce montant date de 2008 et doit être confirmé ; aucun montant n'est repris d'ici là.",
+    "Le guide ne dit pas quel tribunal saisir pour ce certificat.",
+    "Depuis la loi n° 2018-52 du 29 octobre 2018, le registre de commerce a laissé place au registre national des entreprises : le nom de l'extrait demandé est à confirmer.",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "شهادة في وجود رهن أو عدم وجوده على الأصل التجاري",
+     "fr": "Certificat d'inscription ou de non-inscription de nantissement sur un fonds de commerce"
+    },
+    "summary": {
+     "ar": "تسلم كتابة المحكمة شهادات وجود الرهن وشهادات عدم وجود رهن على الأصل التجاري على ضوء الترسيمات المضمنة بدفاترها.",
+     "fr": "Le greffe du tribunal délivre, au vu des inscriptions de ses registres, des certificats d'existence ou d'absence de nantissement sur un fonds de commerce."
+    },
+    "institution": {
+     "ar": "وزارة العدل، المحكمة الابتدائية",
+     "fr": "Ministère de la Justice, tribunal de première instance"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "5 أيام من تاريخ تقديم المطلب",
+     "fr": "5 jours à compter de la demande"
+    },
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تقديم مطلب إلى كتابة المحكمة.",
+       "fr": "Déposer une demande au greffe du tribunal."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تسلم الشهادة غير ممضاة بعد 5 أيام وتسجيلها بالقباضة المالية بمعلوم قار.",
+       "fr": "Retirer le certificat non signé après 5 jours et le faire enregistrer à la recette des finances, contre un droit fixe."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "إرجاع الشهادة إلى كاتب المحكمة لإمضائها وتسليمها نهائيا.",
+       "fr": "Rapporter le certificat au greffier pour signature et remise définitive."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مطلب مصحوب بمضمون من السجل التجاري.",
+       "fr": "Une demande accompagnée d'un extrait du registre de commerce."
+      },
+      "sources": [
+       "jus-322"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-005",
+   "slug": "hujjat-al-wafat",
+   "category": "family",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Frais : le guide cite l'article 78 du code des droits d'enregistrement et de timbre sans indiquer de montant ; ni gratuité ni montant ne peuvent être affirmés.",
+    "Le délai n'est pas indiqué par le guide.",
+    "Les textes cités par le guide n'ont pas été lus au JORT (inaccessible depuis l'environnement, B-02).",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Textes cités par le guide : loi n° 3 du 1er août 1957 sur l'état civil ; texte n° 5 du 21 février 1964, ratifié par la loi n° 7 de 1964 ; texte du 18 juillet 1957 sur les mandataires (المقدمين) ; circulaires n° 2216 du 28 décembre 1964 et n° 2 du 12 avril 1980 ; article 78 du code des droits d'enregistrement et de timbre.",
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "إقامة حجة الوفاة",
+     "fr": "Acte de décès et d'hérédité (hujjat al-wafat)"
+    },
+    "summary": {
+     "ar": "حجة الوفاة وثيقة يقيمها قاضي الناحية عند وفاة شخص، والغاية منها حصر ورثته وما تركه من عقارات مسجلة. وتنص على الهوية الكاملة للمتوفى وتاريخ الوفاة ومكانها وأسماء الورثة وتاريخ ولادة القصر منهم وأرقام رسوم العقارات المسجلة إن وجدت. إذا حصلت الوفاة قبل شهر جويلية 1964 فإن إقامتها من مشمولات عدول الإشهاد.",
+     "fr": "Acte établi par le juge cantonal au décès d'une personne, pour déterminer ses héritiers et ses immeubles immatriculés. Il indique l'identité complète du défunt, la date et le lieu du décès, les noms des héritiers, la date de naissance des mineurs et les numéros des titres fonciers, le cas échéant. Pour un décès antérieur à juillet 1964, l'acte relève des notaires (عدول الإشهاد)."
+    },
+    "institution": {
+     "ar": "وزارة العدل، محكمة الناحية",
+     "fr": "Ministère de la Justice, tribunal cantonal"
+    },
+    "online_url": null,
+    "processing_time": null,
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "التصريح بالوفاة لدى قاضي الناحية، من أحد الورثة أو الأقرباء أو كل من له مصلحة في ذلك.",
+       "fr": "Déclarer le décès devant le juge cantonal : un héritier, un proche ou toute personne y ayant intérêt."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "إحضار شاهدين لدى قاضي الناحية.",
+       "fr": "Présenter deux témoins devant le juge cantonal."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "مضمون وفاة الهالك.",
+       "fr": "L'extrait d'acte de décès du défunt."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "مضمون ولادة كل واحد من الورثة.",
+       "fr": "L'extrait d'acte de naissance de chaque héritier."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "شهادة ملكية في صورة وجود عقار مسجل.",
+       "fr": "Un certificat de propriété s'il existe un immeuble immatriculé."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "رسم صداق قرين الهالك.",
+       "fr": "L'acte de mariage du conjoint du défunt."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 5,
+      "text": {
+       "ar": "شهادة طبية تفيد حمل أرملة الهالك، عند الاقتضاء.",
+       "fr": "Le cas échéant, un certificat médical attestant la grossesse de la veuve."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 6,
+      "text": {
+       "ar": "مضمون وفاة من مات من أبناء الهالك قبله، إن وجدت مصلحة في ذلك.",
+       "fr": "L'extrait d'acte de décès des enfants morts avant le défunt, s'il y a intérêt."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 7,
+      "text": {
+       "ar": "مضامين ولادة الأحفاد إذا كانوا يستحقون بالوصية الواجبة.",
+       "fr": "Les extraits d'acte de naissance des petits-enfants qui héritent par le legs obligatoire."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 8,
+      "text": {
+       "ar": "شهادة عرف بالنسبة للأجانب المتوفين بتونس.",
+       "fr": "Un certificat de coutume pour les étrangers décédés en Tunisie."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "يكون المصرح رشيدا وعاقلا وحاملا لوثيقة هوية.",
+       "fr": "Le déclarant est majeur, sain d'esprit et muni d'une pièce d'identité."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "يكون الشاهدان راشدين وعاقلين زمن الوفاة وفي تاريخ التصريح.",
+       "fr": "Les deux témoins sont majeurs et sains d'esprit au moment du décès et à la date de la déclaration."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "المحكمة المختصة هي محكمة الناحية التي حصلت بدائرتها الوفاة. إذا حصلت الوفاة خارج التراب التونسي فمحكمة ناحية تونس العاصمة هي المختصة، ويمكن أن يختص قاضي الناحية مكان إدراج مضمون الوفاة إذا أدرج بغيرها من البلديات.",
+       "fr": "Le tribunal compétent est le tribunal cantonal du lieu du décès. Pour un décès hors de Tunisie, c'est le tribunal cantonal de Tunis ; si le décès a été transcrit dans une autre municipalité, le juge cantonal du lieu de transcription peut être compétent."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 4,
+      "text": {
+       "ar": "يحق استخراج نسخة من حجة الوفاة لكل من له صفة، وللغير بإذن من قاضي الناحية.",
+       "fr": "Une copie peut être obtenue par toute personne ayant qualité, et par un tiers sur autorisation du juge cantonal."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 5,
+      "text": {
+       "ar": "إذا وقع الإغفال عن ذكر بعض المستحقين في التركة، يمكن الاعتراض على حجة الوفاة لدى قاضي الناحية الذي أصدرها بمطلب كتابي مصحوب بالمؤيدات. ويمكن تدارك الخطأ المادي من طرف قاضي الناحية من تلقاء نفسه أو بطلب من المعني بالأمر.",
+       "fr": "Un ayant droit omis peut former opposition devant le juge cantonal qui a établi l'acte, par requête écrite avec justificatifs. Une erreur matérielle peut être rectifiée par le juge cantonal d'office ou à la demande de l'intéressé."
+      },
+      "sources": [
+       "jus-323"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-006",
+   "slug": "aide-judiciaire",
+   "category": "justice",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09). La loi a pu être modifiée depuis 2007.",
+    "Les textes cités par le guide n'ont pas été lus au JORT (inaccessible depuis l'environnement, B-02).",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "الإعانة العدلية",
+     "fr": "Aide judiciaire"
+    },
+    "summary": {
+     "ar": "تمنح الإعانة العدلية في المادة المدنية لكل شخص طبيعي، طالبا كان أو مطلوبا، في كل أطوار القضية. ويمكن أن تمنح في المادة الجزائية للقائم بالحق الشخصي ولطالب إعادة النظر وفي الجنح المستوجبة لعقاب بالسجن لا يقل عن ثلاثة أعوام، ولتنفيذ الأحكام ولممارسة حق الطعن. السند الذي يذكره الدليل: القانون عدد 52 لسنة 2002 المؤرخ في 3 جوان 2002 المنقح بالقانون عدد 27 لسنة 2007 المؤرخ في 7 ماي 2007.",
+     "fr": "L'aide judiciaire est accordée en matière civile à toute personne physique, demanderesse ou défenderesse, à tous les stades de l'affaire. En matière pénale, elle peut l'être à la partie civile, au demandeur en révision et pour les délits punis d'au moins trois ans d'emprisonnement ; ainsi que pour l'exécution des jugements et l'exercice des recours. Base citée par le guide : loi n° 2002-52 du 3 juin 2002, modifiée par la loi n° 2007-27 du 7 mai 2007."
+    },
+    "institution": {
+     "ar": "وزارة العدل، لجنة الإعانة العدلية بالمحكمة الابتدائية",
+     "fr": "Ministère de la Justice, commission d'aide judiciaire du tribunal de première instance"
+    },
+    "online_url": null,
+    "processing_time": {
+     "ar": "تجتمع اللجنة في الأسبوع الأول من كل شهر؛ ويسلم قرار القبول في ظرف 3 أيام",
+     "fr": "La commission se réunit la première semaine de chaque mois ; la décision d'admission est remise sous 3 jours"
+    },
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تحرير مطلب على ورق عادي يتضمن الهوية الكاملة والحالة العائلية، مصحوبا بالوثائق المطلوبة.",
+       "fr": "Rédiger une demande sur papier libre indiquant l'identité complète et la situation familiale, avec les pièces demandées."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تنظر في المطلب لجنة منتصبة بكل محكمة ابتدائية تتركب من وكيل الجمهورية أو أحد مساعديه رئيسا، ونائب عن وزارة المالية، ومحام تعينه الهيئة الوطنية للمحامين.",
+       "fr": "La demande est examinée par une commission siégeant auprès de chaque tribunal de première instance : le procureur de la République ou l'un de ses substituts (président), un représentant du ministère des Finances et un avocat désigné par l'ordre national des avocats."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "في صورة قبول المطلب، يتسلم الطالب قرارا في ظرف 3 أيام يخول له القيام بما تم منحه إياه من إجراءات.",
+       "fr": "En cas d'admission, le demandeur reçoit sous 3 jours une décision lui permettant d'accomplir les actes accordés."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "شهادة احتياج تسلم من عمدة مقر السكنى.",
+       "fr": "Un certificat d'indigence délivré par l'omda du lieu de résidence."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "نسخة من بطاقة التعريف الوطنية.",
+       "fr": "Une copie de la carte d'identité nationale."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "للأجير: شهادة من المؤجر حول الأجر.",
+       "fr": "Pour un salarié : une attestation de salaire de l'employeur."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 4,
+      "text": {
+       "ar": "نسخ قانونية من المؤيدات المتعلقة بالموضوع الذي يطلب من أجله الإعانة العدلية.",
+       "fr": "Des copies certifiées des pièces relatives à l'objet de la demande."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "يكون الطالب عديم الدخل أو دخله الشهري الثابت محدودا لا يفي بتغطية مصاريف التقاضي والتنفيذ دون التأثير بصفة جوهرية على متطلباته المعيشية الضرورية.",
+       "fr": "Le demandeur n'a pas de revenu, ou un revenu mensuel fixe qui ne couvre pas les frais de procès et d'exécution sans compromettre sensiblement ses besoins essentiels."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "في المادة المدنية، يجب أن يبدو الحق المدعى به له أساس من حيث الأصل.",
+       "fr": "En matière civile, le droit invoqué doit paraître fondé."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "في المادة الجزائية، ألا يكون طالب الإعانة في حالة عود قانوني.",
+       "fr": "En matière pénale, le demandeur ne doit pas être en état de récidive légale."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 4,
+      "text": {
+       "ar": "تمنح الإعانة العدلية في قضايا النفقة وقضايا الشغل بصفة فورية، ويمكن لرئيس اللجنة أن يأذن بصفة وقتية بقبول المطلب في الدعاوى المتأكدة جدا.",
+       "fr": "Elle est accordée immédiatement dans les affaires de pension alimentaire et de travail ; le président de la commission peut l'accorder provisoirement dans les affaires très urgentes."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 5,
+      "text": {
+       "ar": "إذا رفض المطلب فلا يمكن تقديم مطلب جديد إلا بعد 6 أشهر من تاريخ قرار اللجنة. وقرارات الرفض غير قابلة للطعن.",
+       "fr": "En cas de rejet, une nouvelle demande n'est possible que 6 mois après la décision de la commission ; les décisions de rejet ne sont pas susceptibles de recours."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 6,
+      "text": {
+       "ar": "تغطي الإعانة تكاليف تعيين محام في القضايا التي يشترط فيها القانون ذلك، وتكاليف عدول التنفيذ، والاختبار المأذون به، والإعلانات بالرائد الرسمي، ومصاريف التوجهات والحجج المأذون بها، والإعفاء التام أو الجزئي من المعاليم التكميلية ومعاليم التسجيل والتامبر.",
+       "fr": "Elle couvre les frais d'avocat lorsque la loi l'impose, les frais d'huissier de justice, l'expertise ordonnée, les annonces au Journal officiel, les frais de transport et d'actes ordonnés par le tribunal, et l'exonération totale ou partielle des droits complémentaires, d'enregistrement et de timbre."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 7,
+      "text": {
+       "ar": "في صورة الإعفاء الجزئي يتحمل الطالب الجزء الباقي من التكاليف. ويمكن لصندوق الدولة استرجاع ما سبقه من مصاريف إذا أصبحت ذمة الطالب مليئة بما حكم به لفائدته، أو إذا اتضح أن الدعوى تعسفية.",
+       "fr": "En cas d'aide partielle, le demandeur supporte le reste des frais. Le Trésor peut récupérer les frais avancés si le jugement rend le bénéficiaire solvable, ou si l'action se révèle abusive."
+      },
+      "sources": [
+       "jus-311"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  },
+  {
+   "code": "TN-JUS-007",
+   "slug": "pension-alimentaire",
+   "category": "family",
+   "status": "draft",
+   "missing": [
+    "Actualité : le guide date de 2008 (date de création du document PDF). Le ministère de la Justice doit confirmer qu'il est à jour avant toute approbation (B-09).",
+    "Les frais d'huissier de justice et autres coûts ne sont pas indiqués par le guide.",
+    "Qui a droit à la pension (articles 38 et 43 à 47 du code du statut personnel, selon le guide) n'est résumé qu'en une phrase : le détail est à rédiger à partir du code en vigueur.",
+    "Les textes cités par le guide n'ont pas été lus au JORT (inaccessible depuis l'environnement, B-02).",
+    "Le guide n'existe qu'en arabe : le texte français est une traduction, à relire (T4).",
+    "Les tribunaux concernés ne sont pas encore enregistrés dans l'annuaire des bureaux (F2)."
+   ],
+   "notes": [
+    "Textes cités par le guide : code du statut personnel (articles 32, 35, 38, 43 à 47, 50, 52, 53 bis) ; code de procédure civile et commerciale (articles 43 et 48) ; loi n° 75 du 28 octobre 1998 modifiée par la loi n° 51 du 7 juillet 2003 ; loi n° 65 de 1993 portant création du fonds de garantie.",
+    "Rédigé d'après le guide du ministère de la Justice publié sur justice.gov.tn, lu le 3 décembre 2026."
+   ],
+   "draft": {
+    "title": {
+     "ar": "دعوى النفقة",
+     "fr": "Action en pension alimentaire"
+    },
+    "summary": {
+     "ar": "النفقة حق للأقارب وللزوجة وللمعتدة وفق مجلة الأحوال الشخصية. ترفع دعوى النفقة بعريضة لدى كتابة محكمة الناحية، وإنابة محام فيها غير وجوبية. الأحكام القاضية بالنفقة معفاة من معاليم التسجيل، واستئنافها لا يوقف تنفيذها.",
+     "fr": "La pension alimentaire est due aux proches parents, à l'épouse et à la femme en période de viduité selon le code du statut personnel. L'action est introduite par requête au greffe du tribunal cantonal ; l'avocat n'est pas obligatoire. Les jugements de pension sont exonérés des droits d'enregistrement et l'appel n'en suspend pas l'exécution."
+    },
+    "institution": {
+     "ar": "وزارة العدل، محكمة الناحية",
+     "fr": "Ministère de la Justice, tribunal cantonal"
+    },
+    "online_url": null,
+    "processing_time": null,
+    "change_note": "Première version, rédigée d'après le guide du ministère de la Justice lu le 3 décembre 2026",
+    "last_verified_on": "2026-12-03",
+    "requirements": [
+     {
+      "kind": "step",
+      "position": 1,
+      "text": {
+       "ar": "تقديم عريضة لكتابة محكمة الناحية التي يقع بها مقر الطالب أو مقر المطلوب، حسب اختيار الطالب.",
+       "fr": "Déposer une requête au greffe du tribunal cantonal du domicile du demandeur ou du défendeur, au choix du demandeur."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 2,
+      "text": {
+       "ar": "تعين كتابة المحكمة موعد الجلسة وتستدعي المدعى عليه في أجل لا يقل عن ثلاثة أيام.",
+       "fr": "Le greffe fixe l'audience et convoque le défendeur dans un délai d'au moins trois jours."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 3,
+      "text": {
+       "ar": "يقع استئناف حكم النفقة الصادر عن قاضي الناحية أمام المحكمة الابتدائية، ولا يوقف الاستئناف التنفيذ.",
+       "fr": "Le jugement du juge cantonal peut faire l'objet d'un appel devant le tribunal de première instance ; l'appel n'en suspend pas l'exécution."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 4,
+      "text": {
+       "ar": "تستخلص النفقة بعد الإعلام بالحكم بواسطة عدل منفذ وتدفع مشاهرة، أو بإجراء عقلة على المرتب بالنسبة للأجراء والموظفين العموميين.",
+       "fr": "La pension est recouvrée après signification du jugement par huissier de justice et payée mensuellement, ou par saisie sur salaire pour les salariés et les agents publics."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "step",
+      "position": 5,
+      "text": {
+       "ar": "عند تعذر تنفيذ حكم النفقة البات بسبب تلدد المدين، يمكن للمحكوم له الالتجاء إلى صندوق ضمان النفقة وجراية الطلاق بتقديم شكاية في الغرض. ويوجد ممثل عن الصندوق لدى فرع الصندوق الوطني للضمان الاجتماعي.",
+       "fr": "Si un jugement définitif ne peut être exécuté du fait du débiteur, le bénéficiaire peut saisir, sur plainte, le Fonds de garantie de la pension alimentaire et de la rente de divorce, représenté auprès des bureaux de la CNSS."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 1,
+      "text": {
+       "ar": "بالنسبة للأولاد: مضمون الولادة، وشهادة في التعليم أو شهادة إعاقة عند الاقتضاء.",
+       "fr": "Pour les enfants : l'extrait de naissance et, le cas échéant, un certificat de scolarité ou d'invalidité."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 2,
+      "text": {
+       "ar": "بالنسبة للزوجين: عقد الصداق أو شهادة زواج، ومضمون الولادة.",
+       "fr": "Pour les époux : l'acte de mariage ou un certificat de mariage, et l'extrait de naissance."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "document",
+      "position": 3,
+      "text": {
+       "ar": "بالنسبة للأبوين: مضمون الولادة وشهادة احتياج.",
+       "fr": "Pour les parents : l'extrait de naissance et un certificat d'indigence."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 1,
+      "text": {
+       "ar": "عند وجود قضية في الطلاق يختص قاضي الأسرة بالحكم فوريا بنفقة الزوجة والأولاد.",
+       "fr": "Lorsqu'une procédure de divorce est en cours, le juge de la famille statue d'urgence sur la pension de l'épouse et des enfants."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 2,
+      "text": {
+       "ar": "تقدر النفقة حسب إمكانيات المنفق وحال المنفق عليه وحالة الوقت والأسعار.",
+       "fr": "Le montant dépend des ressources du débiteur, de la situation du bénéficiaire et du coût de la vie."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 3,
+      "text": {
+       "ar": "يمكن مراجعة حكم النفقة بقضية في التعديل ترفع لنفس المحكمة.",
+       "fr": "Le jugement peut être révisé par une action en modification devant le même tribunal."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     },
+     {
+      "kind": "condition",
+      "position": 4,
+      "text": {
+       "ar": "إذا تلدد المدين عن دفع النفقة لمدة شهر، يمكن للمحكوم له بها رفع شكاية جزائية لوكيل الجمهورية. وخلاص النفقة يوقف التتبعات.",
+       "fr": "Si le débiteur ne paie pas pendant un mois, le bénéficiaire peut porter plainte auprès du procureur de la République ; le paiement arrête les poursuites."
+      },
+      "sources": [
+       "jus-312"
+      ]
+     }
+    ],
+    "office_ids": []
+   }
+  }
+ ],
+ "offices": [],
+ "blocked": [
+  {
+   "code": "TN-JUS-B01",
+   "title": "Certificat de nationalité et acquisition de la nationalité tunisienne",
+   "status": "blocked",
+   "sources": [
+    "jus-319"
+   ],
+   "reason": "Le guide (2008) décrit le code de la nationalité avant sa modification par la loi n° 2010-55 du 1er décembre 2010. D'après des sources secondaires (Refworld, code consolidé), cette loi a remplacé l'article 6 (est tunisien l'enfant né d'un père tunisien ou d'une mère tunisienne) et abrogé l'article 12, sur lesquels le guide s'appuie. Le guide est périmé sur le fond ; le texte en vigueur doit être lu au JORT (B-02)."
+  },
+  {
+   "code": "TN-JUS-B02",
+   "title": "Immatriculation au registre de commerce",
+   "status": "blocked",
+   "sources": [
+    "jus-321"
+   ],
+   "reason": "Le guide (2012) décrit le registre de commerce tenu par les greffes. La loi n° 2018-52 du 29 octobre 2018 a créé le registre national des entreprises, qui l'a remplacé ; les démarches actuelles relèvent du RNE, dont le site ne se lit pas depuis l'environnement (contenu chargé par script, A-15). Le texte extrait du guide est en outre illisible par endroits."
+  }
+ ],
+ "read_not_drafted": [
+  {
+   "url": "https://www.justice.gov.tn/index.php?id=318",
+   "title": "التسجيل العقاري (2009)",
+   "reason": "Guide obtenu (PDF, 2009) ; pas encore lu en détail ni rédigé."
+  }
+ ]
+}

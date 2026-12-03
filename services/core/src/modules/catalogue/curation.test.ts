@@ -90,4 +90,15 @@ describe('curated procedures (P5-D5)', () => {
       assert.ok(src!.accessed_on <= o.last_verified_on, `${o.code}: verified on or after the source was read`);
     }
   });
+
+  it('a procedure drafted from a document more than three years old says so: its currency is listed as missing, to be confirmed before approval', () => {
+    const old = new Set(sources.filter((s) => s.document_date !== undefined).filter((s) => {
+      assert.match(s.document_date!, /^\d{4}-\d{2}-\d{2}$/, s.key);
+      return Date.parse(s.accessed_on) - Date.parse(s.document_date!) > 3 * 365.25 * 86_400_000;
+    }).map((s) => s.key));
+    for (const p of procedures) {
+      if (!p.draft.requirements.some((r) => r.sources.some((k) => old.has(k)))) continue;
+      assert.ok(p.missing.some((m) => m.startsWith('Actualité')), `${p.code}: drafted from a dated document without saying so`);
+    }
+  });
 });

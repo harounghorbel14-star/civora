@@ -7,7 +7,11 @@ import { join } from 'node:path';
  * and creates each procedure as a DRAFT through the editors' API, as an editor would from the screens: the review, the
  * four-eyes approval (signed in the HSM) and the publication stay with the content team. Blocked items are never loaded.
  */
-export interface CurationSource { key: string; kind: 'official-page' | 'legal-text'; title: string; publisher: string; url: string; jort_reference: string | null; language: 'ar' | 'fr' | 'en'; accessed_on: string }
+export interface CurationSource {
+  key: string; kind: 'official-page' | 'legal-text'; title: string; publisher: string; url: string; jort_reference: string | null; language: 'ar' | 'fr' | 'en'; accessed_on: string;
+  /** When the document itself is dated (a guide's PDF), that date: an old document may describe a procedure that has changed since. */
+  document_date?: string;
+}
 export interface CurationPart { kind: string; position: number; text: Record<string, string>; amount_tnd?: number | null; sources: string[] }
 export interface CurationProcedure {
   code: string; slug: string; category: string; status: 'draft'; missing: string[]; notes?: string[];
