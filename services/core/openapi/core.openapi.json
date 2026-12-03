@@ -1980,6 +1980,24 @@
       }
     },
     "/v1/admin/services": {
+      "get": {
+        "operationId": "CatalogueAdminController_worklist",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The work in progress (editor or approver): approved versions, versions in review, drafts, with the last review decision",
+        "tags": [
+          "catalogue"
+        ]
+      },
       "post": {
         "operationId": "CatalogueAdminController_create",
         "parameters": [],
@@ -2004,6 +2022,26 @@
           }
         ],
         "summary": "Create a service with its first draft (editor)",
+        "tags": [
+          "catalogue"
+        ]
+      }
+    },
+    "/v1/admin/services/audit": {
+      "get": {
+        "operationId": "CatalogueAdminController_audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The editorial record, newest first (editor or approver): sources, offices, services and drafts saved, report decisions, workflow decisions; who and when",
         "tags": [
           "catalogue"
         ]
@@ -2047,6 +2085,41 @@
       }
     },
     "/v1/admin/services/{id}/versions/{v}": {
+      "get": {
+        "operationId": "CatalogueAdminController_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "v",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One version in any state (editor or approver): the draft as PUT takes it, what is missing before review, the editorial log",
+        "tags": [
+          "catalogue"
+        ]
+      },
       "put": {
         "operationId": "CatalogueAdminController_put",
         "parameters": [
@@ -2121,6 +2194,24 @@
       }
     },
     "/v1/admin/sources": {
+      "get": {
+        "operationId": "CatalogueSourcesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The registered sources, newest first (editor or approver): what a draft can cite",
+        "tags": [
+          "catalogue"
+        ]
+      },
       "post": {
         "operationId": "CatalogueSourcesController_add",
         "parameters": [],

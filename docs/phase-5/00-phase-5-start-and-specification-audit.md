@@ -6,7 +6,7 @@
 | Dependencies | "P2; content team; source permissions (X-04/X-06 in Section 12)" (Phase 0 §19). **P2** done. **Content team**: none yet (founder). **X-04** (Dalil procedures content, Presidency of Government): *authorisation required*; until then the Phase 0 matrix allows **manual curation from public pages**. **X-06** (open data portal): not started |
 | Roadmap | The 15 phases are unchanged (canonical order 0 → 15). Phase 5 keeps its full original scope, deliverables and acceptance criteria (P1-D4). Phase 4's renewal deep-links (P4-F6) point at this catalogue's service pages |
 | Data | Procedures are public information. Each published fact carries a citation to an official source (a legal text in the official journal, or an official government page), with the date it was last verified. Nothing is published without a source, and no source is invented |
-| Status | **In progress** — weeks 1–2 built on 27 Nov 2026: catalogue schema, editorial workflow with four-eyes approval and signed versions, read API, search with Arabic normalisation, error reports ([01](01-catalogue-and-editorial-workflow.md)). Then the deployment wiring ([01 §8](01-catalogue-and-editorial-workflow.md)) and the public pages, generated from the signed content ([02](02-public-pages.md)); search and error reports ([03](03-search-and-error-reports.md)); integrity monitoring and freshness ([04](04-integrity-and-freshness.md)); the content QA checklist, link checking and the accessibility audit ([05](05-content-quality-links-and-accessibility.md)); the directory served in a cell, rebuilt on publication, behind the gateway under one origin with the web app, with its chart and staging application ([06](06-serving-the-directory.md)). Next: the editors' screens; then curation of the procedures |
+| Status | **In progress** — weeks 1–2 built on 27 Nov 2026: catalogue schema, editorial workflow with four-eyes approval and signed versions, read API, search with Arabic normalisation, error reports ([01](01-catalogue-and-editorial-workflow.md)). Then the deployment wiring ([01 §8](01-catalogue-and-editorial-workflow.md)) and the public pages, generated from the signed content ([02](02-public-pages.md)); search and error reports ([03](03-search-and-error-reports.md)); integrity monitoring and freshness ([04](04-integrity-and-freshness.md)); the content QA checklist, link checking and the accessibility audit ([05](05-content-quality-links-and-accessibility.md)); the directory served in a cell, rebuilt on publication, behind the gateway under one origin with the web app, with its chart and staging application ([06](06-serving-the-directory.md)); the editors' screens in the staff deployment of the web app, tested end to end against the staff realm ([07](07-editors-screens.md)). Next: curation of the procedures, which needs the official sources and the content team |
 
 ## 1. Original Phase 5 specification (Phase 0 §19, word for word)
 
@@ -77,10 +77,19 @@
 | 3 | Public pages with static generation (D3, A2) in ar/fr/en; search with Arabic normalisation (D4, A3); office locator (F2) | accessibility checks; search tests in Arabic and French |
 | 4–5 | Curation of ≥ 60 procedures with citations (D5); link checking (T2); content QA checklist (T1); integrity monitoring (SEC3) | AC1, AC2 |
 
-## 5. Completion estimate (28 Nov 2026, after weeks 1–3, the integrity monitor, the QA, link and accessibility checks, and the directory behind the gateway)
+## 5a. Update, 3 Dec 2026
+
+Curation has started. The registers live in their own documents:
+- the official documentation acquisition register ([08](08-documentation-acquisition-register.md));
+- the evidence for each of the 60 procedures ([09](09-procedure-evidence-register.md));
+- the task, blocker, decision and test registers, with the completion assessment ([10](10-phase-5-registers.md)).
+
+D5 moves from 0 to 25 % (23 drafts of 60, none published). F2 stays at 75 % (19 offices, one institution, one governorate). **Phase 5: about 86 % (26.75 of 31). Neither acceptance criterion is met.** An engineering estimate, not an acceptance decision.
+
+## 5. Completion estimate (30 Nov 2026, after weeks 1–3, the integrity monitor, the QA, link and accessibility checks, the directory behind the gateway and the editors' screens)
 
 Each of the 31 work items of §1 (objective, dependency, time, budget and risk lines excluded) scored by what is built
-**and tested**: 0, 25, 50, 75 or 100 %. **Phase 5: about 85 %** (26.25 of 31), counted the same way as Phases 3 and 4.
+**and tested**: 0, 25, 50, 75 or 100 %. **Phase 5: about 86 %** (26.5 of 31), counted the same way as Phases 3 and 4.
 The count flatters the phase: **neither acceptance criterion is met**, and its main deliverable is not started — no
 procedure has been curated yet (AC1 needs 60 with 100 % citation coverage; AC2 a median last-verified age under
 90 days). An engineering estimate, not an acceptance decision.
@@ -88,15 +97,15 @@ procedure has been curated yet (AC1 needs 60 with 100 % citation coverage; AC2 a
 | Item | Done | What is missing |
 |---|---|---|
 | D1 data model | 100% | — |
-| D2 editorial back office, four-eyes | 75% | API and rules done; the editors' screens (with the Workspace, Phase 6, or a minimal page) |
+| D2 editorial back office, four-eyes | 100% | API and rules (doc 01); the editors' screens in the web app's editor mode, signed in with a security key through the staff realm, the whole journey (draft, four-eyes approval signed in the HSM, publication, error reports, new version) tested in Chromium ([07](07-editors-screens.md)) |
 | D3 public pages (SEO) | 100% | generated from the signed content, with sitemap, alternates, schema.org ([02](02-public-pages.md)); served and rebuilt on publication; routed by the gateway under one origin with the web app's search and report; deployed by its chart in the k3s rehearsal, with the staging application ready ([06](06-serving-the-directory.md)). A staging cell to deploy to comes with the hosting provider, as for every component |
 | D4 search | 100% | API with Arabic normalisation; the search page in the web app, without scripts too ([03](03-search-and-error-reports.md)) |
-| D5 ≥ 60 procedures with citations | 0% | weeks 4–5; needs official sources read one by one (X-04) and the content team for approval (Q5-1) |
+| D5 ≥ 60 procedures with citations | 25% | **3 Dec 2026:** 23 of 60 drafted from official sources read by hand (15 Ministry of Finance, 8 Ministry of Justice), 100 % cited, content QA clean, loaded through the editors' API in the end-to-end test; 4 blocked (sources that contradict themselves or are out of date); none approved or published. The other 33: 30 are on official hosts the build environment cannot reach (B-02). Evidence: [08](08-documentation-acquisition-register.md), [09](09-procedure-evidence-register.md), [10](10-phase-5-registers.md) |
 | A1 pg-public | 100% | own schema, migrations, connection; dev cell, chart and k3s rehearsal wired and passing on GitHub (nightly, PR #25) ([01 §8](01-catalogue-and-editorial-workflow.md)). Staging nodes come with the provider |
 | A2 static generation | 100% | — (the generator, failing closed; the served site rebuilt when the published set changes, the last good site kept when a build is refused, [06](06-serving-the-directory.md)) |
 | A3 FTS + Arabic normalisation | 100% | — |
 | F1 service pages | 100% | steps, documents, fees, offices, hours, sources, last verified ([02 §3](02-public-pages.md)) |
-| F2 office locator | 75% | the offices page by governorate with map links, the editors' office API; no office is curated yet (Q5-3) |
+| F2 office locator | 75% | the offices page by governorate with map links, the editors' office API. **3 Dec 2026:** 19 Tunis tax offices curated from the Ministry of Finance's directory and loaded through the API; the courts, the other institutions and the other governorates are not (Q5-3) |
 | F3 change history | 100% | — |
 | F4 report an error | 100% | the readers' form ([03](03-search-and-error-reports.md)) and the editors' list and decisions ([04 §5](04-integrity-and-freshness.md)); the screens come with the back office (D2) |
 | DB1–DB6 | 100% each | — |

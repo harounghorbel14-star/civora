@@ -7,7 +7,7 @@ import type { Realm, VerifiedToken } from './token-verifier';
  *
  * Each request carries a device signal, strongest first:
  *  - device-cookie: the web app (a backend-for-frontend) forwards a digest of its long-lived device cookie and the
- *    browser's User-Agent. Trusted only from forwarding clients (CONTEXT_FORWARDING_CLIENTS, default civora-web) and
+ *    browser's User-Agent. Trusted only from forwarding clients (CONTEXT_FORWARDING_CLIENTS, default the web app's clients: civora-web, civora-staff-web) and
  *    only on DPoP-bound tokens, whose proof shows the request comes from that app's server;
  *  - device-key: any other DPoP client (the mobile app): its key thumbprint, which never leaves the device;
  *  - browser: otherwise, the browser family of the request (weakest; staff and test clients today).
@@ -36,7 +36,7 @@ export interface AdaptiveConfig {
 }
 
 export function loadAdaptiveConfig(env: NodeJS.ProcessEnv = process.env): AdaptiveConfig {
-  return { forwarders: new Set((env.CONTEXT_FORWARDING_CLIENTS ?? 'civora-web').split(',').map((s) => s.trim()).filter(Boolean)) };
+  return { forwarders: new Set((env.CONTEXT_FORWARDING_CLIENTS ?? 'civora-web,civora-staff-web').split(',').map((s) => s.trim()).filter(Boolean)) };
 }
 
 /** Browser and system family from a User-Agent, without versions: what a person recognises, and stable across updates. */

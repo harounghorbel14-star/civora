@@ -48,6 +48,7 @@ describe('adaptive controls: signals (ASVS V8.2.4; doc phase-3/15)', () => {
     assert.equal(resolveSignal(token({ sessionId: null }), {}, CFG, KEY), null);
     assert.equal(resolveSignal(token({ clientId: null }), {}, CFG, KEY), null);
     assert.deepEqual([...loadAdaptiveConfig({ CONTEXT_FORWARDING_CLIENTS: 'a, b' }).forwarders], ['a', 'b']);
+    assert.deepEqual([...loadAdaptiveConfig({}).forwarders], ['civora-web', 'civora-staff-web'], 'by default, the web app\'s two clients');
   });
 });
 

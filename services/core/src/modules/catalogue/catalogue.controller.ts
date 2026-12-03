@@ -143,6 +143,13 @@ class SourceDto {
 export class CatalogueSourcesController {
   constructor(@Inject(CATALOGUE) private readonly catalogue: Catalogue | null) {}
 
+  @Get()
+  @ApiOperation({ summary: 'The registered sources, newest first (editor or approver): what a draft can cite' })
+  async list(@Req() req: IdentifiedRequest): Promise<unknown> {
+    if (!this.catalogue) throw new ServiceUnavailableException('The services directory is not available in this cell');
+    try { return await this.catalogue.sourcesForEditors(editor(req)); } catch (e) { rethrow(e); }
+  }
+
   @Post()
   @ApiOperation({ summary: 'Register a source (editor): an official page or a legal text with its JORT reference' })
   @ApiBody({ type: SourceDto })
@@ -248,6 +255,25 @@ export class CatalogueAdminController {
   private c(): Catalogue {
     if (!this.catalogue) throw new ServiceUnavailableException('The services directory is not available in this cell');
     return this.catalogue;
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'The work in progress (editor or approver): approved versions, versions in review, drafts, with the last review decision' })
+  async worklist(@Req() req: IdentifiedRequest): Promise<unknown> {
+    try { return await this.c().worklist(editor(req)); } catch (e) { rethrow(e); }
+  }
+
+  @Get('audit')
+  @ApiOperation({ summary: 'The editorial record, newest first (editor or approver): sources, offices, services and drafts saved, report decisions, workflow decisions; who and when' })
+  async audit(@Req() req: IdentifiedRequest): Promise<unknown> {
+    try { return await this.c().audit(editor(req)); } catch (e) { rethrow(e); }
+  }
+
+  @Get(':id/versions/:v')
+  @ApiOperation({ summary: 'One version in any state (editor or approver): the draft as PUT takes it, what is missing before review, the editorial log' })
+  async version(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('v') v: string): Promise<unknown> {
+    if (!/^[0-9]{1,4}$/.test(v) || !/^[0-9a-f-]{36}$/.test(id)) throw new NotFoundException();
+    try { return await this.c().editorVersion(editor(req), id, Number(v)); } catch (e) { rethrow(e); }
   }
 
   @Post()

@@ -18,16 +18,16 @@ repo="$(cd "$here/../../.." && pwd)"
 keycloak_image="docker.io/keycloak/keycloak@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332" # 26.8.1
 mail_image="docker.io/axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231" # v1.33.0 (2026-10-31)
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
 remove() { docker rm -fv kr-keycloak kr-db kr-mail >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
-cleanup() { [ -n "$core_pid" ] && kill "$core_pid" 2>/dev/null || true; [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null || true; [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
+cleanup() { [ -n "$core_pid" ] && kill "$core_pid" 2>/dev/null || true; [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null || true; [ -n "$editor_pid" ] && kill "$editor_pid" 2>/dev/null || true; [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
-# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms (all by default; the nightly workflow runs two halves in parallel).
-part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet}," == *",$1,"* ]]; }
+# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor (all by default; the nightly workflow runs them in parallel groups).
+part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
 echo "Realm files (Git):"
@@ -79,12 +79,14 @@ docker exec kr-db psql -qU civora_core -d civora_core -c "alter role civora_core
 stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready"
 # Phase 4 (doc phase-4/09): the wallet on, for the citizen web app's digital documents page. The demo issuer's key is
 # made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
-wallet_env=()
-if part wallet; then
+wallet_env=(); catalogue_env=()
+if part wallet || part editor; then
   hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1)
   [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
   mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
   hsm_pin=$(rnd 12); hsm_so=$(rnd 12)
+fi
+if part wallet; then
   SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
     --module "$hsm_module" --token-label civora-wallet --key-label demo-civil-registry-1 --key-id 01 --kid demo-civil-registry-1 \
     --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
@@ -100,6 +102,22 @@ select wallet.register_credential_type(
 SQL
   wallet_env=(WALLET_PUBLIC_URL=https://wallet.civora-cell.invalid WALLET_HSM_MODULE="$hsm_module" SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
   stamp "wallet on: demo issuer key made on SoftHSM by the ceremony script, issuer and a synthetic credential type registered"
+fi
+# Phase 5 (doc phase-5/07): the services directory for the editors' journey. Its own database with its own migrations
+# (pg-public in a cell), the application role reading it; the cell's content key made on SoftHSM by the same ceremony
+# script; the editors' institution is the test tenant (only its staff edit).
+if part editor; then
+  SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
+    --module "$hsm_module" --token-label civora-content --key-label catalogue-content-1 --key-id 0c --kid catalogue-content-1 \
+    --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
+  docker exec kr-db createdb -U civora_core civora_public
+  (cd "$repo/services/core" && DATABASE_URL="postgres://civora_core:$db_pw@127.0.0.1:$db_port/civora_public" node_modules/.bin/node-pg-migrate up \
+    --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_public --check-order >/dev/null)
+  docker exec kr-db psql -qU civora_core -d civora_public -c "revoke all on database civora_public from public; grant connect on database civora_public to civora_core_app" >/dev/null
+  catalogue_env=(CATALOGUE_DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_public" CATALOGUE_EDITOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
+    CATALOGUE_HSM_MODULE="$hsm_module" CATALOGUE_SIGNING_TOKEN=civora-content CATALOGUE_SIGNING_KEY_ID=0c CATALOGUE_SIGNING_KID=catalogue-content-1
+    SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
+  stamp "services directory on: its database migrated, the content key made on SoftHSM by the ceremony script"
 fi
 
 for _ in $(seq 1 90); do curl -sf --noproxy '*' "$kc/realms/civora-staff/.well-known/openid-configuration" >/dev/null && break; sleep 2; done
@@ -118,6 +136,11 @@ node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generate
 fs.writeFileSync(process.argv[1],k.privateKey.export({type:"pkcs8",format:"pem"}),{mode:0o600});
 fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),kid:"civora-web-1",use:"sig",alg:"ES256"}]}));' \
   "$work/web-client.pem" "$work/web-client.jwks.json"
+# The same for the staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07): its own key.
+node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generateKeyPairSync("ec",{namedCurve:"P-256"});
+fs.writeFileSync(process.argv[1],k.privateKey.export({type:"pkcs8",format:"pem"}),{mode:0o600});
+fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),kid:"civora-staff-web-1",use:"sig",alg:"ES256"}]}));' \
+  "$work/staff-web-client.pem" "$work/staff-web-client.jwks.json"
 echo "Live realms (after import and policy):"
 for p in citizens staff; do
   curl -sf --noproxy '*' -X POST -H "Authorization: Bearer $KC_ADMIN_TOKEN" "$kc/admin/realms/civora-$p/partial-export?exportClients=true&exportGroupsAndRoles=true" > "$work/$p.imported.json"
@@ -125,7 +148,7 @@ for p in citizens staff; do
   echo "  info civora-$p as imported, before policy: $before rule(s) not met (Keycloak's built-in defaults)"
   extra=(--smtp-host kr-mail --smtp-port 1025 --sms-sender simulated)
   [ "$p" = citizens ] && extra+=(--provisioner-secret-out "$work/provisioner.secret" --pairwise-out "$work/pairwise.json" --web-client-jwks "$work/web-client.jwks.json")
-  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret")
+  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret" --web-client-jwks "$work/staff-web-client.jwks.json")
   [ "$p" = staff ] && extra+=(--approved-keys "$approved")
   python3 "$repo/infra/keycloak/apply-realm-policy.py" --server "$kc" --realm "civora-$p" --profile "$p" --export "$work/$p.live.json" "${extra[@]}" | sed 's/^/  /'
   if out=$(python3 "$checker" "$work/$p.live.json" --profile "$p" --live --require-approved-keys --self-test); then
@@ -168,7 +191,7 @@ core_port=$(free_port)
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
@@ -182,6 +205,18 @@ if part web || part negative || part wallet; then
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$web/en" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL web app did not start"; tail -20 "$work/web.log"; exit 1; }  # bounded wait
   stamp "citizen web app up (Next.js, backend-for-frontend) at $web"
+fi
+# The same web app deployed for the cell operator's staff (APP_MODE=editor; doc phase-5/07): the staff realm, its own
+# client (civora-staff-web: private_key_jwt, PAR, DPoP) and key.
+if part editor; then
+  editor_port=$(free_port); editor="http://localhost:$editor_port"
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=editor APP_ORIGIN="$editor" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
+    OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$editor_port" -H 127.0.0.1) >"$work/editor.log" 2>&1 &
+  editor_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$editor/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL editor web app did not start"; tail -20 "$work/editor.log"; exit 1; }  # bounded wait
+  stamp "staff web app (editor mode) up at $editor"
 fi
 
 echo "Journeys in ${LOCALES:-ar,fr,en} and security checks, in Chromium with virtual authenticators, and the core:"
@@ -211,6 +246,9 @@ part wallet && echo "Digital documents in the citizen web app (Phase 4): the off
 part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" REPO_DIR="$repo" \
   STEP_UP_MAX_AGE_SECONDS=30 ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/wallet.cjs" || fail=1; }
+part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"
+part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" EDITOR_URL="$editor" \
+  ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \
   WEB_CLIENT_KEY_FILE="$work/web-client.pem" \

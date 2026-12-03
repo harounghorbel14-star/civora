@@ -49,6 +49,8 @@ export interface Session {
   /** Verifier mode (P4-D3): this staff member's open requests (for their QR codes) and the last outcome, shown once. */
   verifierRequests?: Record<string, { authorizationRequest: string; expiresAt: string }>;
   verifierOutcome?: { id: string; body: unknown };
+  /** Editors (P5-D2): a draft the core refused, kept to fill the form again once (never in a URL). */
+  editorDraft?: { target: string; text: string };
 }
 
 /** Recovery R4 in this browser (doc phase-3/16): the e-mailed link's attempt and token, kept server-side (never in a page). */

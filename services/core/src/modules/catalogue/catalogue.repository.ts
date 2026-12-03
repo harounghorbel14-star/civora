@@ -96,6 +96,12 @@ export class CatalogueRepository {
       .map((r) => ({ id: r.id, kind: r.kind, title: r.title, publisher: r.publisher, url: r.url, jortReference: r.jort_reference, language: r.language, accessedOn: String(r.accessed_on instanceof Date ? r.accessed_on.toISOString().slice(0, 10) : r.accessed_on) }));
   }
 
+  /** The registered sources, newest first, for the editors citing them (P5-D2). */
+  async allSources(limit: number): Promise<{ id: string; kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }[]> {
+    return (await this.q('select * from catalogue.source_ref order by accessed_on desc, title, id limit $1', [limit]))
+      .map((r) => ({ id: r.id, kind: r.kind, title: r.title, publisher: r.publisher, url: r.url, jortReference: r.jort_reference, language: r.language, accessedOn: String(r.accessed_on instanceof Date ? r.accessed_on.toISOString().slice(0, 10) : r.accessed_on) }));
+  }
+
   /** P5-API2 / P5-F2: offices, optionally by governorate. */
   async offices(governorate?: string): Promise<Record<string, unknown>[]> {
     // Each office with the official source it is listed from (P5-F2: every fact cited); its id is what drafts cite.
@@ -158,15 +164,16 @@ export class CatalogueRepository {
     return c ? { canonical: c, signature: r[0].signature } : null;
   }
 
-  async addSource(s: { kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }): Promise<string> {
-    return (await this.q<{ id: string }>('select catalogue.add_source($1, $2, $3, $4, $5, $6, $7) as id', [s.kind, s.title, s.publisher, s.url, s.jortReference, s.language, s.accessedOn]))[0]!.id;
+  /** A source, recorded with the editor who registered it (editorial log, P5-SEC1). */
+  async addSource(s: { kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }, actor: string): Promise<string> {
+    return (await this.q<{ id: string }>('select catalogue.add_source($1, $2, $3, $4, $5, $6, $7, $8) as id', [s.kind, s.title, s.publisher, s.url, s.jortReference, s.language, s.accessedOn, actor]))[0]!.id;
   }
 
   /** An office as an official page lists it (P5-F2, P5-DB5); the database checks the source and the coordinates. */
   async addOffice(o: { code: string; name: unknown; institution: unknown; governorate: string; address: unknown; latitude: number | null; longitude: number | null;
-    hours: unknown; sourceId: string; lastVerifiedOn: string }): Promise<string> {
-    return (await this.q<{ id: string }>('select catalogue.add_office($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as id',
-      [o.code, o.name, o.institution, o.governorate, o.address, o.latitude, o.longitude, o.hours ?? null, o.sourceId, o.lastVerifiedOn]))[0]!.id;
+    hours: unknown; sourceId: string; lastVerifiedOn: string }, actor: string): Promise<string> {
+    return (await this.q<{ id: string }>('select catalogue.add_office($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) as id',
+      [o.code, o.name, o.institution, o.governorate, o.address, o.latitude, o.longitude, o.hours ?? null, o.sourceId, o.lastVerifiedOn, actor]))[0]!.id;
   }
 
   /** Readers' error reports, newest first (P5-F4): the code and version they are about, the message, the decision. */
@@ -176,6 +183,21 @@ export class CatalogueRepository {
 
   async decideErrorReport(id: string, actor: string, decision: 'accepted' | 'rejected', note: string | null): Promise<void> {
     await this.q('select catalogue.decide_error_report($1, $2, $3, $4)', [id, actor, decision, note]);
+  }
+
+  /** The editorial record, newest first: changes (sources, offices, services, drafts, report decisions) and workflow decisions. */
+  async audit(limit: number): Promise<Record<string, unknown>[]> {
+    return this.q('select at, actor, action, target, detail from catalogue.editorial_audit($1)', [limit]);
+  }
+
+  /** The work in progress for the editors' screens (P5-D2): drafts, versions in review, approved versions. */
+  async worklist(limit: number): Promise<Record<string, unknown>[]> {
+    return this.q('select * from catalogue.editor_worklist($1)', [limit]);
+  }
+
+  /** One version in any state, with its draft as PUT takes it and its editorial log; null when there is none. */
+  async editorVersion(serviceId: string, version: number): Promise<Record<string, unknown> | null> {
+    return (await this.q<{ v: Record<string, unknown> | null }>('select catalogue.editor_version($1, $2) as v', [serviceId, version]))[0]?.v ?? null;
   }
 
   async close(): Promise<void> {

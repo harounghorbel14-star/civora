@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -165,6 +165,82 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
       'the reasons stay readable on the QA route (problem responses never echo messages)');
   });
 
+  it('the editors\' screens read the work in progress (P5-D2): worklist, one version with its draft and log, the sources; the published one is not in the list', async () => {
+    const list = await http('GET', '/v1/admin/services', await editor());
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    const rows = (list.body as { code: string; version: number; state: string; last_decision: string | null }[]).filter((r) => r.code.startsWith('TN-TST-'));
+    assert.ok(rows.some((r) => r.code === 'TN-TST-009' && r.version === 1 && r.state === 'in-review' && r.last_decision === 'submitted'), JSON.stringify(rows));
+    assert.ok(!rows.some((r) => r.code === 'TN-TST-002' && r.version === 1), 'a published version is not work in progress');
+    const blocked = rows.find((r) => r.code === 'TN-TST-009') as unknown as { service_id: string };
+    const v = await http('GET', `/v1/admin/services/${blocked.service_id}/versions/1`, await approver());
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    assert.equal(v.body.state, 'in-review');
+    assert.deepEqual(v.body.missing, [], 'complete for the database (the QA is what blocks it)');
+    assert.equal(v.body.draft.change_note, 'incomplete');
+    assert.deepEqual(v.body.draft.requirements.map((r: { kind: string; source_ids: string[] }) => `${r.kind}:${r.source_ids.join()}`), [`document:${sourceId}`, `fee:${sourceId}`, `step:${sourceId}`]);
+    assert.deepEqual(v.body.reviews.map((r: { decision: string }) => r.decision), ['submitted']);
+    // The approver sends it back: it is a draft again, with the comment on the worklist and in the log.
+    assert.equal((await http('POST', `/v1/admin/services/${blocked.service_id}/versions/1:request-changes`, await approver(), { comment: 'Le montant des frais manque.' })).status, 200);
+    const again = (await http('GET', '/v1/admin/services', await editor())).body.find((r: { code: string }) => r.code === 'TN-TST-009');
+    assert.equal(again.state, 'draft');
+    assert.equal(again.last_decision, 'changes-requested');
+    assert.equal(again.last_comment, 'Le montant des frais manque.');
+    // The editor fixes the draft (the shape the version route gave is what PUT takes) and it reads back.
+    const fixed = { ...v.body.draft, summary: ar('ملخص بالعربية', 'Résumé corrigé'),
+      requirements: v.body.draft.requirements.map((r: { kind: string }) => (r.kind === 'fee' ? { ...r, amount_tnd: 2 } : r)) };
+    assert.equal((await http('PUT', `/v1/admin/services/${blocked.service_id}/versions/1`, await editor(), fixed)).status, 200);
+    assert.equal((await http('GET', `/v1/admin/services/${blocked.service_id}/versions/1/qa`, await editor())).body.findings.filter((f: { severity: string }) => f.severity === 'block').length, 0);
+    const published = await http('GET', `/v1/admin/services/${serviceId}/versions/1`, await editor());
+    assert.equal(published.body.state, 'published');
+    assert.deepEqual(published.body.reviews.map((r: { decision: string }) => r.decision), ['submitted', 'approved', 'published']);
+    // The sources a draft can cite.
+    const sources = await http('GET', '/v1/admin/sources', await editor());
+    assert.equal(sources.status, 200);
+    assert.ok(sources.body.some((x: { id: string; url: string }) => x.id === sourceId && x.url === 'https://example.invalid/catalogue-e2e'));
+    // Not for anyone else: a citizen, staff of another institution, staff without a catalogue role; and no such version.
+    for (const who of [await sign(`citizen-${randomUUID()}`), await sign(`staff-${randomUUID()}`, { tenant: randomUUID(), roles: ['catalogue-editor'] }),
+      await sign(`staff-${randomUUID()}`, { tenant: OPERATOR, roles: [] })]) {
+      assert.equal((await http('GET', '/v1/admin/services', who)).status, 403);
+      assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/1`, who)).status, 403);
+      assert.equal((await http('GET', '/v1/admin/sources', who)).status, 403);
+    }
+    assert.equal((await http('GET', `/v1/admin/services/${serviceId}/versions/99`, await editor())).status, 404);
+    assert.equal((await http('GET', '/v1/admin/services', undefined)).status, 401);
+  });
+
+  it('the curated procedures (P5-D5) load as drafts through the editors\' API: sources registered once, every draft accepted, nothing blocking on the server\'s QA', async () => {
+    const { loadCuration, readCuration } = await import('../../tools/load-curation');
+    let root = __dirname;
+    while (!existsSync(join(root, 'pnpm-workspace.yaml'))) root = dirname(root);
+    const files = readCuration(join(root, 'content', 'tn', 'curation'));
+    const token = await editor();
+    const call = (method: string, path: string, body?: unknown) => http(method, path, token, body);
+    const report = await loadCuration(files, call);
+    const codes = files.flatMap((f) => f.procedures).map((p) => p.code);
+    assert.deepEqual(report.refused, [], JSON.stringify(report));
+    assert.deepEqual(report.created, codes);
+    assert.equal(report.sources, files.flatMap((f) => f.sources).length);
+    const officeCodes = files.flatMap((f) => f.offices ?? []).map((o) => o.code);
+    assert.deepEqual(report.offices.created, officeCodes);
+    // Loading again changes nothing: the sources keep their identifiers, the procedures and offices already exist.
+    const again = await loadCuration(files, call);
+    assert.deepEqual([again.created, again.existing], [[], codes]);
+    assert.deepEqual([again.offices.created, again.offices.existing, again.refused], [[], officeCodes, []]);
+    const offices = (await http('GET', '/v1/offices')).body as { code: string; source: { url: string } }[];
+    const officialUrl = new Map(files.flatMap((f) => f.sources).map((s) => [s.key, s.url]));
+    for (const o of files.flatMap((f) => f.offices ?? [])) assert.equal(offices.find((x) => x.code === o.code)?.source.url, officialUrl.get(o.source), o.code);
+    const list = (await http('GET', '/v1/admin/services', await editor())).body as { code: string; service_id: string; state: string }[];
+    for (const code of codes) {
+      const row = list.find((r) => r.code === code);
+      assert.equal(row?.state, 'draft', code);
+      const qa = await http('GET', `/v1/admin/services/${row!.service_id}/versions/1/qa`, await editor());
+      assert.deepEqual(qa.body.findings.filter((f: { severity: string }) => f.severity === 'block'), [], `${code}: ${JSON.stringify(qa.body.findings)}`);
+      assert.equal((await http('GET', `/v1/services/${code}`)).status, 404, `${code}: a draft is not published`);
+    }
+    // Blocked items are never loaded.
+    for (const b of files.flatMap((f) => f.blocked)) assert.ok(!list.some((r) => r.code === b.code), b.code);
+  });
+
   it('the public page carries steps, documents, fees, sources, last verified; its signature verifies with the published key (P5-F1, SEC3)', async () => {
     const p = await http('GET', '/v1/services/test-extract');
     assert.equal(p.status, 200);
@@ -228,12 +304,15 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     assert.equal((await http('POST', '/v1/admin/offices', await editor(), { ...office, source_id: 'not-a-uuid' })).status, 400);
     const r = await http('POST', '/v1/admin/offices', await editor(), office);
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await http('POST', '/v1/admin/offices', await editor(), office)).status, 409, 'an office code is registered once');
     const list = (await http('GET', '/v1/offices?governorate=Tunis')).body as Record<string, any>[];
-    assert.equal(list.length, 1);
-    assert.equal(list[0]!.id, r.body.id);
-    assert.equal(list[0]!.last_verified_on, '2026-11-22', 'the date as stored, not the day before');
-    assert.equal(list[0]!.source.url, 'https://example.invalid/catalogue-e2e');
-    assert.match(list[0]!.source.accessed_on, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(list.every((o) => o.governorate === 'Tunis'));
+    const mine = list.filter((o) => o.code === office.code);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0]!.id, r.body.id);
+    assert.equal(mine[0]!.last_verified_on, '2026-11-22', 'the date as stored, not the day before');
+    assert.equal(mine[0]!.source.url, 'https://example.invalid/catalogue-e2e');
+    assert.match(mine[0]!.source.accessed_on, /^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('the static public pages built from this core: signatures from the HSM verified, every published version, nothing else (P5-D3, A2)', async () => {
@@ -274,5 +353,22 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
       await owner.end();
     }
     assert.equal((await monitor.runOnce()).failures.length, 0, 'restored');
+  });
+  it('every editorial change is attributable (P5-SEC1): sources, services, drafts saved, workflow decisions and report decisions, with who and when; not for others', async () => {
+    const r = await http('GET', '/v1/admin/services/audit', await approver());
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const rows = r.body as { at: string; actor: string; action: string; target: string; detail: Record<string, unknown> | null }[];
+    const actions = new Set(rows.map((x) => x.action));
+    for (const a of ['source-registered', 'office-registered', 'service-created', 'draft-saved', 'version-submitted', 'version-approved', 'version-published', 'version-changes-requested', 'error-report-decided']) {
+      assert.ok(actions.has(a), `${a} is in the record: ${[...actions].join(', ')}`);
+    }
+    assert.ok(rows.every((x) => /^[0-9a-f-]{36}$/.test(x.actor) && !Number.isNaN(Date.parse(x.at))), 'every entry names its actor and its time');
+    assert.ok(rows.some((x) => x.action === 'source-registered' && x.detail?.url === 'https://example.invalid/catalogue-e2e'), 'the source registered at the start is in the record with its address');
+    assert.ok(rows.some((x) => x.action === 'version-changes-requested' && x.detail?.comment === 'Le montant des frais manque.'), 'a request for changes keeps its comment');
+    const times = rows.map((x) => Date.parse(x.at));
+    assert.deepEqual(times, [...times].sort((a, b) => b - a), 'newest first');
+    for (const who of [await sign(`citizen-${randomUUID()}`), await sign(`staff-${randomUUID()}`, { tenant: OPERATOR, roles: [] })]) {
+      assert.equal((await http('GET', '/v1/admin/services/audit', who)).status, 403);
+    }
   });
 });

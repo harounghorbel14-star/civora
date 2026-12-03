@@ -130,13 +130,13 @@ export class Catalogue {
   /** Editors register the sources they cite (official pages and legal texts). */
   async addSource(e: Editor, src: { kind: string; title: string; publisher: string; url: string; jortReference: string | null; language: string; accessedOn: string }): Promise<string> {
     this.require(e, ROLES.editor);
-    return this.repo.addSource(src);
+    return this.repo.addSource(src, e.personId);
   }
 
   /** Editors register the offices that procedures send people to, each from an official source (P5-F2). */
   async addOffice(e: Editor, o: Parameters<CatalogueRepository['addOffice']>[0]): Promise<string> {
     this.require(e, ROLES.editor);
-    return this.repo.addOffice(o);
+    return this.repo.addOffice(o, e.personId);
   }
 
   /** The readers' error reports, for the operator's editors (P5-F4). Nothing in them identifies the reader. */
@@ -162,6 +162,37 @@ export class Catalogue {
     if (this.cfg.editorTenant !== null && e.tenantId !== this.cfg.editorTenant) throw new CatalogueError('forbidden', 'only the cell operator\'s staff edit the catalogue');
   }
 
+  /** Editors and approvers both read the work in progress; anyone else is refused (P5-SEC1). */
+  private requireEditorial(e: Editor): void {
+    this.require(e, e.roles.includes(ROLES.editor) ? ROLES.editor : ROLES.approver);
+  }
+
+  /** The editors' worklist (P5-D2): what waits for an approver first, then drafts. */
+  async worklist(e: Editor, limit = 100): Promise<Record<string, unknown>[]> {
+    this.requireEditorial(e);
+    return this.repo.worklist(limit);
+  }
+
+  /** One version for the editors, in any state: the draft to edit, what is missing before review, the editorial log. */
+  async editorVersion(e: Editor, serviceId: string, version: number): Promise<Record<string, unknown>> {
+    this.requireEditorial(e);
+    const v = await this.repo.editorVersion(serviceId, version);
+    if (!v) throw new CatalogueError('not-found', 'no such version');
+    return v;
+  }
+
+  /** The editorial record (P5-SEC1): who changed what and when, for the editors, approvers and the operator's auditors. */
+  async audit(e: Editor, limit = 200): Promise<Record<string, unknown>[]> {
+    this.requireEditorial(e);
+    return this.repo.audit(limit);
+  }
+
+  /** The registered sources, for the editors citing them in a draft. */
+  async sourcesForEditors(e: Editor, limit = 500): Promise<Awaited<ReturnType<CatalogueRepository['allSources']>>> {
+    this.requireEditorial(e);
+    return this.repo.allSources(limit);
+  }
+
   async create(e: Editor, code: string, slug: string, category: string, draft: unknown): Promise<string> {
     this.require(e, ROLES.editor);
     return this.repo.createService(code, slug, category, e.personId, draft);
@@ -184,8 +215,7 @@ export class Catalogue {
 
   /** The content QA checklist (P5-T1) for one version: what blocks its approval and what the reviewers confirm by eye. */
   async qa(e: Editor, serviceId: string, version: number): Promise<{ findings: Finding[]; checklist: typeof CHECKLIST }> {
-    if (!e.roles.includes(ROLES.editor) && !e.roles.includes(ROLES.approver)) this.require(e, ROLES.editor);
-    this.require(e, e.roles.includes(ROLES.editor) ? ROLES.editor : ROLES.approver);
+    this.requireEditorial(e);
     const canonical = await this.repo.canonical(serviceId, version);
     if (!canonical) throw new CatalogueError('not-found', 'no such version');
     return { findings: await this.findings(canonical), checklist: CHECKLIST };
