@@ -3,7 +3,9 @@
 global_rules:
   - id: civora-defaults
     plugins:
-      client-control: { max_body_size: 1048576 }     # 1 MiB; uploads go to object storage with pre-signed URLs
+      # The ceiling: 10.5 MiB, for case documents only (a 10 MB file and its multipart framing, Phase 6 doc 03). Every
+      # other route sets 1 MiB below. A global rule runs before the route's plugins, so the route cannot raise it.
+      client-control: { max_body_size: 11010048 }
       request-id: { header_name: X-Request-Id, include_in_response: true, algorithm: uuid }
       response-rewrite:
         headers:
@@ -18,6 +20,7 @@ routes:
     methods: [GET, HEAD]
     # Every public route has a limit (Phase 3 doc 11 §5); probes inside the cell reach the pods directly.
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   # --- Identity provider (Phase 3 doc 03, R-P3-6): Keycloak's public endpoints only through the gateway. ---
@@ -30,6 +33,7 @@ routes:
     vars: [["uri", "~~", "^/realms/[^/]+/login-actions/"]]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 20, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@KEYCLOAK@": 1 } }
   - id: keycloak-token
@@ -38,6 +42,7 @@ routes:
     vars: [["uri", "~~", "^/realms/[^/]+/protocol/openid-connect/token$"]]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@KEYCLOAK@": 1 } }
   - id: keycloak-public
@@ -45,12 +50,14 @@ routes:
     methods: [GET, HEAD, POST]
     priority: 10
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@KEYCLOAK@": 1 } }
   - id: keycloak-resources
     uri: /resources/*                # login page styles and scripts
     methods: [GET, HEAD]
     plugins:                         # a login page loads about 15 resources; generous for many people behind one address
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@KEYCLOAK@": 1 } }
   # Citizen registration is public (no token yet) and answers the same for every address; bounded per client address
@@ -60,6 +67,7 @@ routes:
     methods: [POST]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 10, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   # Account recovery is public (the person cannot sign in) and leads to the national eID: few attempts per address.
@@ -68,6 +76,7 @@ routes:
     methods: [POST]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 10, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   # Customer access to the status page (Phase 3 P3-R2) is public (no account) and answers the same for every reference;
@@ -78,6 +87,7 @@ routes:
     methods: [POST]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 20, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   # --- Government Services Directory (Phase 5 docs 03 and 06): one origin for the static pages and the web app. ---
@@ -91,6 +101,7 @@ routes:
     methods: [GET, HEAD]
     priority: 10
     plugins:                         # a page and its stylesheet; generous for many people behind one address
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       response-rewrite: { headers: { set: { Referrer-Policy: strict-origin-when-cross-origin } } }
     upstream: { type: roundrobin, nodes: { "@DIRECTORY@": 1 } }
@@ -99,6 +110,7 @@ routes:
     methods: [GET, HEAD]
     priority: 20
     plugins:                         # each search asks the core
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       response-rewrite: { headers: { set: { Referrer-Policy: same-origin } } }
     upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
@@ -108,6 +120,7 @@ routes:
     methods: [POST]
     priority: 20
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 10, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       response-rewrite: { headers: { set: { Referrer-Policy: same-origin } } }
     upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
@@ -115,12 +128,31 @@ routes:
     uri: /_next/static/*             # the web app's styles and scripts (content-hashed file names)
     methods: [GET, HEAD]
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@WEB@": 1 } }
+  # Case documents (Phase 6 week 3, P6-F2): the applicant's file goes to the core, which scans it for malware before
+  # anything is stored and encrypts it (P6-SEC4). The one route above 1 MiB; few uploads per client address.
+  - id: case-documents
+    uri: /v1/cases/*
+    methods: [POST]
+    vars: [["uri", "~~", "^/v1/cases/[^/]+/documents$"]]
+    priority: 20
+    plugins:
+      openid-connect:
+        client_id: b2b-test
+        client_secret: "@CLIENT_SECRET@"
+        discovery: "@ISSUER@/.well-known/openid-configuration"
+        bearer_only: true
+        use_jwks: true
+        realm: civora
+      limit-count: { count: 20, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   - id: api-v1
     uri: /v1/*
     methods: [GET, POST, PUT, PATCH, DELETE]
     plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
       openid-connect:                # access tokens from the cell's Keycloak, checked against its signing keys
         client_id: b2b-test
         client_secret: "@CLIENT_SECRET@"

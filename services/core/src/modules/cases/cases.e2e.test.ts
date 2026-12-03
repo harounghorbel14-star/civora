@@ -1,13 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
+import { EICAR } from '../../common/malware-scanner';
 import { EngineCaseStatusDirectory } from './case-status';
 
 /**
@@ -27,7 +28,7 @@ const TRANSCRIPTION = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: '1990-01-31', birthMunicipality: 'Synthetic Town', copies: 1, delivery: 'pickup' };
 
-describe('cases API, end to end (Phase 6 weeks 1 and 2)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('cases API, end to end (Phase 6 weeks 1 to 3)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -40,6 +41,8 @@ describe('cases API, end to end (Phase 6 weeks 1 and 2)', { skip: !adminUrl && '
   const unit = { northBranch: randomUUID(), northTeam: randomUUID(), south: randomUUID(), b: randomUUID() };
   let dbUrl = '';
   let appDbUrl = '';
+  // Documents (week 3): objects on the filesystem, the EICAR-only test stand-in for the scanner, an ephemeral KEK.
+  const objectDir = mkdtempSync(join(tmpdir(), 'objects-'));
 
   before(async () => {
     dbName = `cases_e2e_${Date.now()}_${process.pid}`;
@@ -66,7 +69,8 @@ describe('cases API, end to end (Phase 6 weeks 1 and 2)', { skip: !adminUrl && '
     sign = (sub, staff) => new SignJWT({ typ: 'Bearer', ...(staff ? { tenant_id: staff.tenant, realm_access: { roles: staff.roles } } : {}) })
       .setProtectedHeader({ alg: 'ES256', kid: 'e2e' }).setIssuer(staff ? STAFF : CITIZENS).setAudience('civora-core').setSubject(sub)
       .setIssuedAt().setExpirationTime('5m').sign(privateKey);
-    Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS, OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json') });
+    Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS, OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'),
+      OBJECT_STORE: 'filesystem', OBJECT_STORE_DIR: objectDir, MALWARE_SCANNER: 'eicar-test-only' });
     const { createApp } = await import('../../app.factory');
     app = await createApp({ logger: false });
     await app.listen(0, '127.0.0.1');
@@ -331,5 +335,119 @@ describe('cases API, end to end (Phase 6 weeks 1 and 2)', { skip: !adminUrl && '
     } finally {
       await pool.end();
     }
+  });
+
+  it('documents (P6-F2, P6-SEC4): scanned first, typed by content, encrypted at rest, checked on the way out; the checklist', async () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('synthetic image, not a real document '.repeat(8))]);
+    const PDF = Buffer.from('%PDF-1.7\n% synthetic test file, not a real document\n%%EOF\n');
+    const upload = async (id: string, token: string | undefined, documentCode: string | undefined, file?: { bytes: Buffer; name: string; type?: string }) => {
+      const fd = new FormData();
+      if (documentCode !== undefined) fd.append('documentCode', documentCode);
+      if (file) fd.append('file', new Blob([new Uint8Array(file.bytes)], { type: file.type ?? 'application/octet-stream' }), file.name);
+      const res = await fetch(`${base}/v1/cases/${id}/documents`, { method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {}, body: fd });
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : undefined };
+    };
+    const download = (id: string, docId: string, token: string) => fetch(`${base}/v1/cases/${id}/documents/${docId}`, { headers: { authorization: `Bearer ${token}` } });
+
+    const opened = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE, jurisdiction: 'TN-11' } });
+    assert.equal(opened.status, 201);
+    const id = opened.body.id as string;
+    const before = (await call(`/v1/cases/${id}`, t.citizen)).body;
+    assert.equal(before.canAddDocuments, true);
+    assert.deepEqual(before.checklist.items.map((i: { code: string; required: boolean; provided: number }) => [i.code, i.required, i.provided]),
+      [['applicant-id', true, 0], ['proof-of-relationship', false, 0]]);
+    assert.deepEqual([before.checklist.missingRequired, before.checklist.complete], [['applicant-id'], false]);
+
+    // Who may upload, and what.
+    const png = { bytes: PNG, name: '../../etc/ID card.png', type: 'image/png' };
+    assert.equal((await upload(id, undefined, 'applicant-id', png)).status, 401);
+    assert.equal((await upload(id, t.handlerA, 'applicant-id', png)).status, 403, 'staff do not upload for the applicant');
+    assert.equal((await upload(id, t.other, 'applicant-id', png)).status, 404, 'another citizen\'s case does not exist for them');
+    assert.equal((await upload(randomUUID(), t.citizen, 'applicant-id', png)).status, 404);
+    assert.equal((await upload(id, t.citizen, 'birth-certificate', png)).status, 400, 'not a document of this case type');
+    assert.equal((await upload(id, t.citizen, undefined, png)).status, 400);
+    assert.equal((await upload(id, t.citizen, 'applicant-id')).status, 400, 'no file');
+    const text = await upload(id, t.citizen, 'applicant-id', { bytes: Buffer.from('just text, named as a PDF'), name: 'id.pdf', type: 'application/pdf' });
+    assert.equal(text.status, 415, 'typed by content, not by name or declared type');
+    assert.equal((await upload(id, t.citizen, 'applicant-id', { ...png, name: 'id\u0007.png' })).status, 400, 'a malformed part header (control character) is refused by the parser');
+    const big = await upload(id, t.citizen, 'applicant-id', { bytes: Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]), name: 'big.pdf' });
+    assert.equal(big.status, 413, 'at most 10 MB');
+
+    // Malware: refused, not stored, recorded.
+    const eicar = await upload(id, t.citizen, 'applicant-id', { bytes: Buffer.concat([PDF, EICAR]), name: 'id.pdf', type: 'application/pdf' });
+    assert.equal(eicar.status, 422);
+    const listObjects = (): string[] => {
+      const out: string[] = [];
+      const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else out.push(p); } };
+      walk(objectDir);
+      return out;
+    };
+    assert.deepEqual(listObjects(), [], 'nothing stored for a refused file, nor for the refused uploads above');
+
+    // A clean PNG.
+    const ok = await upload(id, t.citizen, 'applicant-id', png);
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.mediaType, 'image/png');
+    assert.equal(ok.body.sizeBytes, PNG.length);
+    assert.match(ok.body.sha256, /^[0-9a-f]{64}$/);
+    const objects = listObjects();
+    assert.equal(objects.length, 1);
+    assert.ok(objects[0]!.endsWith(join(tenantA, id, ok.body.id)), 'under the tenant\'s prefix');
+    const atRest = readFileSync(objects[0]!);
+    assert.equal(atRest.subarray(0, 4).toString(), 'CVE1', 'sealed');
+    assert.ok(!atRest.includes(PNG.subarray(0, 8)) && !atRest.includes(Buffer.from('synthetic image')), 'no plaintext at rest');
+
+    const after = (await call(`/v1/cases/${id}`, t.citizen)).body;
+    assert.deepEqual([after.checklist.missingRequired, after.checklist.complete], [[], true]);
+    assert.deepEqual(after.documents.map((d: { id: string; documentCode: string }) => [d.id, d.documentCode]), [[ok.body.id, 'applicant-id']]);
+    assert.ok(!('fileName' in after.documents[0]) && !('scanner' in after.documents[0]), 'the applicant\'s view is minimal');
+    assert.equal(after.version, before.version, 'a document does not change the case version');
+    assert.deepEqual(after.history.length, before.history.length, 'nor the public history');
+
+    // Download: the applicant and the office's staff; nobody else.
+    const mine = await download(id, ok.body.id, t.citizen!);
+    assert.equal(mine.status, 200);
+    assert.ok(Buffer.from(await mine.arrayBuffer()).equals(PNG));
+    assert.equal(mine.headers.get('content-type'), 'image/png');
+    assert.equal(mine.headers.get('content-disposition'), 'attachment; filename="applicant-id.png"', 'never the uploaded name');
+    assert.equal(mine.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(mine.headers.get('cache-control'), 'no-store');
+    assert.equal((await download(id, ok.body.id, t.handlerA!)).status, 200);
+    for (const who of ['southA', 'handlerB', 'other'] as const) assert.equal((await download(id, ok.body.id, t[who]!)).status, 404, who);
+    assert.equal((await download(id, randomUUID(), t.citizen!)).status, 404);
+
+    // Staff see the digest, the scanner and the cleaned file name; the history records the upload and the refusal.
+    const staff = (await call(`/v1/cases/${id}`, t.handlerA)).body;
+    assert.deepEqual([staff.documents[0].fileName, staff.documents[0].sha256, staff.documents[0].scanner], ['ID card.png', ok.body.sha256, 'eicar-test-only (not a scanner)']);
+    const docEvents = staff.history.filter((e: { transition: string }) => e.transition.startsWith('document-'));
+    assert.deepEqual(docEvents.map((e: { transition: string }) => e.transition), ['document-refused', 'document-added']);
+    assert.equal(docEvents[0].data.reason, 'malware');
+    assert.equal(docEvents[0].data.signature, 'Eicar-Test-Signature (test stand-in)');
+    assert.equal(docEvents[1].data.sha256, ok.body.sha256);
+    assert.equal(staff.chainIntact, true);
+
+    // A stored object that was altered is not served.
+    const flipped = Buffer.from(atRest);
+    flipped[flipped.length - 1] ^= 0x01;
+    writeFileSync(objects[0]!, flipped);
+    assert.equal((await download(id, ok.body.id, t.citizen!)).status, 503);
+    writeFileSync(objects[0]!, atRest);
+    assert.equal((await download(id, ok.body.id, t.citizen!)).status, 200);
+
+    // Only while submitted or waiting for the applicant (the correction loop).
+    assert.equal((await assignment(id, t.handlerA!, before.version)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'start-review', before.version + 1)).status, 200);
+    assert.equal((await upload(id, t.citizen, 'proof-of-relationship', { bytes: PDF, name: 'p.pdf' })).status, 409, 'in review');
+    assert.equal((await call(`/v1/cases/${id}`, t.citizen)).body.canAddDocuments, false);
+    assert.equal((await move(id, t.handlerA!, 'request-correction', before.version + 2, { reasonCode: 'illegible-document' })).status, 200);
+    const again = await upload(id, t.citizen, 'applicant-id', { bytes: PDF, name: 'id-again.pdf' });
+    assert.equal(again.status, 201, 'waiting for the applicant');
+    assert.equal(again.body.mediaType, 'application/pdf');
+    const last = (await call(`/v1/cases/${id}`, t.citizen)).body;
+    assert.equal(last.checklist.items[0].provided, 2);
+    assert.equal((await move(id, t.citizen!, 'resubmit', before.version + 3)).status, 200, 'a document does not move the version the applicant read');
+    assert.equal((await move(id, t.citizen!, 'withdraw', before.version + 4)).status, 200);
+    assert.equal((await upload(id, t.citizen, 'applicant-id', { bytes: PDF, name: 'late.pdf' })).status, 409, 'closed');
   });
 });

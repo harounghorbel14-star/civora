@@ -1,9 +1,12 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpException, HttpStatus, Inject, NotFoundException, Param, Post, Put, Query, Req,
-  ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+  Res, ServiceUnavailableException, UnprocessableEntityException, UnsupportedMediaTypeException, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { IdentityGuard, type IdentifiedRequest, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, CasesError } from './cases.repository';
 import { type Cases, staffActors } from './cases.service';
+import { MAX_DOCUMENT_BYTES } from './documents';
 import { CASES } from './tokens';
 
 class OpenCaseDto {
@@ -34,12 +37,23 @@ class AssignDto {
   @ApiPropertyOptional({ description: 'The member of the office to assign the case to (supervisor); omitted: the caller claims it (officer)' }) assignee?: string;
 }
 
+class DocumentUploadDto {
+  @ApiProperty({ example: 'id-card', description: 'A document of the case type (GET /v1/case-types, `documents`)' }) documentCode!: string;
+  @ApiProperty({ type: 'string', format: 'binary', description: 'PDF, JPEG or PNG, at most 10 MB, recognised by content. Scanned for malware before anything is stored' }) file!: unknown;
+}
+
+/** Multer's file in memory: only what the service reads. */
+interface UploadedDocument { buffer: Buffer; originalname?: string }
+
 function rethrow(e: unknown): never {
   if (e instanceof CasesError) {
     if (e.kind === 'not-found') throw new NotFoundException(e.message);
     if (e.kind === 'forbidden') throw new ForbiddenException(e.message);
     if (e.kind === 'conflict') throw new HttpException(e.message, HttpStatus.CONFLICT);
     if (e.kind === 'too-many') throw new HttpException(e.message, HttpStatus.TOO_MANY_REQUESTS);
+    if (e.kind === 'unavailable') throw new ServiceUnavailableException(e.message);
+    if (e.kind === 'unsupported') throw new UnsupportedMediaTypeException(e.message);
+    if (e.kind === 'refused') throw new UnprocessableEntityException(e.message);
     const errors = (e as CasesError & { errors?: string[] }).errors;
     throw new BadRequestException(errors ? { message: e.message, errors } : e.message);
   }
@@ -133,6 +147,32 @@ export class CasesController extends CasesBase {
   @ApiOperation({ summary: 'The citizen\'s own cases, newest first (P6-API4)' })
   async mine(@Req() req: IdentifiedRequest): Promise<unknown> {
     try { return await this.c().mine(await this.caller(req, 'citizen')); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/cases/:id/documents')
+  @ApiOperation({ summary: 'The applicant adds a document the case type lists, while the case is submitted or waiting for them (P6-F2). Scanned for malware first, '
+    + 'fail closed (P6-SEC4): 503 when the scan cannot run, 422 when the file is refused (recorded in the history, not stored), 415 when it is not a PDF, JPEG or PNG' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: DocumentUploadDto })
+  // In memory, one file, at most 10 MB (multer answers 413 above that); a few small fields.
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1, fields: 2, fieldSize: 200, parts: 3 } }))
+  async addDocument(@Req() req: IdentifiedRequest, @Param('id') id: string, @Body() body: DocumentUploadDto, @UploadedFile() file?: UploadedDocument): Promise<unknown> {
+    try { return await this.c().addDocument(await this.caller(req, 'citizen'), id, body ?? {}, file); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/cases/:id/documents/:documentId')
+  @ApiOperation({ summary: 'A document of a case, decrypted and checked against its recorded SHA-256, as an attachment: the applicant, or staff who may see the case' })
+  async document(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('documentId') documentId: string, @Res() res: Response): Promise<void> {
+    let doc;
+    try { doc = await this.c().document(await this.caller(req, 'any'), id, documentId); } catch (e) { rethrow(e); }
+    res.status(200).set({
+      'Content-Type': doc.mediaType,
+      'Content-Length': String(doc.content.length),
+      'Content-Disposition': `attachment; filename="${doc.fileName}"`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    }).end(doc.content);
   }
 }
 

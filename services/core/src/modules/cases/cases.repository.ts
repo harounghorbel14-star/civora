@@ -15,7 +15,7 @@ export interface Caller {
 }
 
 export class CasesError extends Error {
-  constructor(readonly kind: 'not-found' | 'forbidden' | 'conflict' | 'invalid' | 'too-many', message: string) {
+  constructor(readonly kind: 'not-found' | 'forbidden' | 'conflict' | 'invalid' | 'too-many' | 'unavailable' | 'unsupported' | 'refused', message: string) {
     super(message);
   }
 }
@@ -65,6 +65,20 @@ export interface EventRow {
   note: string | null;
   data: Record<string, unknown> | null;
 }
+
+export interface DocumentRow {
+  id: string;
+  documentCode: string;
+  objectKey: string;
+  mediaType: string;
+  sizeBytes: number;
+  sha256: Buffer;
+  uploadedAt: Date;
+  fileName: string | null;
+  scanner: string | null;
+}
+const DOCUMENT_COLUMNS = `id, document_code as "documentCode", object_key as "objectKey", media_type as "mediaType", size_bytes as "sizeBytes", sha256,
+  uploaded_at as "uploadedAt", file_name as "fileName", scanner`;
 
 export interface OfficeRow { unitId: string; tenantId: string; name: Record<string, string>; jurisdictions: string[]; active: boolean }
 
@@ -143,7 +157,7 @@ export class CasesRepository {
   }
 
   /** The case with its history and open task, or null when the caller cannot see it. */
-  getCase(caller: Caller, id: string): Promise<{ row: CaseRow; events: EventRow[]; queue: string | null; chainIntact: boolean } | null> {
+  getCase(caller: Caller, id: string): Promise<{ row: CaseRow; events: EventRow[]; queue: string | null; chainIntact: boolean; documents: DocumentRow[] } | null> {
     return this.as(caller, async (c) => {
       const r = await c.query<CaseRow>(`select ${CASE_COLUMNS} from cases.case where id = $1`, [id]);
       if (!r.rows[0]) return null;
@@ -152,7 +166,8 @@ export class CasesRepository {
                 reason_code as "reasonCode", note, data from cases.case_event where case_id = $1 order by seq`, [id]);
       const t = caller.tenantId ? await c.query<{ queue: string }>("select queue from cases.task where case_id = $1 and state = 'open'", [id]) : null;
       const v = await c.query<{ ok: boolean }>('select cases.verify_chain($1) as ok', [id]);
-      return { row: r.rows[0], events: e.rows, queue: t?.rows[0]?.queue ?? null, chainIntact: v.rows[0]!.ok };
+      const d = await c.query<DocumentRow>(`select ${DOCUMENT_COLUMNS} from cases.case_document where case_id = $1 order by uploaded_at, id`, [id]);
+      return { row: r.rows[0], events: e.rows, queue: t?.rows[0]?.queue ?? null, chainIntact: v.rows[0]!.ok, documents: d.rows };
     });
   }
 
@@ -186,6 +201,17 @@ export class CasesRepository {
           and ($4::uuid is null or c.office_id = $4)
         order by c.submitted_at, c.id limit $5`,
       [x.queue, x.filter, caller.personId, x.officeId, x.limit])).rows);
+  }
+
+  addDocument(caller: Caller, x: { caseId: string; id: string; documentCode: string; objectKey: string; mediaType: string; sizeBytes: number; sha256: Buffer;
+    scanner: string; fileName: string | null }): Promise<{ seq: number; at: Date }> {
+    return this.as(caller, async (c) => (await c.query('select seq, at from cases.add_document($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [x.caseId, x.id, x.documentCode, x.objectKey, x.mediaType, x.sizeBytes, x.sha256, x.scanner, x.fileName])).rows[0]);
+  }
+
+  refuseDocument(caller: Caller, x: { caseId: string; documentCode: string; sha256: Buffer; signature: string; scanner: string }): Promise<{ seq: number; at: Date }> {
+    return this.as(caller, async (c) => (await c.query('select seq, at from cases.refuse_document($1, $2, $3, $4, $5)',
+      [x.caseId, x.documentCode, x.sha256, x.signature, x.scanner])).rows[0]);
   }
 
   /** The status page's view of one reference (P3-R2): exact match only. */

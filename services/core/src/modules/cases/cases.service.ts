@@ -1,8 +1,13 @@
 import {
   type Actor, availableTransitions, type CaseType, decide, intakeValidator, type LoadedPack, nextQueue, stateOf, WorkflowError,
 } from '@civora/country-packs';
+import { randomUUID } from 'node:crypto';
 import type { PolicyEngine, ServiceCaseAction } from '@civora/policies';
-import { type Caller, type CaseRow, CasesError, type CasesRepository, type EventRow, type OfficeRow } from './cases.repository';
+import { EnvelopeError, type EnvelopeCipher } from '../../common/envelope';
+import { type MalwareScanner, ScannerUnavailable } from '../../common/malware-scanner';
+import type { ObjectStore } from '../../common/object-store';
+import { type Caller, type CaseRow, CasesError, type CasesRepository, type DocumentRow, type EventRow, type OfficeRow } from './cases.repository';
+import { cleanFileName, EXTENSION, MAX_DOCUMENT_BYTES, sha256, sniffMediaType, type DocumentMediaType } from './documents';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LABEL_KEYS = ['ar', 'fr', 'en'] as const;
@@ -45,12 +50,16 @@ const fromWorkflow = (e: unknown): never => {
  * step, the repository records it. Applicants see their own cases with public statuses and reasons, never internal
  * notes or which officer acted; staff see their tenant's cases in full.
  */
+/** Where documents go (ADR-020) and what clears them (P6-SEC4). Null when the cell has no object store or scanner. */
+export interface DocumentServices { store: ObjectStore; cipher: EnvelopeCipher; scanner: MalwareScanner }
+
 export class Cases {
   constructor(
     private readonly repo: CasesRepository,
     private readonly pack: LoadedPack,
     private readonly policy: PolicyEngine,
     private readonly membership: OfficeMembership,
+    private readonly docs: DocumentServices | null = null,
   ) {}
 
   /**
@@ -139,7 +148,7 @@ export class Cases {
     if (!UUID.test(id)) throw new CasesError('not-found', 'case not found');
     const found = await this.repo.getCase(caller, id);
     if (!found) throw new CasesError('not-found', 'case not found');
-    const { row, events } = found;
+    const { row, events, documents } = found;
     const allowed = await this.rules(caller, row);
     if (caller.tenantId && !allowed('servicecase:view')) throw new CasesError('not-found', 'case not found');
     const ct = this.pack.caseTypes[row.caseType];
@@ -147,7 +156,14 @@ export class Cases {
     const current = ct?.version === row.caseTypeVersion;
     const actors: Actor[] = caller.tenantId ? caller.actors : ['applicant'];
     let transitions = current && !row.closedAt ? availableTransitions(ct!, row.state, actors) : [];
-    if (!caller.tenantId) return this.applicantView(row, events, ct, label, transitions.map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null })));
+    if (!caller.tenantId) {
+      return {
+        ...this.applicantView(row, events, ct, label, transitions.map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null }))),
+        documents: documents.map((d) => ({ id: d.id, documentCode: d.documentCode, mediaType: d.mediaType, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt })),
+        checklist: checklist(ct, documents),
+        canAddDocuments: !!ct && current && this.mayAddDocuments(ct, row),
+      };
+    }
     // Only the steps this member of staff may take now: an officer on a case assigned to them, a supervisor on a case
     // of an office they supervise.
     const may = { officer: allowed('servicecase:act'), supervisor: allowed('servicecase:validate') };
@@ -173,12 +189,15 @@ export class Cases {
       transitions: transitions.map((t) => ({ code: t.code, label: t.label, reason: t.reason ?? null })),
       canClaim,
       canAssign,
+      documents: documents.map((d) => ({ id: d.id, documentCode: d.documentCode, mediaType: d.mediaType, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt,
+        fileName: d.fileName, sha256: d.sha256.toString('hex'), scanner: d.scanner })),
+      checklist: checklist(ct, documents),
       history: events.map((e) => ({ seq: e.seq, at: e.at, actorKind: e.actorKind, actorId: e.actorId, transition: e.transition, from: e.fromState,
         to: e.toState, reasonCode: e.reasonCode, reason: label(e.reasonCode), note: e.note, data: e.data })),
     };
   }
 
-  private applicantView(row: CaseRow, events: EventRow[], ct: CaseType | undefined, label: (c: string | null) => unknown, transitions: unknown[]): unknown {
+  private applicantView(row: CaseRow, events: EventRow[], ct: CaseType | undefined, label: (c: string | null) => unknown, transitions: unknown[]): Record<string, unknown> {
     const status = (state: string) => ct?.states.find((s) => s.code === state)?.publicStatus ?? null;
     return {
       ...summary(row, ct),
@@ -282,9 +301,104 @@ export class Cases {
     return out;
   }
 
+  /** The applicant adds documents while the case is as submitted or waiting for them (correction loop, P6-F5). */
+  private mayAddDocuments(ct: CaseType, row: CaseRow): boolean {
+    if (row.closedAt || ct.documents.length === 0) return false;
+    return row.state === ct.initial || stateOf(ct, row.state).kind === 'waiting-applicant';
+  }
+
+  private documentServices(): DocumentServices {
+    if (!this.docs) throw new CasesError('unavailable', 'documents are not available in this cell (no object store or malware scanner configured)');
+    return this.docs;
+  }
+
+  /**
+   * P6-F2, P6-SEC4. The applicant uploads a document of a kind the case type lists. Order: size, malware scan (fail
+   * closed), type by content, then encrypt, store, record. A file the scanner refuses is never stored: the refusal is
+   * recorded in the case history with its digest. The object is stored before the record, and removed if the record fails.
+   */
+  async addDocument(caller: Caller, id: string, body: { documentCode?: unknown }, file: { buffer: Buffer; originalname?: string } | undefined): Promise<unknown> {
+    if (caller.tenantId) throw new CasesError('forbidden', 'documents are added by the applicant');
+    if (!UUID.test(id)) throw new CasesError('not-found', 'case not found');
+    if (typeof body.documentCode !== 'string' || !/^[a-z][a-z0-9-]{1,39}$/.test(body.documentCode)) throw new CasesError('invalid', 'documentCode: a document of the case type');
+    if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) throw new CasesError('invalid', 'file: the document, as multipart field "file"');
+    if (file.buffer.length > MAX_DOCUMENT_BYTES) throw new CasesError('invalid', 'file: at most 10 MB');
+    const d = this.documentServices();
+    const found = await this.repo.getCase(caller, id);
+    if (!found) throw new CasesError('not-found', 'case not found');
+    const { row } = found;
+    const ct = this.pack.caseTypes[row.caseType];
+    if (!ct || ct.version !== row.caseTypeVersion) throw new CasesError('conflict', `case type ${row.caseType} ${row.caseTypeVersion} is no longer in this cell's pack`);
+    if (!ct.documents.some((x) => x.code === body.documentCode)) throw new CasesError('invalid', `documentCode: not a document of ${ct.code}`);
+    if (!this.mayAddDocuments(ct, row)) throw new CasesError('conflict', 'documents can be added while the case is submitted or waiting for you');
+    const digest = sha256(file.buffer);
+    let scan;
+    try {
+      scan = await d.scanner.scan(file.buffer);
+    } catch (e) {
+      if (e instanceof ScannerUnavailable) throw new CasesError('unavailable', 'the malware scan could not run; nothing was stored; try again later');
+      throw e;
+    }
+    if (scan.verdict === 'infected') {
+      await this.repo.refuseDocument(caller, { caseId: row.id, documentCode: body.documentCode, sha256: digest, signature: scan.signature ?? 'unknown', scanner: scan.engine });
+      throw new CasesError('refused', 'the file was refused by the malware scan and was not stored');
+    }
+    const mediaType = sniffMediaType(file.buffer);
+    if (!mediaType) throw new CasesError('unsupported', 'PDF, JPEG or PNG only (recognised by content, not by name)');
+    const docId = randomUUID();
+    const objectKey = `cases/${row.tenantId}/${row.id}/${docId}`;
+    await d.store.put(objectKey, d.cipher.seal(objectKey, file.buffer), 'application/octet-stream');
+    try {
+      const r = await this.repo.addDocument(caller, { caseId: row.id, id: docId, documentCode: body.documentCode, objectKey, mediaType, sizeBytes: file.buffer.length,
+        sha256: digest, scanner: scan.engine, fileName: cleanFileName(file.originalname) });
+      return { id: docId, documentCode: body.documentCode, mediaType, sizeBytes: file.buffer.length, sha256: digest.toString('hex'), seq: r.seq, uploadedAt: r.at };
+    } catch (e) {
+      await d.store.delete(objectKey).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /**
+   * A document, decrypted, for the applicant or for staff who may see the case (Cedar W1). Its digest is checked
+   * against the one recorded at upload: a stored object that was altered or swapped is not served.
+   */
+  async document(caller: Caller, id: string, documentId: string): Promise<{ content: Buffer; mediaType: DocumentMediaType; fileName: string }> {
+    if (!UUID.test(id) || !UUID.test(documentId)) throw new CasesError('not-found', 'document not found');
+    const d = this.documentServices();
+    const found = await this.repo.getCase(caller, id);
+    if (!found) throw new CasesError('not-found', 'document not found');
+    if (caller.tenantId && !(await this.rules(caller, found.row))('servicecase:view')) throw new CasesError('not-found', 'document not found');
+    const doc: DocumentRow | undefined = found.documents.find((x) => x.id === documentId.toLowerCase());
+    if (!doc) throw new CasesError('not-found', 'document not found');
+    const sealed = await d.store.get(doc.objectKey);
+    if (!sealed) throw new CasesError('unavailable', 'the stored document is missing');
+    let content: Buffer;
+    try {
+      content = d.cipher.open(doc.objectKey, sealed);
+    } catch (e) {
+      if (e instanceof EnvelopeError) throw new CasesError('unavailable', 'the stored document does not authenticate');
+      throw e;
+    }
+    if (!sha256(content).equals(doc.sha256)) throw new CasesError('unavailable', 'the stored document does not match its recorded digest');
+    const mediaType = doc.mediaType as DocumentMediaType;
+    return { content, mediaType, fileName: `${doc.documentCode}.${EXTENSION[mediaType]}` };
+  }
+
   close(): Promise<void> {
     return this.repo.close();
   }
+}
+
+/**
+ * P6-F2. The case type's document list with what was provided. `complete` flags whether every required document is
+ * there; it is a flag for the officer, not a gate (no case type makes it one yet).
+ */
+function checklist(ct: CaseType | undefined, documents: DocumentRow[]) {
+  const items = (ct?.documents ?? []).map((x) => {
+    const provided = documents.filter((d) => d.documentCode === x.code);
+    return { code: x.code, label: x.label, required: x.required, provided: provided.length, lastProvidedAt: provided.at(-1)?.uploadedAt ?? null };
+  });
+  return { items, missingRequired: items.filter((i) => i.required && i.provided === 0).map((i) => i.code), complete: items.every((i) => !i.required || i.provided > 0) };
 }
 
 function summary(row: CaseRow, ct: CaseType | undefined) {

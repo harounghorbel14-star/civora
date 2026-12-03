@@ -98,6 +98,15 @@ check "2. rate limit per client: 20 requests per minute accepted, the next refus
   "n=1; for i in \$(seq 1 25); do c=\$(code -H 'Authorization: Bearer $tok' http://gw-apisix:9080/v1/meta/locales); [ \$c = 429 ] && break; [ \$c = 200 ] || { echo \"request \$i: \$c\"; exit 1; }; n=\$((n+1)); done; echo \"accepted: \$n\"; [ \$n = 20 ] && [ \$c = 429 ]"
 check "3. body above 1 MiB: 413 at the gateway (before rate limiting and before the application)" \
   "[ \$(head -c 1100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer $tok' --data-binary @- http://gw-apisix:9080/v1/meta/locales) = 413 ]"
+# Case documents (Phase 6 doc 03) are the one route above 1 MiB: up to 10.5 MiB, for a 10 MB file and its framing.
+check "3. every route but case documents limits bodies to 1 MiB; the global ceiling is 10.5 MiB" \
+  "python3 -c \"import yaml,sys; d=yaml.safe_load(open('$here/routes.yaml')); g=d['global_rules'][0]['plugins']['client-control']['max_body_size']; m=[x['id'] for x in d['routes'] if x['id'] != 'case-documents' and (x.get('plugins') or {}).get('client-control', {}).get('max_body_size') != 1048576]; print('ceiling:', g, 'without 1 MiB:', m); sys.exit(1 if m or g != 11010048 else 0)\""
+check "3. a 2 MB case document passes the gateway's body limit and reaches the core (the core's problem answer, not 413)" \
+  "out=\$(head -c 2100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -w '\\n%{http_code}' -X POST -H 'Authorization: Bearer $tok' -H 'Content-Type: multipart/form-data; boundary=x' --data-binary @- http://gw-apisix:9080/v1/cases/00000000-0000-4000-8000-000000000000/documents); echo \"\$out\" | tail -2; c=\$(echo \"\$out\" | tail -1); [ \$c != 413 ] && [ \$c != 429 ] && echo \"\$out\" | grep -q '\"instance\":\"/v1/cases/00000000-0000-4000-8000-000000000000/documents\"'"
+check "3. a case document above 10.5 MiB: 413 at the gateway" \
+  "[ \$(head -c 11100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer $tok' --data-binary @- http://gw-apisix:9080/v1/cases/00000000-0000-4000-8000-000000000000/documents) = 413 ]"
+check "3. any other path under /v1/cases keeps 1 MiB (1.1 MB to the transitions endpoint: 413)" \
+  "[ \$(head -c 1100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer $tok' --data-binary @- http://gw-apisix:9080/v1/cases/00000000-0000-4000-8000-000000000000/transitions) = 413 ]"
 check "4. undeclared path: 404 (no catch-all route to the application)" "[ \$(code http://gw-apisix:9080/internal/anything) = 404 ]"
 check "4. undeclared method on /health: 404" "[ \$(code -X DELETE http://gw-apisix:9080/health) = 404 ]"
 check "5. no admin API on the data plane (port 9180 refuses)" "! gw --max-time 3 -o /dev/null http://gw-apisix:9180/apisix/admin/routes"

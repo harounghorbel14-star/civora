@@ -483,6 +483,25 @@
         },
         "type": "object"
       },
+      "DocumentUploadDto": {
+        "properties": {
+          "documentCode": {
+            "description": "A document of the case type (GET /v1/case-types, `documents`)",
+            "example": "id-card",
+            "type": "string"
+          },
+          "file": {
+            "description": "PDF, JPEG or PNG, at most 10 MB, recognised by content. Scanned for malware before anything is stored",
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentCode",
+          "file"
+        ],
+        "type": "object"
+      },
       "EnrolRequest": {
         "properties": {
           "kind": {
@@ -2494,6 +2513,82 @@
           }
         ],
         "summary": "A case: the applicant sees public statuses and reasons; the tenant's staff see state, intake and the audited history",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/documents": {
+      "post": {
+        "operationId": "CasesController_addDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentUploadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The applicant adds a document the case type lists, while the case is submitted or waiting for them (P6-F2). Scanned for malware first, fail closed (P6-SEC4): 503 when the scan cannot run, 422 when the file is refused (recorded in the history, not stored), 415 when it is not a PDF, JPEG or PNG",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/documents/{documentId}": {
+      "get": {
+        "operationId": "CasesController_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A document of a case, decrypted and checked against its recorded SHA-256, as an attachment: the applicant, or staff who may see the case",
         "tags": [
           "cases"
         ]

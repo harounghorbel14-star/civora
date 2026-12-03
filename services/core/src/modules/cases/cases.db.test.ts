@@ -363,4 +363,58 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     for (let i = 0; i < 20; i++) await open(busy);
     assert.equal(await code(open(busy)), '54000');
   });
+
+  it('documents (P6-F2, P6-DB3, P6-SEC4): the applicant\'s own open case only; recorded in the chain; refusals audited; no direct writes', async () => {
+    const c = await open(citizen);
+    const sha = Buffer.alloc(32, 7);
+    const add = (who: Who, id: string, key: string, docId = randomUUID()) => as(who, async (cl) => (await cl.query(
+      "select * from cases.add_document($1, $2, 'applicant-id', $3, 'image/png', 1234, $4, 'ClamAV 1.4.3/27000/synthetic', 'id.png')", [id, docId, key, sha])).rows[0] as { seq: number });
+    const refuse = (who: Who, id: string) => as(who, async (cl) => (await cl.query(
+      "select * from cases.refuse_document($1, 'applicant-id', $2, 'Eicar-Test-Signature', 'ClamAV 1.4.3/27000/synthetic')", [id, sha])).rows[0] as { seq: number });
+    // Nobody but the applicant: not staff, not another citizen, not another tenant (all "not found").
+    for (const who of [officerA, supervisorA, adminA, other, officerB]) {
+      assert.equal(await code(add(who, c.id, `cases/${tenantA}/${c.id}/${randomUUID()}`)), '42704', JSON.stringify(who.actors ?? who.admin ?? 'citizen'));
+      assert.equal(await code(refuse(who, c.id)), '42704');
+    }
+    const key = `cases/${tenantA}/${c.id}/${randomUUID()}`;
+    const a = await add(citizen, c.id, key);
+    assert.equal(a.seq, 2);
+    assert.equal(await code(add(citizen, c.id, key)), '23505', 'one object, one record');
+    const r = await refuse(citizen, c.id);
+    assert.equal(r.seq, 3);
+    const ev = (await owner.query('select transition, from_state, to_state, actor_kind, data from cases.case_event where case_id = $1 and seq > 1 order by seq', [c.id])).rows;
+    assert.deepEqual(ev.map((e) => [e.transition, e.from_state, e.to_state, e.actor_kind]), [['document-added', 'submitted', 'submitted', 'applicant'], ['document-refused', 'submitted', 'submitted', 'applicant']]);
+    assert.equal(ev[0].data.sha256, sha.toString('hex'));
+    assert.deepEqual([ev[1].data.reason, ev[1].data.signature], ['malware', 'Eicar-Test-Signature']);
+    assert.equal(await verify(citizen, c.id), true, 'the hash covers the document events and their data');
+    const row = (await owner.query('select version, state from cases.case where id = $1', [c.id])).rows[0];
+    assert.deepEqual([row.version, row.state], [1, 'submitted'], 'a document is not a transition');
+    const ob = (await owner.query("select event_type from cases.outbox where case_id = $1 and event_type like 'case.document-%' order by seq", [c.id])).rows.map((x) => x.event_type);
+    assert.deepEqual(ob, ['case.document-added', 'case.document-refused']);
+    // Who sees the record: the applicant and the office's staff (row-level security), nobody else.
+    const seen = (who: Who) => as(who, async (cl) => (await cl.query('select count(*)::int as n from cases.case_document where case_id = $1', [c.id])).rows[0].n as number);
+    assert.deepEqual([await seen(citizen), await seen(officerA), await seen(officerA2), await seen(officerB), await seen(other)], [1, 1, 0, 0, 0]);
+    // No direct writes; the stored fields are checked.
+    assert.equal(await code(as(citizen, (cl) => cl.query("insert into cases.case_document (case_id, document_code, object_key, media_type, size_bytes, sha256, uploaded_by) values ($1, 'applicant-id', 'k/x', 'image/png', 1, $2, $3)", [c.id, sha, citizen.person]))), '42501');
+    assert.equal(await code(as(citizen, (cl) => cl.query('delete from cases.case_document where case_id = $1', [c.id]))), '42501');
+    assert.equal(await code(as(citizen, (cl) => cl.query("select * from cases.add_document($1, $2, 'applicant-id', $3, 'text/html', 10, $4, 'x', 'a.html')", [c.id, randomUUID(), `cases/${tenantA}/${c.id}/${randomUUID()}`, sha]))), '23514', 'only PDF, JPEG, PNG');
+    assert.equal(await code(as(citizen, (cl) => cl.query("select * from cases.add_document($1, $2, 'applicant-id', $3, 'image/png', 10, $4, 'x', '../a.png')", [c.id, randomUUID(), `cases/${tenantA}/${c.id}/${randomUUID()}`, sha]))), '23514', 'no path in the file name');
+    assert.equal(await code(as(citizen, (cl) => cl.query('select cases.applicant_case($1)', [c.id]))), '42501', 'the helper is not callable by the application');
+    // Bounded: 20 documents per case.
+    for (let i = 1; i < 20; i++) await add(citizen, c.id, `cases/${tenantA}/${c.id}/${randomUUID()}`);
+    assert.equal(await code(add(citizen, c.id, `cases/${tenantA}/${c.id}/${randomUUID()}`)), '54000');
+    // Closed: no more documents.
+    await as(citizen, (cl) => cl.query("select * from cases.apply_transition($1, 1, 'applicant', 'withdraw', 'submitted', 'withdrawn', 'decided', true, null, null, null)", [c.id]));
+    assert.equal(await code(refuse(citizen, c.id)), '55000');
+  });
+
+  it('four-eyes looks past document events to the step that led to the current state', async () => {
+    const c = await open(citizen);
+    let v = (await assign(supervisorA, c.id, 1)).version;
+    v = (await step(supervisorA, c.id, v, 'officer', 'start-review', 'submitted', 'in-review')).version;
+    // A document arriving while the case waits does not hide who proposed (simulated: added before the proposal is confirmed).
+    await as(citizen, (cl) => cl.query("select * from cases.add_document($1, $2, 'applicant-id', $3, 'image/png', 10, $4, 'x', 'a.png')", [c.id, randomUUID(), `cases/${tenantA}/${c.id}/${randomUUID()}`, Buffer.alloc(32, 1)]));
+    assert.equal(await code(step(supervisorA, c.id, v, 'supervisor', 'validate', 'in-review', 'ready')), '42501', 'own step, a document event in between');
+    assert.equal(await code(step(supervisorA2, c.id, v, 'supervisor', 'validate', 'in-review', 'ready')), 'ok', 'another supervisor confirms');
+  });
 });
