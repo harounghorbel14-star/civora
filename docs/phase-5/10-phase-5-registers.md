@@ -13,7 +13,7 @@ acceptance criteria are unchanged.
 | Item | Status | Evidence | What is left |
 |---|---|---|---|
 | D1 catalogue data model | done | migrations-public `1765238400000`; `catalogue.db.test.ts` | — |
-| D2 editorial back office, four-eyes | done | doc 07; the editors' journey in Chromium, 31 checks (local, 30 Nov); commits 17fcfe8, a00beae, 267143d, 086eca9 | PR for these commits (see B-01) |
+| D2 editorial back office, four-eyes | done | doc 07; the editors' journey in Chromium, 31 checks (local, 30 Nov); commits 17fcfe8, a00beae, 267143d, 086eca9; all 21 push checks green on branch head 2c6ecef | PR for these commits (see B-01) |
 | D3 public pages (SEO) | done | docs 02, 06; PR #32 merged after all 29 checks | a staging cell to deploy to (hosting provider) |
 | D4 search | done | doc 03 | — |
 | D5 ≥ 60 procedures with citations | **23 drafted of 60; 4 blocked** | `content/tn/curation/finance.json` (15), `justice.json` (8); doc 09; `curation.test.ts`; the curated drafts load through the API in `catalogue.e2e.test.ts`; commits b2c87c8, f2963d4 | 37 procedures (30 on hosts the environment cannot reach, B-02); then review, approval and publication by the content team (B-03) |
@@ -70,6 +70,8 @@ acceptance criteria are unchanged.
 | 3 Dec | Core suite after the Justice drafts (f2963d4): 214 tests; content QA on 22 drafts; the dated-source rule; all 22 drafts and 19 offices load through the API, nothing blocking on the server's QA | local | all passed |
 | 3 Dec | Branch head f2963d4 on GitHub: all 214 tests passed; the `pnpm audit` step failed on a new critical advisory (cross-spawn, GHSA-ghv9-86vm-4v8m), fixed by a security-floor override in the next commit | GitHub | build job failed on the audit only; fixed, re-run on the new head |
 | 3 Dec | Core suite after the land-registration draft (TN-JUS-008): 214 tests; content QA on 23 drafts; all 23 drafts and 19 offices load through the API | local | all passed |
+| 3 Dec | Branch head 96461a9 on GitHub: build and tests passed (the cross-spawn floor took effect); both container image scans failed on 7 HIGH findings in the Alpine base packages (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709), fixed upstream but not yet in the pinned base image | GitHub | image scans failed; fixed in 2c6ecef (`apk upgrade --no-cache` in the runtime stage of both images). The image build could not be run locally (no DNS in Docker builds; the proxy refuses the Alpine mirror), so the fix was verified in CI only |
+| 3 Dec | Branch head 2c6ecef on GitHub: all 21 checks — build, unit, integration and contract tests with `pnpm audit`; CodeQL; IaC; secret scan; ABAC; both container image scans; the three realm jobs; both DR jobs; k3s and dev-cell deploys from scratch; the staging rehearsal; PostgreSQL HA with 2 and 3 nodes; Keycloak cluster and Valkey Sentinel; the gateway; image signatures; the Valkey chart | GitHub | all passed. The Valkey chart job hung for 30 minutes and was cancelled (it took about 1 minute on f2963d4, and the commit does not touch it); its one re-run passed in 1 min 29 s |
 
 ## 4. Phase 5 completion assessment (3 Dec 2026)
 
