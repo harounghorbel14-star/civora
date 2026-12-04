@@ -100,6 +100,29 @@ export class PolicyEngine {
       context: { assigneeIsMember: input.assigneeIsMember ?? false }, entities,
     });
   }
+
+  /**
+   * May this staff member take `action` on an appointment or an office's calendar (Phase 6 week 5)? The caller gives
+   * the facts as the database holds them now: the staff member's offices and actor kinds; the resource's institution and
+   * office, and the institution the office belongs to.
+   */
+  appointmentDecision(input: { action: AppointmentAction; staff: StaffFacts; resource: { id: string; tenant: string; office: string; officeTenant: string } }): Decision {
+    if (!APPOINTMENT_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const s = input.staff;
+    const r = input.resource;
+    const tenants = new Set([s.tenant, r.tenant, r.officeTenant, '-']);
+    const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    // Only the resource's office needs its facts; the caller's other offices matter by identity alone.
+    for (const id of new Set([r.office, ...s.memberOf, ...s.supervises])) {
+      entities.push({ uid: { type: 'Office', id }, attrs: { tenant: ref('Tenant', id === r.office ? r.officeTenant : '-'), jurisdictions: [] }, parents: [] });
+    }
+    entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
+      tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
+    }, parents: [] });
+    const type = input.action === 'calendar:configure' ? 'OfficeCalendar' : 'Appointment';
+    entities.push({ uid: { type, id: r.id }, attrs: { tenant: ref('Tenant', r.tenant), office: ref('Office', r.office) }, parents: [] });
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type, id: r.id }, context: { assigneeIsMember: false }, entities });
+  }
 }
 
 export const SERVICE_CASE_ACTIONS = ['servicecase:view', 'servicecase:act', 'servicecase:validate', 'servicecase:claim', 'servicecase:assign'] as const;
@@ -107,3 +130,5 @@ export type ServiceCaseAction = typeof SERVICE_CASE_ACTIONS[number];
 export interface StaffFacts { id: string; tenant: string; memberOf: string[]; supervises: string[]; actors: string[] }
 export interface ServiceCaseFacts { id: string; tenant: string; office: string; jurisdiction: string; assignee: string | null }
 export interface OfficeFacts { id: string; tenant: string; jurisdictions: string[] }
+export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'calendar:configure'] as const;
+export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];

@@ -52,3 +52,12 @@ type WorkspaceContext = {
 
 action "servicecase:view", "servicecase:act", "servicecase:validate", "servicecase:claim", "servicecase:assign"
   appliesTo { principal: [Officer], resource: [ServiceCase], context: WorkspaceContext };
+
+// ---- Appointments (Phase 6 week 5, P6-F7, P6-D4): the appointments at an office, and the office's calendar. ----
+entity Appointment = { tenant: Tenant, office: Office };
+entity OfficeCalendar = { tenant: Tenant, office: Office };
+
+action "appointment:view", "appointment:manage"
+  appliesTo { principal: [Officer], resource: [Appointment], context: WorkspaceContext };
+action "calendar:configure"
+  appliesTo { principal: [Officer], resource: [OfficeCalendar], context: WorkspaceContext };

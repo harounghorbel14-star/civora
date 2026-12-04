@@ -181,6 +181,13 @@ export class CasesRepository {
     });
   }
 
+  /** The applicant's own case, for another module (CaseReferences): row-level security shows a citizen only their own. */
+  applicantCase(caller: Caller, id: string): Promise<{ tenantId: string; officeId: string | null; open: boolean } | null> {
+    return this.as(caller, async (c) => (await c.query<{ tenantId: string; officeId: string | null; open: boolean }>(
+      'select tenant_id as "tenantId", office_id as "officeId", closed_at is null as open from cases.case where id = $1 and applicant_id = $2',
+      [id, caller.personId])).rows[0] ?? null);
+  }
+
   /** The caller's own cases as an applicant, newest first. */
   myCases(caller: Caller, limit: number): Promise<CaseRow[]> {
     return this.as(caller, async (c) => (await c.query<CaseRow>(

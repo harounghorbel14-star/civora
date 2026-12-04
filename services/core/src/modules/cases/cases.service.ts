@@ -78,6 +78,12 @@ export class Cases {
     return (action, assigneeIsMember) => this.policy.serviceCaseDecision({ action, staff, case: kase, offices, assigneeIsMember }).allowed;
   }
 
+  /** CaseReferences: the citizen's own case, its institution, office and whether it is open (for appointments). */
+  async caseReference(personId: string, caseId: string): Promise<{ tenantId: string; officeId: string | null; open: boolean } | null> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId)) return null;
+    return this.repo.applicantCase({ personId, tenantId: null, tenantAdmin: false, actors: [], units: [], supervised: [] }, caseId);
+  }
+
   /** Case types of this cell's country pack (configuration, no personal data). */
   caseTypes(): CaseType[] {
     return Object.values(this.pack.caseTypes);

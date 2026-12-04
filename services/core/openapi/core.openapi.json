@@ -155,6 +155,109 @@
         ],
         "type": "object"
       },
+      "BookDto": {
+        "properties": {
+          "caseId": {
+            "description": "One of the citizen's open cases handled at this office",
+            "type": "string"
+          },
+          "slotId": {
+            "description": "A slot from GET /v1/offices/{officeId}/slots",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slotId"
+        ],
+        "type": "object"
+      },
+      "CalendarDto": {
+        "properties": {
+          "active": {
+            "example": true,
+            "type": "boolean"
+          },
+          "capacity": {
+            "description": "Places per slot (counters), 1 to 100",
+            "example": 2,
+            "type": "number"
+          },
+          "closedDates": {
+            "description": "The office's own closures (YYYY-MM-DD); the country pack's public holidays are added",
+            "example": [
+              "2026-12-24"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expectedVersion": {
+            "description": "The calendar version the caller read (0 for a new calendar): a changed calendar answers 409",
+            "example": 1,
+            "type": "number"
+          },
+          "horizonDays": {
+            "description": "How many days ahead people can book, 1 to 90",
+            "example": 30,
+            "type": "number"
+          },
+          "hours": {
+            "description": "Opening hours by ISO day of the week (\"1\" Monday to \"7\" Sunday): at most four ranges a day, in order, in the cell's time zone",
+            "example": {
+              "1": [
+                [
+                  "08:30",
+                  "12:30"
+                ],
+                [
+                  "14:00",
+                  "16:00"
+                ]
+              ],
+              "2": [
+                [
+                  "08:30",
+                  "12:30"
+                ]
+              ]
+            },
+            "type": "object"
+          },
+          "maxPerPerson": {
+            "description": "Upcoming appointments one person may hold at the office, 1 to 5; default 1",
+            "example": 1,
+            "type": "number"
+          },
+          "minNoticeMinutes": {
+            "description": "Notice needed to book or move, 0 to 10080 minutes; default 0",
+            "example": 120,
+            "type": "number"
+          },
+          "name": {
+            "description": "The office's name in ar, fr and en",
+            "example": {
+              "ar": "مكتب اصطناعي",
+              "en": "Synthetic office",
+              "fr": "Bureau synthétique"
+            },
+            "type": "object"
+          },
+          "slotMinutes": {
+            "description": "Length of a slot, 5 to 240 minutes",
+            "example": 15,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "hours",
+          "slotMinutes",
+          "capacity",
+          "horizonDays"
+        ],
+        "type": "object"
+      },
       "Challenge": {
         "properties": {
           "challengeId": {
@@ -174,27 +277,26 @@
       },
       "ChangeDto": {
         "properties": {
-          "channel": {
+          "expectedVersion": {
+            "description": "The appointment version the caller read: a changed appointment answers 409",
+            "example": 1,
+            "type": "number"
+          },
+          "slotId": {
+            "description": "Move to this slot of the same office",
+            "type": "string"
+          },
+          "state": {
+            "description": "Staff, once the time has come",
             "enum": [
-              "email",
-              "phone"
+              "attended",
+              "no-show"
             ],
-            "type": "string"
-          },
-          "expiresAt": {
-            "description": "The code sent to the new address or number works until then",
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "channel",
-          "expiresAt"
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -2405,6 +2507,168 @@
         ]
       }
     },
+    "/v1/appointment-offices": {
+      "get": {
+        "operationId": "AppointmentOfficesController_offices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenantId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Offices taking appointments, with opening hours, slot length, places per slot and booking rules (P6-D4). Public: no personal data",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/appointments": {
+      "post": {
+        "operationId": "AppointmentsController_book",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Book a place at an office, possibly for one of the caller's open cases there (citizens; P6-F7). 409 when the time is full",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}": {
+      "delete": {
+        "operationId": "AppointmentsController_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for staff",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "enum": [
+                "applicant-request",
+                "office-unavailable",
+                "duplicate",
+                "other"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel an appointment: the applicant, or the office's staff with a reason. The place is free again",
+        "tags": [
+          "appointments"
+        ]
+      },
+      "get": {
+        "operationId": "AppointmentsController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An appointment: the applicant, or staff of its office",
+        "tags": [
+          "appointments"
+        ]
+      },
+      "patch": {
+        "operationId": "AppointmentsController_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move an appointment to another time of the same office (the applicant or the office's staff), or record attendance (staff)",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
     "/v1/case-offerings": {
       "get": {
         "operationId": "CaseTypesController_offerings",
@@ -3224,6 +3488,26 @@
         ]
       }
     },
+    "/v1/me/appointments": {
+      "get": {
+        "operationId": "AppointmentsController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's appointments, the next first (citizens)",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
     "/v1/me/authenticators": {
       "get": {
         "operationId": "listMyAuthenticators",
@@ -3750,6 +4034,53 @@
         "summary": "Offices (office locator), optionally by governorate",
         "tags": [
           "catalogue"
+        ]
+      }
+    },
+    "/v1/offices/{officeId}/slots": {
+      "get": {
+        "operationId": "AppointmentOfficesController_slots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "First local day, YYYY-MM-DD; default today in the cell's time zone",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "1 to 31; default 7",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bookable times of an office, with the places left (P6-API3, P6-F7)",
+        "tags": [
+          "appointments"
         ]
       }
     },
@@ -4973,6 +5304,83 @@
         "summary": "Offer a case type of the pack in this tenant, or stop offering it (tenant administrator)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{officeId}/appointments": {
+      "get": {
+        "operationId": "WorkspaceAppointmentsController_day",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Local day, YYYY-MM-DD; default today",
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An office's appointments on a day, for its staff",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{officeId}/calendar": {
+      "put": {
+        "operationId": "WorkspaceAppointmentsController_setCalendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set an office's calendar: opening hours, slot length, places per slot, horizon, notice, closures (the institution's administrator or the office's supervisor; P6-DB5)",
+        "tags": [
+          "appointments"
         ]
       }
     },

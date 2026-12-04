@@ -12,7 +12,8 @@ import { CasesController, CaseTypesController, OfferingsController, WorkspaceCas
 import { type Caller, CasesRepository } from './cases.repository';
 import { Cases, type DocumentServices } from './cases.service';
 import { SlaSweeper } from './sla-sweeper';
-import { CASES } from './tokens';
+import type { CaseReferences } from './case-references';
+import { CASE_REFERENCES, CASES } from './tokens';
 
 /**
  * The case engine's API (Phase 6). A module of its own because identity-access imports CasesModule for the status
@@ -47,6 +48,11 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
   providers: [
     SlaSweeper,
     {
+      provide: CASE_REFERENCES,
+      inject: [CASES],
+      useFactory: (cases: Cases | null): CaseReferences | null => cases && { applicantCase: (personId, caseId) => cases.caseReference(personId, caseId) },
+    },
+    {
       provide: CASES,
       inject: [APP_CONFIG, COUNTRY_PACK, POLICY_ENGINE, STAFF_DIRECTORY],
       useFactory: async (cfg: AppConfig, pack: LoadedPack, policy: PolicyEngine, staff: StaffDirectory | null): Promise<Cases | null> => {
@@ -59,6 +65,7 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
       },
     },
   ],
+  exports: [CASE_REFERENCES],
 })
 export class CasesApiModule implements OnApplicationShutdown {
   constructor(@Inject(CASES) private readonly cases: Cases | null) {}

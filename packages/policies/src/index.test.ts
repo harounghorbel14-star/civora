@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type EntityJson, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
+import { type AppointmentAction, type EntityJson, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -123,4 +123,46 @@ describe('Cedar policies (ADR-006)', () => {
       assert.notEqual(row.got, row.expect, `${flips} should flip under "${name}"`);
     });
   }
+
+  it('appointment rules (Phase 6 week 5): who sees and manages an office\'s appointments and sets its calendar; nothing crosses institutions', () => {
+    const T = 'tenant-a';
+    const north = 'office-north';
+    const south = 'office-south';
+    const staff = {
+      officer: { id: 'p-officer', tenant: T, memberOf: [north], supervises: [], actors: ['officer'] },
+      viewer: { id: 'p-viewer', tenant: T, memberOf: [north], supervises: [], actors: [] },
+      supervisor: { id: 'p-sup', tenant: T, memberOf: [north], supervises: [north], actors: ['supervisor'] },
+      southOfficer: { id: 'p-south', tenant: T, memberOf: [south], supervises: [], actors: ['officer'] },
+      otherTenant: { id: 'p-b', tenant: 'tenant-b', memberOf: [north], supervises: [north], actors: ['officer', 'supervisor'] },
+    };
+    const appt = { id: 'a1', tenant: T, office: north, officeTenant: T };
+    const rows: [keyof typeof staff, AppointmentAction, typeof appt, boolean][] = [
+      ['officer', 'appointment:view', appt, true],
+      ['officer', 'appointment:manage', appt, true],
+      ['officer', 'calendar:configure', appt, false],
+      ['viewer', 'appointment:view', appt, true],
+      ['viewer', 'appointment:manage', appt, false],
+      ['supervisor', 'appointment:manage', appt, true],
+      ['supervisor', 'calendar:configure', appt, true],
+      ['southOfficer', 'appointment:view', appt, false],
+      ['southOfficer', 'appointment:manage', appt, false],
+      ['otherTenant', 'appointment:view', appt, false],
+      ['otherTenant', 'calendar:configure', appt, false],
+      ['officer', 'appointment:view', { ...appt, officeTenant: 'tenant-b' }, false],
+      ['supervisor', 'calendar:configure', { ...appt, tenant: 'tenant-b' }, false],
+    ];
+    for (const [who, action, resource, expected] of rows) {
+      const d = engine.appointmentDecision({ action, staff: staff[who], resource });
+      assert.equal(d.allowed, expected, `${who} ${action} ${JSON.stringify(resource)}`);
+      assert.deepEqual(d.errors, []);
+    }
+    assert.equal(engine.appointmentDecision({ action: 'appointment:delete' as AppointmentAction, staff: staff.supervisor, resource: appt }).allowed, false, 'unknown action');
+    // Negative control: without FWA1, a mistaken permit lets another institution's staff in.
+    const all = ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const mistaken = '\npermit (principal is Officer, action == Action::"appointment:view", resource is Appointment);';
+    const guarded = PolicyEngine.load(undefined, { policies: all + mistaken });
+    assert.equal(guarded.appointmentDecision({ action: 'appointment:view', staff: staff.otherTenant, resource: appt }).allowed, false, 'FWA1 holds');
+    const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWA1-appointment-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
+    assert.equal(weak.appointmentDecision({ action: 'appointment:view', staff: staff.otherTenant, resource: appt }).allowed, true, 'the control flips without FWA1');
+  });
 });

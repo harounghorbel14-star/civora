@@ -44,3 +44,33 @@ when { principal.tenant != resource.tenant || resource.office.tenant != resource
 forbid (principal is Officer, action, resource is ServiceCase)
 when { !resource.office.jurisdictions.contains(resource.jurisdiction) }
 unless { action == Action::"servicecase:view" };
+
+// ---- Appointments (Phase 6 week 5). The database checks the same office again (appointments.staff_of). ----
+
+// WA1: staff see the appointments of the offices they belong to or supervise.
+@id("WA1-view-office-appointments")
+permit (principal is Officer, action == Action::"appointment:view", resource is Appointment)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// WA2: an officer of the office, or a supervisor of it, moves or cancels an appointment and records attendance.
+@id("WA2-manage-office-appointments")
+permit (principal is Officer, action == Action::"appointment:manage", resource is Appointment)
+when {
+  (principal.actors.contains("officer") && principal.memberOf.contains(resource.office)) ||
+  (principal.actors.contains("supervisor") && principal.supervises.contains(resource.office))
+};
+
+// WA3: a supervisor of the office sets its calendar. The institution's administrator also may; that is checked
+// outside Cedar, as for offices and offerings.
+@id("WA3-configure-supervised-calendar")
+permit (principal is Officer, action == Action::"calendar:configure", resource is OfficeCalendar)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// FWA1, FWA2: nothing crosses institutions.
+@id("FWA1-appointment-tenant-isolation")
+forbid (principal is Officer, action, resource is Appointment)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+@id("FWA2-calendar-tenant-isolation")
+forbid (principal is Officer, action, resource is OfficeCalendar)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
