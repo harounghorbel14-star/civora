@@ -18,9 +18,13 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         <>
           <p data-testid="signed-in">{t.t('home.signedIn')}</p>
           <ul className="cards">
-            {config().appMode === 'editor'
-              ? ([['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] as const).map(([p, k]) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(k)}</a></li>)
-              : (['profile', 'security', 'identity', 'mandates'] as const).map((p) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(`nav.${p}`)}</a></li>)}
+            {(config().appMode === 'editor'
+              ? [['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']]
+              : config().appMode === 'workspace'
+                ? [['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts']]
+                : [...(config().appMode === 'citizen' ? [['requests', 'nav.requests'], ['notifications', 'nav.notifications']] : []),
+                  ...(['profile', 'security', 'identity', 'mandates'] as const).map((p) => [p, `nav.${p}`])]
+            ).map(([p, k]) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(k!)}</a></li>)}
           </ul>
         </>
       ) : (

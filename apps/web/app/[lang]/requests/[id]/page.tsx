@@ -1,0 +1,122 @@
+import { notFound } from 'next/navigation';
+import { Notice } from '@/components/Notice';
+import { applicantCaseOf, fileSize, intakeLines, localised, MEDIA_TYPES, statusKey, UUID } from '@/lib/cases';
+import { isLang, LOCALES } from '@/lib/locales';
+import { translator } from '@/lib/messages';
+import { core } from '@/server/context';
+import { caseTypes, citizenSession, dateOf } from '@/server/cases';
+import { requestStep } from '../actions';
+
+/**
+ * One of the citizen's requests (P6-D2): its public status and what happened (with the reasons the administration
+ * gave), the answers, the documents against the checklist, adding a document while that is allowed, and the steps the
+ * applicant may take (send it back after a correction, withdraw it). No internal state, note or officer is shown: the
+ * core does not send them to the applicant.
+ */
+export default async function RequestPage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
+  const { lang, id } = await params;
+  if (!isLang(lang) || !UUID.test(id)) notFound();
+  const t = translator(lang);
+  const { notice } = await searchParams;
+  const here = `/${lang}/requests/${id}`;
+  const session = await citizenSession(here);
+  const [r, types] = await Promise.all([core(session, `/v1/cases/${id}`, here), caseTypes(session, here)]);
+  const c = r.status === 200 ? applicantCaseOf(r.body) : null;
+  if (!c) {
+    return (
+      <section data-testid="request-missing">
+        <h1>{t.t('req.title')}</h1>
+        <Notice t={t} notice={notice} />
+        <p role="status">{t.t(r.status === 404 ? 'req.notice.notFound' : 'req.unavailable')}</p>
+        <p><a href={`/${lang}/requests`}>{t.t('req.view.back')}</a></p>
+      </section>
+    );
+  }
+  const ct = types.get(c.caseType);
+  const sep = lang === 'ar' ? '، ' : ', ';
+  const missing = c.checklist.missingRequired.map((code) => localised(c.checklist.items.find((i) => i.code === code)?.label, lang) || code);
+  return (
+    <section data-testid="request" data-status={c.publicStatus} data-version={c.version}>
+      <p><a href={`/${lang}/requests`}>{t.t('req.view.back')}</a></p>
+      <h1>{localised(c.title, lang) || c.caseType} <span dir="ltr" data-testid="request-reference">{c.reference}</span></h1>
+      <Notice t={t} notice={notice} />
+      {ct?.status === 'synthetic-development-only' ? <p className="notice notice-info">{t.t('ws.synthetic')}</p> : null}
+      <dl className="summary">
+        <dt>{t.t('req.view.status')}</dt><dd data-testid="request-status"><strong>{t.t(statusKey(c.publicStatus))}</strong></dd>
+        <dt>{t.t('req.col.submitted')}</dt><dd><time dateTime={c.submittedAt}>{dateOf(c.submittedAt, lang, true)}</time></dd>
+        <dt>{t.t('req.col.updated')}</dt><dd><time dateTime={c.updatedAt}>{dateOf(c.updatedAt, lang, true)}</time></dd>
+      </dl>
+
+      <h2>{t.t('req.view.history')}</h2>
+      <ol className="list" data-testid="request-history">
+        {c.history.map((h, i) => (
+          <li key={i} data-status={h.publicStatus ?? ''}>
+            <time dateTime={h.at}>{dateOf(h.at, lang, true)}</time>: {t.t(h.byApplicant ? 'req.view.byYou' : 'req.view.byOffice')}, {t.t(statusKey(h.publicStatus))}
+            {h.reason ? <><br /><span data-testid="request-reason">{t.t('req.view.reason', { reason: localised(h.reason, lang) })}</span></> : null}
+          </li>
+        ))}
+      </ol>
+
+      {c.transitions.length ? (
+        <>
+          <h2>{t.t('req.view.steps')}</h2>
+          <div className="row">
+            {c.transitions.map((s) => (
+              <form key={s.code} action={requestStep}>
+                <input type="hidden" name="lang" value={lang} /><input type="hidden" name="id" value={c.id} />
+                <input type="hidden" name="version" value={c.version} /><input type="hidden" name="transition" value={s.code} />
+                <button type="submit" className={s.code === 'withdraw' ? 'secondary' : undefined} data-testid={`request-step-${s.code}`}>{localised(s.label, lang)}</button>
+              </form>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      <h2>{t.t('req.view.documents')}</h2>
+      <p data-testid="request-checklist" data-complete={c.checklist.complete ? 'yes' : 'no'}>
+        {missing.length ? t.t('req.view.missing', { list: missing.join(sep) }) : t.t('req.view.complete')}
+      </p>
+      <table className="worklist">
+        <caption className="visually-hidden">{t.t('req.view.documents')}</caption>
+        <thead><tr><th scope="col">{t.t('ws.col.document')}</th><th scope="col">{t.t('ws.col.kind')}</th><th scope="col">{t.t('ws.col.files')}</th></tr></thead>
+        <tbody>
+          {c.checklist.items.map((i) => {
+            const files = c.documents.filter((d) => d.documentCode === i.code);
+            return (
+              <tr key={i.code} data-testid={`request-doc-${i.code}`} data-provided={i.provided}>
+                <td>{localised(i.label, lang)}</td>
+                <td>{t.t(i.required ? 'ws.case.doc.required' : 'ws.case.doc.optional')}</td>
+                <td>{files.length === 0 ? t.t('ws.case.doc.none') : (
+                  <ul className="list">{files.map((d) => (
+                    <li key={d.id}><a href={`/case-documents/${c.id}/${d.id}?lang=${lang}`} download>
+                      {t.t('ws.case.doc.file', { name: localised(i.label, lang), type: d.mediaType.split('/')[1]!.toUpperCase(), size: fileSize(d.sizeBytes, LOCALES[lang]) })}</a>{' '}
+                      <time dateTime={d.uploadedAt}>{dateOf(d.uploadedAt, lang, true)}</time></li>
+                  ))}</ul>
+                )}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {c.canAddDocuments ? (
+        <form action={`/case-documents/${c.id}?lang=${lang}`} method="post" encType="multipart/form-data" className="stack" data-testid="request-upload">
+          <h3>{t.t('req.view.add')}</h3>
+          <label>{t.t('req.view.add.which')}
+            <select name="documentCode" required defaultValue={c.checklist.missingRequired[0] ?? ''} data-testid="request-upload-code">
+              {c.checklist.items.map((i) => <option key={i.code} value={i.code}>{localised(i.label, lang)}</option>)}
+            </select>
+          </label>
+          <label>{t.t('req.view.add.file')}
+            <input type="file" name="file" required accept={[...MEDIA_TYPES, '.pdf', '.jpg', '.jpeg', '.png'].join(',')} data-testid="request-upload-file" />
+          </label>
+          <p><button type="submit" data-testid="request-upload-submit">{t.t('req.view.add.submit')}</button></p>
+        </form>
+      ) : !c.closedAt ? <p className="hint">{t.t('req.view.add.closed')}</p> : null}
+
+      <h2>{t.t('req.view.answers')}</h2>
+      <dl className="summary" data-testid="request-answers">
+        {intakeLines(ct, c.intake, lang, t.t('req.yes'), t.t('req.no')).map((l) => <div key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}
+      </dl>
+    </section>
+  );
+}

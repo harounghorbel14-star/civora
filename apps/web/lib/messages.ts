@@ -1,5 +1,6 @@
 import { createTranslator, type Catalogue, type Translator } from '@civora/i18n';
 import { LOCALES, type Lang } from './locales';
+import { CASES_CATALOGUES } from './messages-cases';
 
 /**
  * Interface text in the three languages of the Tunisian cell (P3-F3). Arabic is the default and right-to-left.
@@ -1091,7 +1092,11 @@ const ar: Catalogue = {
   'nav.editorSources': 'المصادر',
 };
 
-export const CATALOGUES: Record<Lang, Catalogue> = { en, fr, ar };
+export const CATALOGUES: Record<Lang, Catalogue> = {
+  en: { ...en, ...CASES_CATALOGUES.en },
+  fr: { ...fr, ...CASES_CATALOGUES.fr },
+  ar: { ...ar, ...CASES_CATALOGUES.ar },
+};
 
 export function translator(lang: Lang): Translator {
   return createTranslator({ [LOCALES[lang]]: CATALOGUES[lang], [LOCALES.en]: CATALOGUES.en }, LOCALES[lang], LOCALES.en);

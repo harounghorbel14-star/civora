@@ -30,8 +30,10 @@ export default async function LangLayout({ children, params }: { children: React
     ? (session ? [['', 'nav.home'], ['verifier', 'nav.verifier']] : [['', 'nav.home']])
     : mode === 'editor'
       ? (session ? [['', 'nav.home'], ['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] : [['', 'nav.home']])
+    : mode === 'workspace'
+      ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['security', 'nav.security']] : [['', 'nav.home']])
     : session
-      ? [['', 'nav.home'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
+      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
       : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}

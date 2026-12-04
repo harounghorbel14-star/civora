@@ -1,0 +1,172 @@
+import { notFound } from 'next/navigation';
+import { Notice } from '@/components/Notice';
+import { fileSize, historyLine, intakeLines, localised, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
+import { isLang, LOCALES } from '@/lib/locales';
+import { translator } from '@/lib/messages';
+import { core } from '@/server/context';
+import { caseTypes, dateOf, deadlineOf, officeNames, workspaceSession } from '@/server/cases';
+import { assignCase, claimCase, recordStep } from '../../actions';
+
+/**
+ * One request as its office sees it (P6-D1): what the applicant entered (labelled from the country pack), the documents
+ * against the checklist, the deadline, the audited history, and the steps the core says this member of staff may take
+ * now (take it, give it to a member of the office, or a step of the workflow with its reason and an internal note).
+ */
+export default async function StaffCasePage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
+  const { lang, id } = await params;
+  if (!isLang(lang) || !UUID.test(id)) notFound();
+  const t = translator(lang);
+  const { notice } = await searchParams;
+  const here = `/${lang}/workspace/cases/${id}`;
+  const session = await workspaceSession(lang, here);
+  const [r, me, types, offices] = await Promise.all([
+    core(session, `/v1/cases/${id}`, here), core<{ id?: string }>(session, '/v1/me', here), caseTypes(session, here), officeNames(session, here),
+  ]);
+  const c = r.status === 200 ? staffCaseOf(r.body) : null;
+  if (!c) {
+    return (
+      <section data-testid="ws-case-missing">
+        <h1>{t.t('ws.queue.title')}</h1>
+        <Notice t={t} notice={notice} />
+        <p role="status">{t.t(r.status === 404 ? 'ws.notice.notFound' : 'ws.unavailable')}</p>
+        <p><a href={`/${lang}/workspace`}>{t.t('ws.case.back')}</a></p>
+      </section>
+    );
+  }
+  const myId = me.status === 200 && typeof me.body?.id === 'string' ? me.body.id : null;
+  const ct = types.get(c.caseType);
+  const deadline = deadlineOf(c.sla, lang);
+  const members = c.canAssign && c.officeId
+    ? await core<{ personId: string; role: string }[]>(session, `/v1/org/units/${c.officeId}/members`, here).catch(() => null) : null;
+  const memberList = members?.status === 200 && Array.isArray(members.body) ? members.body.filter((m) => UUID.test(m.personId)) : null;
+  const handler = c.assignee ? (c.assignee === myId ? t.t('ws.handler.you') : t.t('ws.handler.colleague', { id: shortId(c.assignee) })) : t.t('ws.handler.none');
+  const hidden = (<><input type="hidden" name="lang" value={lang} /><input type="hidden" name="id" value={c.id} /><input type="hidden" name="version" value={c.version} /></>);
+  const sep = lang === 'ar' ? '، ' : ', ';
+  return (
+    <section data-testid="ws-case" data-state={c.state} data-version={c.version}>
+      <p><a href={`/${lang}/workspace`}>{t.t('ws.case.back')}</a></p>
+      <h1>{localised(c.title, lang) || c.caseType} <span dir="ltr" data-testid="ws-case-reference">{c.reference}</span></h1>
+      <Notice t={t} notice={notice} />
+      {ct?.status === 'synthetic-development-only' ? <p className="notice notice-info">{t.t('ws.synthetic')}</p> : null}
+      {!c.chainIntact ? <p className="notice notice-danger" role="alert" data-testid="ws-chain-broken">{t.t('ws.case.chainBroken')}</p> : null}
+
+      <h2>{t.t('ws.case.summary')}</h2>
+      <dl className="summary">
+        <dt>{t.t('ws.case.state')}</dt><dd data-testid="ws-case-state">{localised(c.stateLabel, lang) || c.state}</dd>
+        <dt>{t.t('ws.case.publicStatus')}</dt><dd>{t.t(statusKey(c.publicStatus))}</dd>
+        <dt>{t.t('ws.case.office')}</dt><dd>{localised(offices.get(c.officeId ?? ''), lang)}</dd>
+        <dt>{t.t('ws.case.jurisdiction')}</dt><dd dir="ltr">{c.jurisdiction}</dd>
+        <dt>{t.t('ws.case.submitted')}</dt><dd><time dateTime={c.submittedAt}>{dateOf(c.submittedAt, lang, true)}</time></dd>
+        <dt>{t.t('ws.case.handler')}</dt><dd data-testid="ws-case-handler">{handler}</dd>
+        <dt>{t.t('ws.case.deadline')}</dt>
+        <dd data-deadline={deadline.tone}>{t.t(deadline.key, { date: deadline.date })}{c.sla.escalatedAt ? <> ({t.t('ws.deadline.escalated')})</> : null}
+          {!c.sla.calendarVerified && c.sla.dueAt ? <><br /><span className="hint">{t.t('ws.deadline.unverified')}</span></> : null}</dd>
+        <dt>{t.t('ws.case.rules')}</dt><dd dir="ltr">{t.t('ws.case.rulesValue', { version: c.caseTypeVersion, digest: c.packDigest.slice(0, 12) })}</dd>
+      </dl>
+      {c.chainIntact ? <p className="hint">{t.t('ws.case.chainIntact')}</p> : null}
+
+      <h2>{t.t('ws.case.actions')}</h2>
+      {c.closedAt ? <p data-testid="ws-case-closed">{t.t('ws.case.closed')}</p> : null}
+      {!c.caseTypeCurrent ? <p className="notice notice-warning">{t.t('ws.case.oldVersion')}</p> : null}
+      {c.canClaim ? (
+        <form action={claimCase}>{hidden}<button type="submit" data-testid="ws-claim">{t.t('ws.case.claim')}</button></form>
+      ) : null}
+      {c.canAssign ? (memberList ? (
+        <form action={assignCase} className="row">{hidden}
+          <label>{t.t('ws.case.assign')}{' '}
+            <select name="assignee" required data-testid="ws-assignee">
+              {memberList.map((m) => <option key={m.personId} value={m.personId}>{t.t('ws.case.assign.member', { id: m.personId === myId ? t.t('ws.handler.you') : shortId(m.personId), role: t.t(m.role === 'supervisor' ? 'ws.role.supervisor' : 'ws.role.member') })}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="secondary" data-testid="ws-assign">{t.t('ws.case.assign.submit')}</button>
+        </form>
+      ) : <p className="hint">{t.t('ws.case.assign.unavailable')}</p>) : null}
+      {c.transitions.length > 0 && c.chainIntact ? (
+        <form action={recordStep} className="stack" data-testid="ws-step-form">{hidden}
+          <fieldset>
+            <legend>{t.t('ws.case.step')}</legend>
+            {c.transitions.map((s, i) => (
+              <label key={s.code} className="choice">
+                <input type="radio" name="transition" value={s.code} required defaultChecked={i === 0 && c.transitions.length === 1} data-testid={`ws-step-${s.code}`} />{' '}
+                {localised(s.label, lang)}
+                {s.reason ? <input type="hidden" name={`needs-${s.code}`} value={s.reason} /> : null}
+              </label>
+            ))}
+          </fieldset>
+          {c.transitions.some((s) => s.reason) && ct ? (
+            <label>{t.t('ws.case.reason')}
+              <select name="reasonCode" data-testid="ws-reason" defaultValue="">
+                <option value="">{t.t('ws.case.reason.none')}</option>
+                {(['correction', 'rejection'] as const).filter((k) => c.transitions.some((s) => s.reason === k)).map((k) => (
+                  <optgroup key={k} label={t.t(`ws.case.reason.${k}`)}>
+                    {ct.reasonCodes.filter((x) => x.kind === k).map((x) => <option key={x.code} value={x.code}>{localised(x.label, lang)}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label>{t.t('ws.case.note')}
+            <textarea name="note" rows={3} maxLength={2000} data-testid="ws-note" />
+          </label>
+          <p><button type="submit" data-testid="ws-record">{t.t('ws.case.record')}</button></p>
+        </form>
+      ) : !c.closedAt && !c.canClaim && !c.canAssign ? <p data-testid="ws-no-step">{t.t('ws.case.noStep')}</p> : null}
+
+      <h2>{t.t('ws.case.intake')}</h2>
+      <dl className="summary" data-testid="ws-intake">
+        {intakeLines(ct, c.intake, lang, t.t('req.yes'), t.t('req.no')).map((l) => <div key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}
+      </dl>
+
+      <h2>{t.t('ws.case.documents')}</h2>
+      <table className="worklist" data-testid="ws-documents">
+        <caption className="visually-hidden">{t.t('ws.case.documents')}</caption>
+        <thead><tr><th scope="col">{t.t('ws.col.document')}</th><th scope="col">{t.t('ws.col.kind')}</th><th scope="col">{t.t('ws.col.files')}</th></tr></thead>
+        <tbody>
+          {c.checklist.items.map((i) => {
+            const files = c.documents.filter((d) => d.documentCode === i.code);
+            return (
+              <tr key={i.code} data-testid={`ws-doc-${i.code}`} data-provided={i.provided}>
+                <td>{localised(i.label, lang)}</td>
+                <td>{t.t(i.required ? 'ws.case.doc.required' : 'ws.case.doc.optional')}</td>
+                <td>{files.length === 0 ? t.t('ws.case.doc.none') : (
+                  <ul className="list">{files.map((d) => (
+                    <li key={d.id}>
+                      <a href={`/case-documents/${c.id}/${d.id}?lang=${lang}`} download data-testid={`ws-file-${d.id}`}>
+                        {t.t('ws.case.doc.file', { name: d.fileName ?? i.code, type: d.mediaType.split('/')[1]!.toUpperCase(), size: fileSize(d.sizeBytes, LOCALES[lang]) })}
+                      </a>{' '}
+                      <time dateTime={d.uploadedAt}>{dateOf(d.uploadedAt, lang, true)}</time>
+                      {d.scanner ? <><br /><span className="hint">{t.t('ws.case.doc.scanned', { engine: d.scanner })}</span></> : null}
+                    </li>
+                  ))}</ul>
+                )}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {c.checklist.missingRequired.length ? (
+        <p data-testid="ws-missing">{t.t('ws.docs.missing', { list: c.checklist.missingRequired.map((code) => localised(c.checklist.items.find((i) => i.code === code)?.label, lang) || code).join(sep) })}</p>
+      ) : null}
+
+      <h2>{t.t('ws.case.history')}</h2>
+      <table className="worklist" data-testid="ws-history">
+        <caption className="visually-hidden">{t.t('ws.case.history')}</caption>
+        <thead><tr><th scope="col">{t.t('ws.col.when')}</th><th scope="col">{t.t('ws.col.who')}</th><th scope="col">{t.t('ws.col.what')}</th><th scope="col">{t.t('ws.col.reason')}</th><th scope="col">{t.t('ws.col.note')}</th></tr></thead>
+        <tbody>
+          {c.history.map((e) => {
+            const l = historyLine(e, ct, myId, lang);
+            return (
+              <tr key={e.seq} data-testid={`ws-event-${e.seq}`} data-transition={e.transition}>
+                <td><time dateTime={e.at}>{dateOf(e.at, lang, true)}</time></td>
+                <td>{t.t(l.who[0], l.who[1])}</td>
+                <td>{t.t(l.what[0], l.what[1])}</td>
+                <td>{e.reason ? localised(e.reason, lang) : ''}</td>
+                <td>{e.note ?? ''}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}

@@ -37,10 +37,30 @@ export async function coreCall<T = unknown>(
   store: MemorySessionStore,
   session: Session,
   path: string,
-  init: { method?: string; body?: unknown; correlationId?: string; browser?: BrowserContext } = {},
+  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext } = {},
   fetchFn: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<CoreResult<T>> {
+  const res = await coreFetch(cfg, store, session, path, init, fetchFn, now);
+  const text = await res.text();
+  let body: unknown = undefined;
+  try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
+  return { status: res.status, body: body as T };
+}
+
+/**
+ * The core's raw answer, for a document (a case document to download): the same token, proof and refusal handling as
+ * coreCall. The caller passes the body on without reading it as JSON.
+ */
+export async function coreFetch(
+  cfg: WebConfig,
+  store: MemorySessionStore,
+  session: Session,
+  path: string,
+  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext; accept?: string } = {},
+  fetchFn: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<Response> {
   if (session.tokens.accessExpiresAt - REFRESH_MARGIN_MS <= now) {
     try {
       const tokens = await refreshTokens(cfg, session.tokens, session.dpop, fetchFn, now);
@@ -59,13 +79,15 @@ export async function coreCall<T = unknown>(
     headers: {
       authorization: `DPoP ${session.tokens.accessToken}`,
       dpop: proof,
-      accept: 'application/json',
-      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      accept: init.accept ?? 'application/json',
+      // A multipart body sets its own content type (with the boundary).
+      ...(init.body !== undefined && !init.form ? { 'content-type': 'application/json' } : {}),
       ...(init.correlationId ? { 'x-request-id': init.correlationId } : {}),
       ...contextHeaders(init.browser),
     },
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
+    // An upload is scanned for malware before the core answers: more time than a plain call.
+    signal: AbortSignal.timeout(init.form ? 60_000 : 15_000),
     cache: 'no-store',
   });
   if (res.status === 401) {
@@ -73,10 +95,7 @@ export async function coreCall<T = unknown>(
     store.destroy(session.id);
     throw new SignedOut('token refused');
   }
-  const text = await res.text();
-  let body: unknown = undefined;
-  try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
-  return { status: res.status, body: body as T };
+  return res;
 }
 
 /** Public endpoints of the core (no session), e.g. the customer status page. */
