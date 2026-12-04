@@ -9,7 +9,9 @@
 #   4. security checks: no account enumeration (registration and login answers, timing, locked accounts); accounts
 #      without a second factor refused (no enrolment at login); single-use activation links; security keys outside the
 #      approved list refused; wrong TOTP, password grant, forged WebAuthn assertion refused; pairwise subjects;
-#   5. civora-core (local build, PostgreSQL as the least-privilege role) accepts the Keycloak tokens and maps locales.
+#   5. civora-core (local build, PostgreSQL as the least-privilege role) accepts the Keycloak tokens and maps locales;
+#   6. (part workspace, Phase 6 weeks 7-8) the citizen request flow and the officers' Workspace in the same web app,
+#      with documents in an S3-compatible store (SeaweedFS) scanned by ClamAV, and an axe-core audit of their pages.
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -17,17 +19,20 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 keycloak_image="docker.io/keycloak/keycloak@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332" # 26.8.1
 mail_image="docker.io/axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231" # v1.33.0 (2026-10-31)
+# The same pins as ci.yml (Phase 6 doc 03): SeaweedFS 3.97 (S3-compatible object store) and ClamAV 1.4 (clamd).
+s3_image="chrislusf/seaweedfs@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
+clamav_image="clamav/clamav@sha256:55e069d518bf0306ed598f1b8a3c686ec48dfa58361af2515ecc95df1ae0e9a8"
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
-remove() { docker rm -fv kr-keycloak kr-db kr-mail >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
-cleanup() { [ -n "$core_pid" ] && kill "$core_pid" 2>/dev/null || true; [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null || true; [ -n "$editor_pid" ] && kill "$editor_pid" 2>/dev/null || true; [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
+remove() { docker rm -fv kr-keycloak kr-db kr-mail kr-s3 kr-clamd >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
+cleanup() { [ -n "$core_pid" ] && kill "$core_pid" 2>/dev/null || true; [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null || true; [ -n "$editor_pid" ] && kill "$editor_pid" 2>/dev/null || true; [ -n "$workspace_pid" ] && kill "$workspace_pid" 2>/dev/null || true; [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
-# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor (all by default; the nightly workflow runs them in parallel groups).
-part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor}," == *",$1,"* ]]; }
+# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace (all by default; the nightly workflow runs them in parallel groups).
+part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
 echo "Realm files (Git):"
@@ -43,6 +48,18 @@ docker network create "$net" >/dev/null
 db_pw=$(rnd 24); app_pw=$(rnd 24); kc_pw=$(rnd 24)
 docker run -d --name kr-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$db_pw" -e POSTGRES_USER=civora_core -e POSTGRES_DB=civora_core postgres:16-alpine >/dev/null
 docker run -d --name kr-mail --network "$net" -p 127.0.0.1::8025 -p 127.0.0.1::1025 "$mail_image" >/dev/null
+# Phase 6 (doc phase-6/03): case documents need an object store, a key-encryption key and a malware scanner. Started
+# early so that ClamAV loads its signatures (those in its image; no update from the network) while Keycloak starts.
+docs_env=()
+if part workspace; then
+  s3_key=$(rnd 20); s3_secret=$(rnd 32)
+  mkdir -p "$work/s3" && chmod 755 "$work/s3"
+  printf '{"identities":[{"name":"civora-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$s3_key" "$s3_secret" > "$work/s3/s3.json"
+  chmod 644 "$work/s3/s3.json"
+  docker run -d --name kr-s3 -p 127.0.0.1::8333 -v "$work/s3/s3.json:/etc/seaweedfs/s3.json:ro" "$s3_image" \
+    server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=64 >/dev/null
+  docker run -d --name kr-clamd -p 127.0.0.1::3310 -e CLAMAV_NO_FRESHCLAMD=true -e CLAMAV_NO_MILTERD=true "$clamav_image" >/dev/null
+fi
 # TEST ONLY trust anchor: the virtual authenticator's attestation certificate stands in for a vendor root.
 mkdir -p "$work/truststores" && chmod 755 "$work/truststores"
 approved="$repo/infra/keycloak/approved-keys/test-virtual-authenticator.json"
@@ -187,17 +204,29 @@ eid_env=(EID_SIM_ISSUER="$kc/realms/sim-national-eid" EID_SIM_CLIENT_SECRET_FILE
   # Week 6: SMS through the simulated channel (register M-01; synthetic numbers only); the relying parties' pairwise
   # sectors and salts written by the policy, for the core's mirror (P3-DB6). Recovery R4 links open the web app (doc 16).
   MESSAGING_SMS=simulated PAIRWISE_SECTORS_FILE="$work/pairwise.json" RECOVERY_LINK_ORIGIN="$web")
+if part workspace; then
+  s3="http://127.0.0.1:$(docker port kr-s3 8333/tcp | head -1 | sed 's/.*://')"
+  clamd_port=$(docker port kr-clamd 3310/tcp | head -1 | sed 's/.*://')
+  waited=0; for _ in $(seq 1 90); do [ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$s3/" || true)" != 000 ] && { waited=1; break; }; sleep 2; done
+  [ "$waited" = 1 ] || { echo "  FAIL the object store did not start"; docker logs kr-s3 2>&1 | tail -5; exit 1; }  # bounded wait
+  waited=0; for _ in $(seq 1 150); do [ "$(docker inspect -f '{{.State.Health.Status}}' kr-clamd)" = healthy ] && { waited=1; break; }; sleep 2; done
+  [ "$waited" = 1 ] || { echo "  FAIL clamd did not load its signatures in 300 s"; docker logs kr-clamd 2>&1 | tail -5; exit 1; }  # bounded wait
+  # The key-encryption key is made for this run (in a cell it comes from the secret store; never in Git).
+  docs_env=(OBJECT_STORE=s3 S3_ENDPOINT="$s3" S3_REGION=us-east-1 S3_BUCKET=civora-case-documents S3_ACCESS_KEY_ID="$s3_key" S3_SECRET_ACCESS_KEY="$s3_secret"
+    OBJECT_KEKS="run-1:$(head -c 32 /dev/urandom | base64)" OBJECT_KEK_ACTIVE=run-1 MALWARE_SCANNER=clamd CLAMD_HOST=127.0.0.1 CLAMD_PORT="$clamd_port")
+  stamp "case documents on: SeaweedFS (S3 API), ClamAV clamd with the signatures of its image loaded, a key-encryption key made for this run"
+fi
 core_port=$(free_port)
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
 stamp "civora-core up (database role civora_core_app; issuers: the two realms; registration through the provisioner client)"
 grep -q . "$work/provisioner.secret" && grep -q . "$work/staff-provisioner.secret" || { echo "  FAIL provisioner secrets not written"; exit 1; }
-if part web || part negative || part wallet; then
+if part web || part negative || part wallet || part workspace; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
     NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
@@ -217,6 +246,18 @@ if part editor; then
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$editor/en" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL editor web app did not start"; tail -20 "$work/editor.log"; exit 1; }  # bounded wait
   stamp "staff web app (editor mode) up at $editor"
+fi
+# The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
+# realm, the same staff client (private_key_jwt, PAR, DPoP) and key.
+if part workspace; then
+  workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
+    OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$workspace_port" -H 127.0.0.1) >"$work/workspace.log" 2>&1 &
+  workspace_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$workspace/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL workspace web app did not start"; tail -20 "$work/workspace.log"; exit 1; }  # bounded wait
+  stamp "staff web app (workspace mode) up at $workspace"
 fi
 
 echo "Journeys in ${LOCALES:-ar,fr,en} and security checks, in Chromium with virtual authenticators, and the core:"
@@ -249,6 +290,21 @@ part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$
 part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"
 part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" EDITOR_URL="$editor" \
   ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
+part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part workspace && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
+  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/workspace.cjs" || fail=1; }
+# Documents are objects, never rows or log lines: the text of the synthetic PDFs is in neither the database nor the logs.
+if part workspace; then
+  if [ -s "$work/doc-marker.txt" ]; then
+    docker exec kr-db pg_dump -U civora_core -d civora_core --data-only > "$work/core-db-docs.sql" 2>/dev/null
+    stored=$(docker exec kr-db psql -U civora_core -d civora_core -Atc "select count(*) from cases.case_document" 2>/dev/null || echo 0)
+    if grep -qF "$(cat "$work/doc-marker.txt")" "$work/core-db-docs.sql" "$work/core.log" "$work/web.log" "$work/workspace.log"; then
+      echo "  FAIL a document's content is in the core database or a log"; fail=1
+    elif [ "${stored:-0}" -gt 0 ]; then echo "  ok   $stored document(s) recorded as metadata only: their content is in neither the database (full dump) nor the logs"
+    else echo "  FAIL no document recorded"; fail=1; fi
+  else echo "  FAIL the workspace journey did not finish (no document marker)"; fail=1; fi
+fi
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \
   WEB_CLIENT_KEY_FILE="$work/web-client.pem" \
