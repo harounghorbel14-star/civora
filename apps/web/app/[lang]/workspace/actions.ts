@@ -66,3 +66,30 @@ export async function recordStep(form: FormData): Promise<void> {
     transition, expectedVersion: f.version, ...(reasonCode ? { reasonCode } : {}), ...(note ? { note } : {}),
   }, 'wsRecorded');
 }
+
+const RECOVERY_NOTICE: Record<string, string> = { recovered: 'wsRecovered', 'not-matched': 'wsRecoveryNoMatch', limited: 'wsRecoveryLimited' };
+
+/**
+ * Recovery at a counter (R2): the agent typed what the identity document shows. The core checks the agent's role and
+ * recent sign-in, compares and decides. What was typed goes to the core only, never into a URL or a log here.
+ */
+export async function recoverAtCounter(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/workspace/recovery`;
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  const body = {
+    email: str(form, 'email'), documentType: str(form, 'documentType'), documentNumber: str(form, 'documentNumber'),
+    firstName: str(form, 'firstName'), lastName: str(form, 'lastName'),
+  };
+  let r: Awaited<ReturnType<typeof core<{ outcome?: unknown }>>>;
+  try {
+    r = await core<{ outcome?: unknown }>(s, '/v1/workspace/counter-recoveries', page, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  const outcome = r.status === 200 && typeof r.body?.outcome === 'string' ? RECOVERY_NOTICE[r.body.outcome] : undefined;
+  redirect(`${page}?notice=${outcome ?? (r.status === 400 ? 'wsRecoveryInvalid' : r.status === 403 ? 'wsRecoveryNotAllowed' : 'wsUnavailable')}`);
+}

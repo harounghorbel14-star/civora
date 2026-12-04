@@ -292,7 +292,7 @@ part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$
   ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
 part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part workspace && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
-  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" RECOVERY_MARKER_OUT="$work/recovery-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/workspace.cjs" || fail=1; }
 # Documents are objects, never rows or log lines: the text of the synthetic PDFs is in neither the database nor the logs.
 if part workspace; then
@@ -304,6 +304,16 @@ if part workspace; then
     elif [ "${stored:-0}" -gt 0 ]; then echo "  ok   $stored document(s) recorded as metadata only: their content is in neither the database (full dump) nor the logs"
     else echo "  FAIL no document recorded"; fail=1; fi
   else echo "  FAIL the workspace journey did not finish (no document marker)"; fail=1; fi
+  # Recovery at a counter keeps a keyed digest of the document number, never the number or the names (doc phase-6/08).
+  if [ -s "$work/recovery-marker.txt" ]; then
+    attempts=$(docker exec kr-db psql -U civora_core -d civora_core -Atc "select count(*) from iam.counter_recovery" 2>/dev/null || echo 0)
+    if grep -qF "$(cat "$work/recovery-marker.txt")" "$work/core-db-docs.sql" "$work/core.log" "$work/workspace.log"; then
+      echo "  FAIL a document number typed at the counter is in the core database or a log"; fail=1
+    elif grep -qi "amira" "$work/core-db-docs.sql" "$work/core.log" "$work/workspace.log"; then
+      echo "  FAIL a name typed at the counter is in the core database or a log"; fail=1
+    elif [ "${attempts:-0}" -gt 0 ]; then echo "  ok   $attempts counter recovery attempt(s) recorded; the document number and the names are in neither the database (full dump) nor the logs"
+    else echo "  FAIL no counter recovery attempt recorded"; fail=1; fi
+  else echo "  FAIL the counter recovery step did not run (no marker)"; fail=1; fi
 fi
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \

@@ -24,6 +24,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['editor', 'editor.title'],
   ['workspace/dashboard', 'ws.dash.title'],
   ['workspace/alerts', 'ws.alerts.title'],
+  ['workspace/recovery', 'ws.recovery.title'],
   ['workspace', 'ws.queue.title'],
 ];
 

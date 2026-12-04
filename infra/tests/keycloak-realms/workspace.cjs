@@ -11,10 +11,13 @@
  *     required), approves and closes; the officer downloads the document as an attachment.
  *   - Another citizen cannot open the request or its document. The supervisor assigns a case to the officer, reads the
  *     office dashboard and the alerts page.
+ *   - Recovery at a counter (R2, doc phase-6/08): an agent with the recovery role checks a document; a staff member
+ *     without it is refused; other names or an unknown address give the same "no match"; the citizen re-enrols.
  *   - axe-core (WCAG 2.2 A and AA) on every page of both apps in every language; no Content Security Policy violation.
  * Synthetic people and documents only. Run by run.sh (WEB_URL, WORKSPACE_URL, KC_URL, CORE_URL, MAIL_URL,
  * KC_ADMIN_PASSWORD, REPO_DIR, DOC_MARKER_OUT).
  */
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -135,6 +138,43 @@ async function audit(page, label) {
   const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
   if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
   return out;
+}
+
+/** Signs in again on Keycloak's pages (password, then the security key) after a step-up link (prompt=login). */
+async function staffReauth(m) {
+  const page = m.x.page;
+  await waitFor(() => page.url().startsWith(KC), 10000);
+  if (await waitFor(() => visible(page, '#password'), 10000)) {
+    if (await visible(page, '#username')) await page.locator('#username').fill(m.email);
+    await page.locator('#password').fill(m.password);
+    await submit(page);
+  }
+  if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
+  return waitFor(() => page.url().startsWith(WS), 15000);
+}
+
+/**
+ * Recovery at a counter from the Workspace page: fills the form and sends it; when the core asks for a recent sign-in
+ * (the notice and its link), signs in again and sends it once more. Returns the final notice and whether a step-up was asked.
+ */
+async function counterRecover(m, lang, v) {
+  const page = m.x.page;
+  let stepUp = false;
+  for (let i = 0; i < 2; i++) {
+    await staffOpen(m, `/${lang}/workspace/recovery`, '[data-testid=ws-recovery-form]');
+    await page.locator('[data-testid=ws-recovery-email]').fill(v.email);
+    await page.locator(`[data-testid=ws-recovery-${v.documentType}]`).check();
+    await page.locator('[data-testid=ws-recovery-number]').fill(v.documentNumber);
+    await page.locator('[data-testid=ws-recovery-first]').fill(v.firstName);
+    await page.locator('[data-testid=ws-recovery-last]').fill(v.lastName);
+    await Promise.all([page.waitForNavigation({ timeout: 20000 }).catch(() => undefined), page.locator('[data-testid=ws-recovery-submit]').click()]);
+    const n = await waitFor(() => notice(page), 10000);
+    if (n !== 'stepUp' || i === 1) return { notice: n, stepUp, url: page.url() };
+    stepUp = true;
+    await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=step-up]').click()]);
+    await staffReauth(m);
+  }
+  return { notice: null, stepUp };
 }
 
 /** Records a step from the Workspace case page: the radio of the step, a reason if given, a note if given. */
@@ -388,6 +428,58 @@ async function fileRequest(who, values) {
       await visible(off.x.page, '[data-testid=ws-dash-mine]') && await visible(off.x.page, `[data-testid=ws-office-${unitId}]`) && !(await visible(off.x.page, '[data-testid=ws-fig-workload]')));
     await staffOpen(sup, `/${lang}/workspace/dashboard`, '[data-testid=ws-dashboard]');
     check('the supervisor sees the workload of each officer', await visible(sup.x.page, '[data-testid=ws-fig-workload]'));
+
+    stamp('account recovery at a counter (R2): an agent checks an identity document; the citizen sets up new ways to sign in');
+    {
+      const who = people[0];
+      const kcUser = await lib.userByEmail('civora-citizens', who.email);
+      // The names on the profile, as the national eID or a counter would have recorded them (the web app has no screen
+      // for names yet: doc phase-6/08 §2). Written with accents and a hyphen; typed at the counter without them.
+      await admin('PUT', `civora-citizens/users/${kcUser.id}`, { ...kcUser, firstName: 'Amira-Léa', lastName: 'Ben Salah' });
+      const cin = `99${String(crypto.randomInt(0, 1e6)).padStart(6, '0')}`;
+      if (process.env.RECOVERY_MARKER_OUT) fs.writeFileSync(process.env.RECOVERY_MARKER_OUT, cin);
+      const good = { email: who.email.toUpperCase(), documentType: 'cin', documentNumber: `${cin.slice(0, 4)} ${cin.slice(4)}`, firstName: 'amira lea', lastName: 'BEN SALAH' };
+      const agentUser = await lib.userByEmail('civora-staff', officerEmail);
+      await admin('POST', `civora-staff/users/${agentUser.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/recovery-agent')]);
+      const l = who.lang;
+
+      let res = await counterRecover(sup, l, good);
+      check(`[${l}] a staff member without the recovery role is refused (403), after a fresh sign-in`, res.notice === 'wsRecoveryNotAllowed', JSON.stringify(res));
+      check(`[${l}] the core asked for a recent sign-in first (step-up, then the same form again)`, res.stepUp, JSON.stringify(res));
+      a11y.push(...await audit(sup.x.page, `workspace ${l} counter recovery`));
+      const credsBefore = await lib.credentialTypes('civora-citizens', kcUser.id);
+
+      res = await counterRecover(off, l, { ...good, lastName: 'Ben Salem' });
+      check(`[${l}] the agent: other names than the profile's give "no match", nothing changed`, res.notice === 'wsRecoveryNoMatch'
+        && JSON.stringify(await lib.credentialTypes('civora-citizens', kcUser.id)) === JSON.stringify(credsBefore), JSON.stringify(res));
+      res = await counterRecover(off, l, { ...good, email: `nobody.${tag()}@example.invalid` });
+      check(`[${l}] an address without an account gives the same "no match" (no account enumeration)`, res.notice === 'wsRecoveryNoMatch', JSON.stringify(res));
+
+      const before = (await lib.mails(who.email)).length;
+      res = await counterRecover(off, l, good);
+      const creds = await lib.credentialTypes('civora-citizens', kcUser.id);
+      const sessions = await admin('GET', `civora-citizens/users/${kcUser.id}/sessions`);
+      check(`[${l}] the agent recovers the account (case, accents and spaces ignored): every way to sign in removed, every session ended`,
+        res.notice === 'wsRecovered' && creds.length === 0 && Array.isArray(sessions) && sessions.length === 0,
+        `${JSON.stringify(res)} before=${credsBefore} after=${creds} sessions=${sessions?.length}`);
+      const got = await lib.recoveryMails(who.email, before);
+      check(`[${l}] the citizen gets an activation link and a notice in ${l} saying it was done at a counter`,
+        !!got.activation?.link && LANG[l].script.test(got.notice?.subject ?? '') && /CIVORA/.test(got.notice?.subject ?? ''),
+        JSON.stringify({ activation: !!got.activation, notice: got.notice?.subject }));
+      if (got.activation?.link) {
+        const x = await newContext(browser, l);
+        watch(x);
+        const act = await activate(x.page, got.activation.link);
+        check(`[${l}] the citizen sets up a new authenticator app and a new password from the link`,
+          act.seen.includes('TOTP') && act.seen.includes('PASSWORD') && !!act.secret, act.seen.join('>'));
+        const again = { ...who, password: act.password, secret: act.secret, x };
+        check(`[${l}] signs in with them and finds their request, unchanged`, await citizenSignIn(again)
+          && await citizenOpen(again, `/${l}/requests/${who.request.id}`, '[data-testid=request][data-status=decided]'));
+        const types = await lib.credentialTypes('civora-citizens', kcUser.id);
+        check(`[${l}] only the new credentials exist (the old password and app are gone)`, types.join(',') === 'otp,password', types.join(','));
+        await x.context.close();
+      }
+    }
 
     check('no WCAG 2.2 A/AA violation found by axe-core on the request and Workspace pages, in every language', a11y.length === 0, a11y.slice(0, 8).join(' | '));
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
