@@ -146,7 +146,7 @@ still not shown (tested in `cases.e2e.test.ts`).
 | Web app unit tests | 68 of 68 pass (6 new for the appointment helpers: local days, a 24-hour clock in every language, defensive reading, notices in every language) |
 | `pnpm arch:check`, OpenAPI contract check, country pack verification | Pass |
 | Chromium journey `workspace.cjs` (real Keycloak 26.8.1, core, web app, ClamAV, in ar, fr, en) | **134 of 134 checks pass** on the committed code (run of 4 Dec 2026, 286 s), with no WCAG 2.2 A/AA violation found by axe-core and no CSP violation on the request, appointment and Workspace pages, in every language. Earlier runs failed twice. The Workspace day page lost its date when sign-in was needed (fixed). The journey's check assumed full times are listed, while the core offers only free ones (check corrected, §5) |
-| CI on GitHub | Pending when this record was written: recorded here once the run on the week 9–10 commits ends |
+| CI on GitHub | **23 of 23 checks pass** on commit `9d7564b` (4 Dec 2026), which carries weeks 9 and 10. They include the core suite, this journey on a runner with its own Keycloak, core and web app (5.6 min), the load test (doc 09) and the platform rehearsals. One job was re-run once. The Valkey chart test on k3s, which Phase 6 does not touch, stopped at its 25-minute limit; it had taken 1.5 min on the previous commit and passed in 1.4 min on the re-run |
 
 ## 7. What is not done, and limits
 

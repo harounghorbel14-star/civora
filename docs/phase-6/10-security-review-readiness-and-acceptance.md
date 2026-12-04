@@ -112,7 +112,7 @@ Every item of the original specification ([00 §1](00-phase-6-start-and-specific
 | P6-SEC1–SEC5 | §3 | §3 | Built; findings in §2 |
 | P6-T1 Workflow unit tests | [01](01-case-types-and-workflow-engine.md) | Core suite | Done |
 | P6-T2 E2E J1, J4, J7 | [08 §2](08-journeys-configuration-and-counter-recovery.md) | Chromium journey | J7 runs; J4 runs without its Guide part (procedure 28 has no source yet); **J1 blocked** (procedure 36) |
-| P6-T3 Load test | [09](09-load-test.md) | Two 10-minute runs at 200 officers and 5,000 submissions an hour: no error, nothing lost, chains intact; a nightly CI job | Run; **indicative**, not production capacity (Q6-6). A slow tail in run 1 (about 1 % of officers' writes near 2 s) was not reproduced and is not explained ([09 §5](09-load-test.md)) |
+| P6-T3 Load test | [09](09-load-test.md) | Three 10-minute runs at 200 officers and 5,000 submissions an hour, one of them on a CI runner (the nightly job): no error, nothing lost, chains intact | Run; **indicative**, not production capacity (Q6-6). A slow tail in run 1 (about 1 % of officers' writes near 2 s) was not reproduced and is not explained ([09 §5](09-load-test.md)) |
 | P6-DB1–DB9 | Migrations of weeks 1–6 | Database tests | Built |
 | P6-API1–API4 | [01](01-case-types-and-workflow-engine.md)–[05](05-appointments-with-capacity.md) | OpenAPI contract check; API tests | Built |
 | P6-DEP | P3, P5 | [00](00-phase-6-start-and-specification-audit.md) | P3 about 97 %; P5 built, procedures not published |
@@ -125,7 +125,7 @@ The three acceptance criteria of the specification. "Shown in tests" means the e
 |---|---|---|---|
 | **P6-AC1** Three case types configurable without code | [08 §3](08-journeys-configuration-and-counter-recovery.md): four case types (three in the pack, one added in the test) | Yes, on synthetic case types | Real case types from an institution (Q6-2); the founder's decision |
 | **P6-AC2** SLA escalations fire correctly | [04 §5](04-deadlines-and-escalation.md), controlled clock: at the deadline and not one second before, once; the clock stops while waiting for the applicant; escalated again after a new deadline; never on a closed case | Yes | The institution's real deadlines and holiday calendar; the founder's decision |
-| **P6-AC3** Citizen sees status changes within 1 minute | [06 §5](06-notifications.md): about 2 s on one machine, no load. [09 §4](09-load-test.md), under the load of T3: 36 probes in two runs, none missed; on the request within 26 ms, in the inbox within 2,042 ms | Yes, on one machine with simulated providers | A real provider's delay for e-mail and SMS (Q6-4); a retried send is not within a minute (doc 06); the founder's decision |
+| **P6-AC3** Citizen sees status changes within 1 minute | [06 §5](06-notifications.md): about 2 s on one machine, no load. [09 §4](09-load-test.md), under the load of T3: 54 probes in three runs, none missed; on the request within 26 ms, in the inbox within 2,042 ms (e-mail and SMS not sent under load) | Yes, on one machine with simulated providers | A real provider's delay for e-mail and SMS (Q6-4); a retried send is not within a minute (doc 06); the founder's decision |
 
 ## 6. Readiness
 

@@ -4,20 +4,21 @@
 |---|---|
 | Date | 4 Dec 2026 |
 | Specification items | P6-T3: "load test (e.g. 200 concurrent officers, 5,000 submissions/hour per cell [A])" ([00 §1](00-phase-6-start-and-specification-audit.md)). P6-AC3 measured under load: doc [06 §5](06-notifications.md) left that to week 10 |
-| Where it ran | Q6-6 ([00 §3](00-phase-6-start-and-specification-audit.md)) proposes CI runners against a dev-cell core, with the result labelled indicative; the choice is the founder's. **The runs recorded here ran in a 4-CPU cloud development container**, not on a CI runner. The same test is now a job of the nightly workflow (`load-test`, §8), so it also runs on GitHub's runners; its result there is in §8 |
-| Result | **INDICATIVE, not a measurement of production capacity.** Two runs at the specified load (200 officers working at once, 5,000 submissions an hour), 10 minutes each. In both: **no error, no unexpected refusal, nothing lost, every sampled event chain intact**; median answers of 3 to 17 ms. The citizen saw every status change on the request at once and in the inbox within about 2 s (P6-AC3, §4). Run 1 had a slow tail: about 1 % of officers' writes took around 2 s, at most 2.6 s. Run 2 was instrumented to find it and did not reproduce it: no request over 75 ms. **Its cause is not established** (§5) |
+| Where it ran | Q6-6 ([00 §3](00-phase-6-start-and-specification-audit.md)) proposes CI runners against a dev-cell core, with the result labelled indicative; the choice is the founder's. Runs 1 and 2 ran in a 4-CPU cloud development container. Run 3 ran on a GitHub runner, as the `load-test` job of the nightly workflow (§8) |
+| Result | **INDICATIVE, not a measurement of production capacity.** Three runs at the specified load (200 officers working at once, 5,000 submissions an hour), 10 minutes each. In all three: **no error, no unexpected refusal, nothing lost, every sampled event chain intact**; median answers of 3 to 17 ms. The citizen saw every status change on the request at once and in the inbox within about 2 s (P6-AC3, §4). Run 1 had a slow tail: about 1 % of officers' writes took around 2 s, at most 2.6 s. Runs 2 and 3 were instrumented to find it and did not reproduce it: no request over 75 ms. **Its cause is not established** (§5) |
 | Data | Synthetic only (ADR-025): a synthetic institution, synthetic officers and citizens, the synthetic birth extract case type of the TN pack |
 
 ## 1. What the test does
 
-The tool is `services/core/src/tools/load-test.ts`; the workload it runs is a profile, `services/core/load/birth-extract.json`.
-Case types are configuration (P6-AC1), so the case type is named in the profile, never in the code; its states, public
-statuses and reason codes are read from the country pack.
+The tool is `services/core/src/tools/load-test.ts`. The workload it runs is a profile,
+`services/core/load/birth-extract.json`. Case types are configuration (P6-AC1), so the case type is named in the
+profile, never in the code; its states, public statuses and reason codes are read from the country pack.
 
 1. **A cell of its own.** A fresh database, migrated. The core as its own process (`dist/src/main.js`), connected as the
    request role `civora_core_app` like a cell, with its timers on: the outbox relay and notifications every 2 s, the
    deadline sweep every 60 s. Tokens are signed the way Keycloak signs them, with a local key (no Keycloak). Files go
-   to the filesystem object store; e-mail and SMS go to the simulated providers.
+   to the filesystem object store. **No e-mail or SMS is sent**: the core reads a citizen's address from Keycloak,
+   which is not there, so only the in-app message is produced.
 2. **A synthetic institution.** 10 offices, one area each; the case type offered; 200 officers spread over them and one
    supervisor per office; 400 requests waiting before the window opens.
 3. **The window: 30 s of warm-up, then 600 s measured.**
@@ -51,22 +52,27 @@ hosts, and real network paths between them (Phase 2 docs). None of that is measu
 
 ## 3. Results
 
-Two runs with the same settings, on 4 Dec 2026: run 1 at 21:03 UTC, run 2 at 21:20 UTC. Run 2 also recorded every
-request over 500 ms with its time, the event-loop delay of the generator and of the core, and the core's garbage
-collection. PostgreSQL logged lock waits over 200 ms and statements over 400 ms (§5).
+Three runs with the same settings, on 4 Dec 2026. Runs 1 (21:03 UTC) and 2 (21:20 UTC) ran in the development
+container of §2. Run 3 ran on a GitHub `ubuntu-24.04` runner (4 CPUs, AMD EPYC 7763, 15.6 GiB), the nightly job on
+commit `9d7564b`, with PostgreSQL 16 as a service. Runs 2 and 3 also recorded every request over 500 ms with its time,
+the event-loop delay of the generator and of the core, and the core's garbage collection. In run 2, PostgreSQL also
+logged lock waits over 200 ms and statements over 400 ms (§5).
 
-| | Run 1 | Run 2 |
-|---|---|---|
-| Requests in 600 s | 29,838 (49.7 a second) | 30,065 (50.1 a second) |
-| Errors (5xx or no answer); unexpected 4xx | **0; 0** | **0; 0** |
-| Submissions accepted of sent (rate) | 871 of 871 (5,226 an hour) | 867 of 867 (5,202 an hour) |
-| Target for the window | 833 | 833 |
-| Cases claimed; claims lost to a colleague (`409`) | 890; 84 | 879; 47 |
-| Delivered; corrections asked | 874; 99 | 864; 91 |
-| Core process: CPU on average; memory at most | 0.13 cores; 271 MiB | 0.12 cores; 267 MiB |
-| Database connections at most | 19 | 13 |
-| **Nothing lost**: cases stored for accepted | 1,317 for 1,317 | 1,335 for 1,335 |
-| **Event chains** intact, of a sample | 60 of 60 | 60 of 60 |
+| | Run 1 | Run 2 | Run 3 (CI runner) |
+|---|---|---|---|
+| Requests in 600 s | 29,838 (49.7 a second) | 30,065 (50.1 a second) | 29,698 (49.5 a second) |
+| Errors (5xx or no answer); unexpected 4xx | **0; 0** | **0; 0** | **0; 0** |
+| Submissions accepted of sent (rate) | 871 of 871 (5,226 an hour) | 867 of 867 (5,202 an hour) | 833 of 833 (4,998 an hour) |
+| Target for the window | 833 | 833 | 833 |
+| Cases claimed; claims lost to a colleague (`409`) | 890; 84 | 879; 47 | 856; 46 |
+| Delivered; corrections asked | 874; 99 | 864; 91 | 845; 98 |
+| Core process: CPU on average; memory at most | 0.13 cores; 271 MiB | 0.12 cores; 267 MiB | 0.12 cores; 289 MiB |
+| Database connections at most | 19 | 13 | 14 |
+| **Nothing lost**: cases stored for accepted | 1,317 for 1,317 | 1,335 for 1,335 | 1,287 for 1,287 |
+| **Event chains** intact, of a sample | 60 of 60 | 60 of 60 | 60 of 60 |
+| Requests over 500 ms; slowest | not recorded; 2,639 ms | 0; 75 ms | 0; 74 ms |
+
+Arrivals are random (Poisson), so the number submitted in a window varies around the target of 833.
 
 Latency per operation, in milliseconds (client side):
 
@@ -85,7 +91,8 @@ Latency per operation, in milliseconds (client side):
 | supervisor: read the dashboard | 200 | 16.3 | 23.2 | 30.8 | 35 | 29 | 46 |
 
 The p50 and p95 columns are run 2's. Run 1's medians are within 1 ms of them and its p95 within 7 ms, except for
-claims (278 ms) and marking delivered (62 ms), §5. In each window the officers claimed cases at least as fast as
+claims (278 ms) and marking delivered (62 ms), §5. Run 3's medians are within 1 ms of run 2's and its p95 within
+5 ms. In each window the officers claimed cases at least as fast as
 citizens filed them. Most officer requests are reads of the queue, the way a queue page that refreshes would read it.
 
 ## 4. P6-AC3 under load
@@ -94,15 +101,18 @@ citizens filed them. Most officer requests are reads of the queue, the way a que
 |---|---|---|---|---|---|---|
 | New status on the request | 1 | 18 | 0 | 17 ms | 25 ms | 25 ms |
 | | 2 | 18 | 0 | 18 ms | 26 ms | 26 ms |
+| | 3 (CI) | 18 | 0 | 17 ms | 20 ms | 20 ms |
 | Message in the citizen's inbox | 1 | 18 | 0 | 1,997 ms | 2,030 ms | 2,030 ms |
 | | 2 | 18 | 0 | 1,997 ms | 2,042 ms | 2,042 ms |
+| | 3 (CI) | 18 | 0 | 1,991 ms | 2,010 ms | 2,010 ms |
 
-The figures match the ones without load in doc 06 §5. The status changes in the same transaction as the step, so the
-request shows it at once. The inbox waits for the next run of the 2 s timer. Under this load the citizen sees both
-**well within a minute**.
+The figures match the ones without load in doc 06 §5 for the request and the inbox. The status changes in the same
+transaction as the step, so the request shows it at once. The inbox waits for the next run of the 2 s timer. Under
+this load the citizen sees both **well within a minute**.
 
-What this does not cover, as doc 06 already says: a real e-mail or SMS provider's delay (none is chosen, Q6-4), and a
-send that fails the first time (its retry comes after 30 s, then 60 s). The in-app message is not affected by either.
+What this does not cover: e-mail and SMS, which were not sent under load (§1). Doc 06 measured them without load and
+names their limits: a real provider's delay (none is chosen, Q6-4), and a send that fails the first time (its retry
+comes after 30 s, then 60 s). The in-app message is not affected by either.
 
 ## 5. The slow tail
 
@@ -117,11 +127,13 @@ requests (about 400 of them) never took more than 29 ms.
 - Run 2, the full 10 minutes with everything recorded. No request over 500 ms; the slowest took 75 ms. The core's
   event loop was never delayed by more than 55 ms, nor the generator's by more than 23 ms. Of the core's 668 garbage
   collections, none took 100 ms or more. PostgreSQL logged no lock wait over 200 ms and no statement over 400 ms.
+- Run 3, on a CI runner: no request over 500 ms either (the slowest 74 ms); the core's event loop delayed 68 ms at
+  most, the generator's 17 ms.
 
 **Not established.** Run 1 had none of this instrumentation, so its tail cannot be explained after the fact. The
 machine is a shared cloud container. Activity outside the test, such as CPU taken by other tenants of the host, would
 fit what was seen, but that is a guess, not a finding. If the tail had been in the core's design, a lock or an
-exhausted connection pool, run 2 would most likely have shown it.
+exhausted connection pool, runs 2 and 3 would most likely have shown it.
 
 **What follows.** The load test now records this by default: slow requests with their time, both event loops, the
 core's garbage collection. Every nightly run on CI (§8) will show whether the tail comes back. The core's case pool
@@ -133,7 +145,8 @@ holds 5 connections, with a 3 s wait for one. Under a larger load or a slower da
   its own hardware, the gateway, TLS and several core instances. That is a pilot-gate measurement, not this one.
 - **The other journeys.** No document upload or malware scan, no appointment booking, no Workspace web pages, no
   sign-in through Keycloak. Each of those is tested for function elsewhere (docs 03, 05, 07, 08), not for load.
-- **Real providers.** E-mail and SMS go to the simulated providers (Q6-4).
+- **E-mail and SMS.** None were sent under load (§1), by simulated or real providers. Doc 06 times them without load
+  through the simulated providers; real providers are not chosen (Q6-4).
 - **Long runs.** Ten minutes. A soak test of hours, with the database growing and the deadline sweep finding work,
   has not been run.
 - **Failure under load.** No database failover or core restart during the run. Those are tested without load
@@ -163,4 +176,5 @@ Settings, with their defaults: `LOAD_OFFICERS` 200, `LOAD_OFFICES` 10, `LOAD_SUB
 database; the run drops it at the end. Results go to `LOAD_OUT`: `load-result.json`, `load-result.md` and the core's log.
 
 **On CI.** The nightly workflow has a `load-test` job with the defaults above, on a GitHub `ubuntu-24.04` runner with
-PostgreSQL 16 as a service. It keeps the results as an artifact for 30 days. Result on GitHub: pending when this record was written; recorded here once the first run ends.
+PostgreSQL 16 as a service. It keeps the results as an artifact for 30 days. Its first run, on commit `9d7564b`,
+passed: run 3 of §3.
