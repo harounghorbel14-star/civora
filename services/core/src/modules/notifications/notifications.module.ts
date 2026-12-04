@@ -1,7 +1,6 @@
 import { Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { LoadedPack } from '@civora/country-packs';
-import { Pool } from 'pg';
 import type { OutboxSource } from '../../common/outbox';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { COUNTRY_PACK } from '../../country-config/country-config.module';
@@ -13,6 +12,7 @@ import { NotificationsController } from './notifications.controller';
 import { NotificationsRepository } from './notifications.repository';
 import { Notifications } from './notifications.service';
 import { NOTIFICATIONS } from './tokens';
+import { resilientPool } from '../../common/pg-pool';
 
 /** How often each API instance relays the outboxes and sends what is due: NOTIFY_INTERVAL_MS (250 to 60000, default 2000), or 'off'. */
 export function notifyInterval(env: NodeJS.ProcessEnv = process.env): number | null {
@@ -43,7 +43,7 @@ export function notifyInterval(env: NodeJS.ProcessEnv = process.env): number | n
         };
         const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'notifications', ...entry }) + '\n');
         return new Notifications({
-          repo: new NotificationsRepository(new Pool({ connectionString: cfg.databaseUrl, max: 3, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })),
+          repo: new NotificationsRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 3, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'notifications')),
           sources: () => [find(CASE_OUTBOX), find(APPOINTMENT_OUTBOX)].filter((s): s is OutboxSource => !!s),
           contacts, messaging, sms: process.env.MESSAGING_SMS === 'simulated', timeZone: pack.pack.timeZone, log,
         });

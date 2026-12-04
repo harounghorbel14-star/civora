@@ -1,7 +1,6 @@
 import { Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import type { LoadedPack } from '@civora/country-packs';
 import type { PolicyEngine } from '@civora/policies';
-import { Pool } from 'pg';
 import { loadEnvelopeCipher } from '../../common/envelope';
 import { PgOutboxSource } from '../../common/outbox';
 import { loadMalwareScanner } from '../../common/malware-scanner';
@@ -15,6 +14,7 @@ import { Cases, type DocumentServices } from './cases.service';
 import { SlaSweeper } from './sla-sweeper';
 import type { CaseReferences } from './case-references';
 import { CASE_OUTBOX, CASE_REFERENCES, CASES } from './tokens';
+import { resilientPool } from '../../common/pg-pool';
 
 /**
  * The case engine's API (Phase 6). A module of its own because identity-access imports CasesModule for the status
@@ -53,7 +53,7 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
       provide: CASE_OUTBOX,
       inject: [APP_CONFIG],
       useFactory: (cfg: AppConfig): PgOutboxSource | null =>
-        cfg.databaseUrl ? new PgOutboxSource('cases', new Pool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })) : null,
+        cfg.databaseUrl ? new PgOutboxSource('cases', resilientPool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'cases outbox')) : null,
     },
     {
       provide: CASE_REFERENCES,
@@ -66,7 +66,7 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
       useFactory: async (cfg: AppConfig, pack: LoadedPack, policy: PolicyEngine, staff: StaffDirectory | null): Promise<Cases | null> => {
         if (!cfg.databaseUrl || !staff) return null;
         const ctx = (c: Caller) => ({ personId: c.personId, tenantId: c.tenantId!, tenantAdmin: c.tenantAdmin });
-        return new Cases(new CasesRepository(new Pool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })), pack, policy, {
+        return new Cases(new CasesRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'cases')), pack, policy, {
           isMember: async (c, personId, unitId) => !!c.tenantId && (await staff.roleIn(ctx(c), personId, unitId)) !== null,
           unitExists: async (c, unitId) => !!c.tenantId && staff.unitExists(ctx(c), unitId),
         }, await documentServices());

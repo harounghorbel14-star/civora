@@ -1,5 +1,5 @@
 import { Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { Pool, types } from 'pg';
+import { types } from 'pg';
 import { readSecret } from '../../config/app-config';
 import { IdentityAccessModule } from '../identity-access/public-api';
 import { CatalogueAdminController, CatalogueController, CatalogueOfficesController, CatalogueReportsController, CatalogueSourcesController } from './catalogue.controller';
@@ -7,6 +7,7 @@ import { CatalogueRepository } from './catalogue.repository';
 import { Catalogue, loadCatalogueConfig } from './catalogue.service';
 import type { ServicePages } from './public-api';
 import { CATALOGUE, SERVICE_PAGES } from './tokens';
+import { resilientPool } from '../../common/pg-pool';
 
 /**
  * SQL dates (last verified, read on) stay 'YYYY-MM-DD' strings. node-postgres would parse them as local midnight: in a
@@ -31,7 +32,7 @@ export const catalogueTypes = {
       useFactory: (): Catalogue | null => {
         const url = readSecret(process.env, 'CATALOGUE_DATABASE_URL');
         if (!url) return null;
-        return new Catalogue(new CatalogueRepository(new Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000, types: catalogueTypes })), loadCatalogueConfig());
+        return new Catalogue(new CatalogueRepository(resilientPool({ connectionString: url, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000, types: catalogueTypes }, 'catalogue')), loadCatalogueConfig());
       },
     },
     {

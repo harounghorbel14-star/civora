@@ -120,6 +120,14 @@ What this does and does not show:
 - A real provider's delay is not measured: none has been chosen (Q6-4). It would add to the e-mail and SMS figures.
 - The figures come from one machine with no load. Week 10's load test is where they are measured under load.
 
+**A failure found after the commit, and fixed.** On commit 9947b8d, three CI jobs failed that had passed on week 5: the PostgreSQL HA role (2 and 3 nodes) and the staging rehearsal. All three check that the same core process survives a database leader crash. It did not.
+- The cause: the relay runs every 2 s, so its pool always holds an idle connection. When the server ends that connection, `pg` raises an `error` event on the pool. Nothing listened for it, and Node ends a process on an unhandled `error` event.
+- Before week 6 the same gap existed in every module's pool except the identity one and the health probe. It only showed once a timer kept a connection idle.
+- Reproduced locally: the core was started on PostgreSQL and its connections were ended with `pg_terminate_backend`. On 9947b8d the process exits with "Unhandled 'error' event … terminating connection due to administrator command". With the fix, it stays up and `/health` reports the database up.
+- The fix: every module's pool now comes from `common/pg-pool.ts`, which logs the lost connection. The pool drops that connection and the next query opens a new one.
+- `pg-pool.db.test.ts` ends an idle connection the same way and checks that the process carries on. It fails when the listener is removed.
+- The HA jobs are re-checked on the commit that carries the fix (see the week 7–8 record).
+
 ## 6. What is not done, and limits
 
 - **ADR-008 says the relay publishes to BullMQ. It does not.** The relay and the only consumer (this module) run in the same process. The database lease and the consumer's unique key give the same at-least-once delivery with idempotent handling, without a queue. A queue is needed when a consumer runs in another process. To be reviewed as an amendment to ADR-008.

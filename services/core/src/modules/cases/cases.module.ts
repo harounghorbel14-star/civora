@@ -1,8 +1,8 @@
 import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
-import { Pool } from 'pg';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { buildCaseStatusDirectory, type CaseStatusDirectory, EngineCaseStatusDirectory } from './case-status';
 import { CASE_STATUS_DIRECTORY, CASE_STATUS_ENGINE } from './tokens';
+import { resilientPool } from '../../common/pg-pool';
 
 /**
  * Bounded context: cases.
@@ -17,7 +17,7 @@ import { CASE_STATUS_DIRECTORY, CASE_STATUS_ENGINE } from './tokens';
       provide: CASE_STATUS_ENGINE,
       inject: [APP_CONFIG],
       useFactory: (cfg: AppConfig): EngineCaseStatusDirectory | null =>
-        cfg.databaseUrl ? new EngineCaseStatusDirectory(new Pool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })) : null,
+        cfg.databaseUrl ? new EngineCaseStatusDirectory(resilientPool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'case status')) : null,
     },
     {
       provide: CASE_STATUS_DIRECTORY,
