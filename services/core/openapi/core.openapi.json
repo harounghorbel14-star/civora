@@ -5033,6 +5033,7 @@
             }
           },
           {
+            "description": "overdue: past the deadline with the clock running (P6-F4)",
             "in": "query",
             "name": "filter",
             "required": false,
@@ -5040,6 +5041,7 @@
               "enum": [
                 "mine",
                 "unassigned",
+                "overdue",
                 "all"
               ],
               "type": "string"
@@ -5064,7 +5066,7 @@
             "bearer": []
           }
         ],
-        "summary": "Open cases of the caller's offices waiting in a queue, oldest first; filter mine, unassigned or all (P6-F3)",
+        "summary": "Open cases of the caller's offices waiting in a queue, earliest deadline first; filter mine, unassigned, overdue or all (P6-F3, P6-F4)",
         "tags": [
           "cases"
         ]

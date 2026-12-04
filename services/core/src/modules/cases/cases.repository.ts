@@ -51,6 +51,10 @@ export interface CaseRow {
   assignee: string | null;
   assignedAt: Date | null;
   publicStatusAt: Date;
+  dueAt: Date | null;
+  clockPausedAt: Date | null;
+  escalatedDueAt: Date | null;
+  escalatedAt: Date | null;
 }
 
 export interface EventRow {
@@ -91,7 +95,8 @@ export interface OfferingRow { tenantId: string; caseType: string; institution: 
 const CASE_COLUMNS = `id, reference, tenant_id as "tenantId", applicant_id as "applicantId", case_type as "caseType",
   case_type_version as "caseTypeVersion", pack_digest as "packDigest", state, public_status as "publicStatus", version, intake,
   submitted_at as "submittedAt", updated_at as "updatedAt", closed_at as "closedAt", office_id as "officeId", jurisdiction, assignee,
-  assigned_at as "assignedAt", public_status_at as "publicStatusAt"`;
+  assigned_at as "assignedAt", public_status_at as "publicStatusAt", due_at as "dueAt", clock_paused_at as "clockPausedAt",
+  escalated_due_at as "escalatedDueAt", escalated_at as "escalatedAt"`;
 const OFFICE_COLUMNS = 'unit_id as "unitId", tenant_id as "tenantId", name, jurisdictions, active';
 
 /**
@@ -147,12 +152,17 @@ export class CasesRepository {
     return this.as(caller, async (c) => { await c.query('select cases.set_office($1, $2, $3, $4)', [unitId, name, jurisdictions, active]); });
   }
 
+  /** Opens the case and, in the same transaction, starts its clock at the deadline `due` gives for the submission time. */
   openCase(caller: Caller, x: { tenantId: string; caseType: string; caseTypeVersion: string; packDigest: string; initialState: string; publicStatus: string;
-    intake: Record<string, unknown>; queue: string | null; jurisdiction: string }): Promise<{ id: string; reference: string; version: number; submittedAt: Date; officeId: string }> {
+    intake: Record<string, unknown>; queue: string | null; jurisdiction: string }, due: (submittedAt: Date) => Date | null = () => null):
+    Promise<{ id: string; reference: string; version: number; submittedAt: Date; officeId: string; dueAt: Date | null }> {
     return this.as(caller, async (c) => {
       const r = await c.query('select id, reference, version, submitted_at as "submittedAt", office_id as "officeId" from cases.open_case($1, $2, $3, $4, $5, $6, $7, $8, $9)',
         [x.tenantId, x.caseType, x.caseTypeVersion, x.packDigest, x.initialState, x.publicStatus, x.intake, x.queue, x.jurisdiction]);
-      return r.rows[0];
+      const row = r.rows[0];
+      const dueAt = due(row.submittedAt);
+      if (dueAt) await c.query('select cases.start_clock($1, $2)', [row.id, dueAt]);
+      return { ...row, dueAt };
     });
   }
 
@@ -177,11 +187,30 @@ export class CasesRepository {
       `select ${CASE_COLUMNS} from cases.case where applicant_id = $1 order by submitted_at desc limit $2`, [caller.personId, limit])).rows);
   }
 
+  /**
+   * One step. When it ends a wait for the applicant, `extend` gives the moved deadline for the step's time (or null
+   * for no change), applied in the same transaction.
+   */
   transition(caller: Caller, x: { caseId: string; expectedVersion: number; actor: string; transition: string; from: string; to: string; publicStatus: string;
-    final: boolean; reasonCode: string | null; note: string | null; queue: string | null }): Promise<{ version: number; seq: number; at: Date }> {
-    return this.as(caller, async (c) => (await c.query(
-      'select version, seq, at from cases.apply_transition($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
-      [x.caseId, x.expectedVersion, x.actor, x.transition, x.from, x.to, x.publicStatus, x.final, x.reasonCode, x.note, x.queue])).rows[0]);
+    final: boolean; reasonCode: string | null; note: string | null; queue: string | null }, extend?: (at: Date) => Date | null):
+    Promise<{ version: number; seq: number; at: Date; dueAt: Date | null }> {
+    return this.as(caller, async (c) => {
+      const r = (await c.query('select version, seq, at from cases.apply_transition($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
+        [x.caseId, x.expectedVersion, x.actor, x.transition, x.from, x.to, x.publicStatus, x.final, x.reasonCode, x.note, x.queue])).rows[0];
+      const dueAt = extend ? extend(r.at) : null;
+      if (dueAt) await c.query('select seq from cases.extend_clock($1, $2)', [x.caseId, dueAt]);
+      return { ...r, dueAt };
+    });
+  }
+
+  /** P6-F4 sweep (a system job, no caller): escalations recorded at `now`, at most `limit`. */
+  async escalate(now: Date, limit: number): Promise<{ caseId: string; tenantId: string; officeId: string | null; dueAt: Date; seq: number }[]> {
+    try {
+      return (await this.pool.query('select o_case as "caseId", o_tenant as "tenantId", o_office as "officeId", o_due_at as "dueAt", o_seq as seq from cases.escalate($1, $2)',
+        [now, limit])).rows;
+    } catch (e) {
+      mapError(e);
+    }
   }
 
   assign(caller: Caller, x: { caseId: string; expectedVersion: number; assignee: string }): Promise<{ version: number; seq: number; at: Date; kind: 'claim' | 'assign' }> {
@@ -192,15 +221,16 @@ export class CasesRepository {
    * The open cases of the caller's offices whose turn is with `queue`, oldest first. `mine`: assigned to the caller;
    * `unassigned`: nobody's yet; `all`: both. Row-level security limits it to the caller's units.
    */
-  queue(caller: Caller, x: { queue: 'officer' | 'supervisor' | 'applicant'; filter: 'mine' | 'unassigned' | 'all'; officeId: string | null; limit: number }): Promise<QueueRow[]> {
+  queue(caller: Caller, x: { queue: 'officer' | 'supervisor' | 'applicant'; filter: 'mine' | 'unassigned' | 'all' | 'overdue'; officeId: string | null; limit: number; now: Date }): Promise<QueueRow[]> {
     return this.as(caller, async (c) => (await c.query<QueueRow>(
       `select ${CASE_COLUMNS.replace(/(^|,\s*)(\w+)/g, '$1c.$2')}, t.queue, t.created_at as "taskSince"
          from cases.task t join cases.case c on c.id = t.case_id
         where t.state = 'open' and t.queue = $1 and c.closed_at is null
-          and ($2 = 'all' or ($2 = 'mine' and c.assignee = $3) or ($2 = 'unassigned' and c.assignee is null))
+          and ($2 = 'all' or ($2 = 'mine' and c.assignee = $3) or ($2 = 'unassigned' and c.assignee is null)
+               or ($2 = 'overdue' and c.due_at <= $6 and c.clock_paused_at is null))
           and ($4::uuid is null or c.office_id = $4)
-        order by c.submitted_at, c.id limit $5`,
-      [x.queue, x.filter, caller.personId, x.officeId, x.limit])).rows);
+        order by c.due_at nulls last, c.submitted_at, c.id limit $5`,
+      [x.queue, x.filter, caller.personId, x.officeId, x.limit, x.now])).rows);
   }
 
   addDocument(caller: Caller, x: { caseId: string; id: string; documentCode: string; objectKey: string; mediaType: string; sizeBytes: number; sha256: Buffer;

@@ -417,4 +417,143 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     assert.equal(await code(step(supervisorA, c.id, v, 'supervisor', 'validate', 'in-review', 'ready')), '42501', 'own step, a document event in between');
     assert.equal(await code(step(supervisorA2, c.id, v, 'supervisor', 'validate', 'in-review', 'ready')), 'ok', 'another supervisor confirms');
   });
+
+  describe('deadlines and escalation (P6-F4, P6-AC2) with a controlled clock', () => {
+    const H = 3_600_000;
+    /** Opens a case and starts its clock in the same transaction, as the API does. */
+    const openTimed = (dueInHours: number, who: Who = citizen) => as(who, async (c) => {
+      const row = (await c.query("select * from cases.open_case($1, $2, '0.1.0', $3, 'submitted', 'received', $4, 'officer', 'TN-11')", [tenantA, CT, DIGEST, { fullName: 'Synthetic Person' }])).rows[0] as { id: string; submitted_at: Date };
+      const due = new Date(row.submitted_at.getTime() + dueInHours * H);
+      await c.query('select cases.start_clock($1, $2)', [row.id, due]);
+      return { id: row.id, due, who };
+    });
+    const escalate = async (now: Date, client: Client = app) => (await client.query('select o_case as id, o_seq as seq from cases.escalate($1, 100)', [now])).rows as { id: string; seq: number }[];
+    const caseRow = async (id: string) => (await owner.query('select due_at, clock_paused_at, escalated_due_at, escalated_at, version from cases.case where id = $1', [id])).rows[0];
+    const events = async (id: string) => (await owner.query("select seq, actor_kind, actor_id, transition, data from cases.case_event where case_id = $1 and transition like 'sla-%' order by seq", [id])).rows;
+
+    it('the clock starts once, in the transaction that opens the case, and only for the applicant', async () => {
+      const { id, due } = await openTimed(72);
+      assert.equal((await caseRow(id)).due_at.getTime(), due.getTime());
+      assert.equal(await code(as(citizen, (c) => c.query('select cases.start_clock($1, $2)', [id, new Date(due.getTime() + H)]))), '55000', 'not twice, not later');
+      assert.equal(await code(as(other, (c) => c.query('select cases.start_clock($1, $2)', [id, due]))), '42704');
+      assert.equal(await code(as(officerA, (c) => c.query('select cases.start_clock($1, $2)', [id, due]))), '42704');
+      const plain = await open(citizen);
+      assert.equal(await code(as(citizen, (c) => c.query('select cases.start_clock($1, $2)', [plain.id, due]))), '55000', 'a case opened in an earlier transaction');
+      assert.equal(await code(as(citizen, async (c) => {
+        const r = (await c.query("select * from cases.open_case($1, $2, '0.1.0', $3, 'submitted', 'received', $4, 'officer', 'TN-11')", [tenantA, CT, DIGEST, {}])).rows[0];
+        await c.query('select cases.start_clock($1, $2)', [r.id, new Date(r.submitted_at.getTime() - 1)]);
+      })), '22023', 'a deadline before the submission');
+      assert.equal(await code(app.query('update cases.case set due_at = null where id = $1', [id])), '42501', 'no direct writes');
+    });
+
+    it('escalation fires when the deadline has passed, not before, and once per deadline', async () => {
+      const { id, due } = await openTimed(24);
+      assert.ok(!(await escalate(new Date(due.getTime() - 1000))).some((r) => r.id === id), 'one second before: nothing');
+      const fired = (await escalate(new Date(due.getTime()))).filter((r) => r.id === id);
+      assert.equal(fired.length, 1, 'at the deadline: escalated');
+      assert.ok(!(await escalate(new Date(due.getTime() + 48 * H))).some((r) => r.id === id), 'once per deadline');
+      const ev = await events(id);
+      assert.deepEqual(ev.map((e) => [e.transition, e.actor_kind, e.actor_id]), [['sla-escalated', 'system', null]]);
+      assert.equal(ev[0].data.dueAt, due.toISOString().replace(/\.(\d{3})Z$/, '.$1000Z'));
+      const row = await caseRow(id);
+      assert.equal(row.escalated_due_at.getTime(), due.getTime());
+      assert.equal(row.version, 1, 'an escalation is not a step');
+      const ob = (await owner.query("select payload from cases.outbox where case_id = $1 and event_type = 'case.sla-escalated'", [id])).rows;
+      assert.equal(ob.length, 1);
+      assert.deepEqual([ob[0].payload.officeId, ob[0].payload.tenantId], [A1, tenantA], 'for the office\'s supervisors');
+      assert.equal(await verify(citizen, id), true, 'the system event is in the chain');
+      assert.equal(await code(as(citizen, (c) => c.query('select * from cases.escalate(now(), 10)'))), 'ok', 'callable by the application role (no caller needed)');
+    });
+
+    it('the clock stops while the case waits for the applicant; the deadline then moves by the wait, once, in the step\'s transaction', async () => {
+      const { id, due } = await openTimed(72);
+      let v = (await assign(officerA, id, 1)).version;
+      v = (await step(officerA, id, v, 'officer', 'start-review', 'submitted', 'in-review')).version;
+      v = (await step(officerA, id, v, 'officer', 'request-correction', 'in-review', 'correction-requested', { reason: 'illegible-document', queue: 'applicant', publicStatus: 'information-requested' })).version;
+      assert.ok((await caseRow(id)).clock_paused_at, 'stopped');
+      assert.ok(!(await escalate(new Date(due.getTime() + 30 * 24 * H))).some((r) => r.id === id), 'a stopped clock is never escalated');
+      // The applicant answers; in the same transaction the deadline moves by the wait.
+      const later = new Date(due.getTime() + 24 * H);
+      const resubmit = (extendTo: Date | null, who: Who = citizen) => as(who, async (c) => {
+        const r = (await c.query("select * from cases.apply_transition($1, $2, 'applicant', 'resubmit', 'correction-requested', 'in-review', 'in-analysis', false, null, null, 'officer')", [id, v])).rows[0];
+        if (extendTo) await c.query('select * from cases.extend_clock($1, $2)', [id, extendTo]);
+        return r as { version: number };
+      });
+      assert.equal(await code(resubmit(new Date(due.getTime() - H))), '22023', 'never earlier');
+      assert.equal(await code(resubmit(new Date(due.getTime() + 40 * 24 * H))), '22023', 'not more than the wait allows');
+      v = (await resubmit(later)).version;
+      const row = await caseRow(id);
+      assert.deepEqual([row.clock_paused_at, row.due_at.getTime()], [null, later.getTime()], 'running again, moved');
+      const ev = await events(id);
+      assert.deepEqual(ev.map((e) => e.transition), ['sla-extended']);
+      assert.equal(ev[0].data.dueAt, later.toISOString().replace(/\.(\d{3})Z$/, '.$1000Z'));
+      assert.ok(ev[0].data.waitFrom && ev[0].data.waitTo);
+      assert.equal(await code(as(citizen, (c) => c.query('select * from cases.extend_clock($1, $2)', [id, new Date(later.getTime() + H)]))), '42704', 'only in the step\'s own transaction');
+      assert.equal(await code(as(officerA, async (c) => {
+        await c.query("select * from cases.apply_transition($1, $2, 'officer', 'approve', 'in-review', 'ready', 'decided', false, null, null, 'officer')", [id, v]);
+        await c.query('select * from cases.extend_clock($1, $2)', [id, new Date(later.getTime() + H)]);
+      })), '55000', 'only after a wait for the applicant');
+      assert.ok((await escalate(later)).some((r) => r.id === id), 'the moved deadline is escalated when it passes');
+      assert.equal(await verify(citizen, id), true);
+    });
+
+    it('a deadline moved after an escalation can be escalated again; closed cases never are', async () => {
+      const { id, due } = await openTimed(1);
+      assert.ok((await escalate(new Date(due.getTime() + 1))).some((r) => r.id === id));
+      let v = (await assign(officerA, id, 1)).version;
+      v = (await step(officerA, id, v, 'officer', 'start-review', 'submitted', 'in-review')).version;
+      v = (await step(officerA, id, v, 'officer', 'request-correction', 'in-review', 'correction-requested', { reason: 'illegible-document', queue: 'applicant', publicStatus: 'information-requested' })).version;
+      const moved = new Date(due.getTime() + 2 * H);
+      v = (await as(citizen, async (c) => {
+        const r = (await c.query("select * from cases.apply_transition($1, $2, 'applicant', 'resubmit', 'correction-requested', 'in-review', 'in-analysis', false, null, null, 'officer')", [id, v])).rows[0];
+        await c.query('select * from cases.extend_clock($1, $2)', [id, moved]);
+        return r;
+      })).version;
+      assert.ok((await escalate(new Date(moved.getTime() + 1))).some((r) => r.id === id), 'the new deadline');
+      assert.deepEqual((await events(id)).map((e) => e.transition), ['sla-escalated', 'sla-extended', 'sla-escalated']);
+      const closed = await openTimed(1);
+      await as(citizen, (c) => c.query("select * from cases.apply_transition($1, 1, 'applicant', 'withdraw', 'submitted', 'withdrawn', 'decided', true, null, null, null)", [closed.id]));
+      assert.ok(!(await escalate(new Date(closed.due.getTime() + H))).some((r) => r.id === closed.id), 'closed');
+    });
+
+    it('four-eyes is not fooled by system events between the proposal and the validation', async () => {
+      const { id, due } = await openTimed(1);
+      let v = (await assign(supervisorA, id, 1)).version;
+      v = (await step(supervisorA, id, v, 'officer', 'start-review', 'submitted', 'in-review')).version;
+      assert.ok((await escalate(new Date(due.getTime() + 1))).some((r) => r.id === id));
+      assert.equal(await code(step(supervisorA, id, v, 'supervisor', 'validate', 'in-review', 'ready')), '42501');
+      assert.equal(await code(step(supervisorA2, id, v, 'supervisor', 'validate', 'in-review', 'ready')), 'ok');
+    });
+
+    it('sweeps run safely side by side: a case held by a step is left for the next sweep; each deadline is escalated once', async () => {
+      const timed: { id: string; due: Date; who: Who }[] = [];
+      for (let i = 0; i < 6; i++) timed.push(await openTimed(1, { person: randomUUID() })); // one shared connection: one at a time
+      const ids = new Set(timed.map((t) => t.id));
+      const now = new Date(Math.max(...timed.map((t) => t.due.getTime())) + 1);
+      // A step in progress holds one case: an upload, whose transaction keeps the case row locked until it ends.
+      const lock = new Client({ connectionString: appUrl });
+      await lock.connect();
+      await lock.query('begin');
+      await lock.query("select set_config('app.person_id', $1, true), set_config('app.tenant_id', '', true)", [timed[0]!.who.person]);
+      await lock.query('select * from cases.add_document($1, $2, \'applicant-id\', $3, \'image/png\', 1, $4, \'x\', \'a.png\')',
+        [timed[0]!.id, randomUUID(), `cases/${tenantA}/${timed[0]!.id}/${randomUUID()}`, Buffer.alloc(32, 9)]);
+      const a = new Client({ connectionString: appUrl });
+      const b = new Client({ connectionString: appUrl });
+      await a.connect();
+      await b.connect();
+      try {
+        const [ra, rb] = await Promise.all([escalate(now, a), escalate(now, b)]);
+        const first = [...ra, ...rb].filter((r) => ids.has(r.id)).map((r) => r.id);
+        assert.equal(new Set(first).size, first.length, 'no case escalated twice');
+        assert.ok(!first.includes(timed[0]!.id), 'the held case is skipped, not waited for');
+        assert.equal(first.length, 5);
+        await lock.query('commit');
+        const second = (await escalate(now)).filter((r) => ids.has(r.id)).map((r) => r.id);
+        assert.deepEqual(second, [timed[0]!.id], 'picked up by the next sweep');
+      } finally {
+        await lock.query('rollback').catch(() => undefined);
+        await Promise.all([a.end(), b.end(), lock.end()]);
+      }
+    });
+  });
 });

@@ -183,9 +183,9 @@ export class CasesController extends CasesBase {
 @Controller()
 export class WorkspaceCasesController extends CasesBase {
   @Get('v1/workspace/queues')
-  @ApiOperation({ summary: 'Open cases of the caller\'s offices waiting in a queue, oldest first; filter mine, unassigned or all (P6-F3)' })
+  @ApiOperation({ summary: 'Open cases of the caller\'s offices waiting in a queue, earliest deadline first; filter mine, unassigned, overdue or all (P6-F3, P6-F4)' })
   @ApiQuery({ name: 'queue', required: false, enum: ['officer', 'supervisor', 'applicant'] })
-  @ApiQuery({ name: 'filter', required: false, enum: ['mine', 'unassigned', 'all'] })
+  @ApiQuery({ name: 'filter', required: false, enum: ['mine', 'unassigned', 'overdue', 'all'], description: 'overdue: past the deadline with the clock running (P6-F4)' })
   @ApiQuery({ name: 'officeId', required: false })
   async queue(@Req() req: IdentifiedRequest, @Query('queue') queue?: string, @Query('filter') filter?: string, @Query('officeId') officeId?: string): Promise<unknown> {
     try { return await this.c().queue(await this.caller(req, 'case-staff'), { queue, filter, officeId }); } catch (e) { rethrow(e); }

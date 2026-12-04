@@ -11,6 +11,7 @@ import { IdentityAccessModule, POLICY_ENGINE, STAFF_DIRECTORY, type StaffDirecto
 import { CasesController, CaseTypesController, OfferingsController, WorkspaceCasesController } from './cases.controller';
 import { type Caller, CasesRepository } from './cases.repository';
 import { Cases, type DocumentServices } from './cases.service';
+import { SlaSweeper } from './sla-sweeper';
 import { CASES } from './tokens';
 
 /**
@@ -44,6 +45,7 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
   imports: [IdentityAccessModule],
   controllers: [CaseTypesController, CasesController, WorkspaceCasesController, OfferingsController],
   providers: [
+    SlaSweeper,
     {
       provide: CASES,
       inject: [APP_CONFIG, COUNTRY_PACK, POLICY_ENGINE, STAFF_DIRECTORY],

@@ -9,7 +9,11 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { EICAR } from '../../common/malware-scanner';
+import { loadCountryPack } from '@civora/country-packs';
 import { EngineCaseStatusDirectory } from './case-status';
+import type { Cases } from './cases.service';
+import { dueAt, extendedDue } from './sla';
+import { CASES } from './tokens';
 
 /**
  * Phase 6 weeks 1 and 2, end to end: the case API (P6-API1, P6-API4) on the real application, the core database as the
@@ -28,7 +32,7 @@ const TRANSCRIPTION = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: '1990-01-31', birthMunicipality: 'Synthetic Town', copies: 1, delivery: 'pickup' };
 
-describe('cases API, end to end (Phase 6 weeks 1 to 3)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -70,7 +74,8 @@ describe('cases API, end to end (Phase 6 weeks 1 to 3)', { skip: !adminUrl && 'T
       .setProtectedHeader({ alg: 'ES256', kid: 'e2e' }).setIssuer(staff ? STAFF : CITIZENS).setAudience('civora-core').setSubject(sub)
       .setIssuedAt().setExpirationTime('5m').sign(privateKey);
     Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS, OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'),
-      OBJECT_STORE: 'filesystem', OBJECT_STORE_DIR: objectDir, MALWARE_SCANNER: 'eicar-test-only' });
+      OBJECT_STORE: 'filesystem', OBJECT_STORE_DIR: objectDir, MALWARE_SCANNER: 'eicar-test-only',
+      SLA_SWEEP_SECONDS: 'off' }); // the deadline test drives the sweep itself, with a controlled clock
     const { createApp } = await import('../../app.factory');
     app = await createApp({ logger: false });
     await app.listen(0, '127.0.0.1');
@@ -449,5 +454,97 @@ describe('cases API, end to end (Phase 6 weeks 1 to 3)', { skip: !adminUrl && 'T
     assert.equal((await move(id, t.citizen!, 'resubmit', before.version + 3)).status, 200, 'a document does not move the version the applicant read');
     assert.equal((await move(id, t.citizen!, 'withdraw', before.version + 4)).status, 200);
     assert.equal((await upload(id, t.citizen, 'applicant-id', { bytes: PDF, name: 'late.pdf' })).status, 409, 'closed');
+  });
+
+  // Last: the sweep below runs at a controlled time, which escalates every open case due by then.
+  it('deadlines (P6-F4, P6-AC2): due by the pack calendar, escalated once when overdue, stopped while waiting for the applicant, moved by the wait', async () => {
+    const pack = loadCountryPack('tn');
+    const ct = pack.caseTypes[BIRTH]!;
+    const deadline = (submittedAt: Date) => dueAt(submittedAt, ct.sla, pack.pack.calendar, pack.pack.timeZone)!;
+    const cases = app.get<Cases>(CASES);
+    const citizen = await sign('citizen-sla');
+    const opened = await call('/v1/cases', citizen, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE, jurisdiction: 'TN-11' } });
+    assert.equal(opened.status, 201);
+    const id = opened.body.id as string;
+    const staffView = async () => (await call(`/v1/cases/${id}`, t.handlerA)).body;
+    const sla = async () => (await staffView()).sla;
+    const iso = (x: string) => new Date(x).toISOString(); // event data keeps microseconds
+    const kinds = async (transition: string) => (await staffView()).history.filter((e: { transition: string }) => e.transition === transition);
+
+    // Due at the end of the third working day after the day of submission, in the cell's time zone.
+    const first = await staffView();
+    const due = deadline(new Date(first.submittedAt));
+    assert.deepEqual({ ...first.sla, dueAt: new Date(first.sla.dueAt).toISOString() }, {
+      deadline: 3, unit: 'working-days', basis: 'illustrative-synthetic', calendarVerified: false, dueAt: due.toISOString(),
+      pausedSince: null, overdue: false, metAt: null, escalatedAt: null,
+    });
+    const applicant = (await call(`/v1/cases/${id}`, citizen)).body;
+    assert.equal(applicant.sla, undefined, 'illustrative deadlines are not shown to the applicant (Q6-2)');
+
+    // The sweep escalates at the deadline, not before, and once per deadline.
+    await cases.escalateDue(new Date(due.getTime() - 1000));
+    assert.equal((await kinds('sla-escalated')).length, 0, 'not before the deadline');
+    assert.ok((await cases.escalateDue(due)) >= 1);
+    await cases.escalateDue(new Date(due.getTime() + 3_600_000));
+    const escalations = await kinds('sla-escalated');
+    assert.equal(escalations.length, 1, 'once per deadline');
+    assert.deepEqual([escalations[0].actorKind, escalations[0].actorId, escalations[0].data.to, iso(escalations[0].data.dueAt)], ['system', null, 'supervisor', due.toISOString()]);
+    assert.ok((await sla()).escalatedAt);
+
+    // Waiting for the applicant stops the clock: not overdue, not escalated, whatever the time.
+    assert.equal((await assignment(id, t.handlerA!, 1)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'start-review', 2)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'request-correction', 3, { reasonCode: 'illegible-document' })).status, 200);
+    const paused = await sla();
+    assert.ok(paused.pausedSince);
+    assert.equal(paused.overdue, false);
+    await cases.escalateDue(new Date(due.getTime() + 30 * 86_400_000));
+    assert.equal((await kinds('sla-escalated')).length, 1, 'a stopped clock is not escalated');
+
+    // The applicant answers a week later (the wait moved back as the database owner): the deadline moves by the
+    // working days of the wait, in the same transaction as the answer, with a system event saying so.
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query("update cases.case set clock_paused_at = clock_paused_at - interval '7 days' where id = $1", [id]);
+      await owner.query("update cases.task set created_at = created_at - interval '7 days' where case_id = $1 and state = 'open' and queue = 'applicant'", [id]);
+      const pausedFrom = (await owner.query('select clock_paused_at from cases.case where id = $1', [id])).rows[0].clock_paused_at as Date;
+      assert.equal((await move(id, citizen, 'resubmit', 4)).status, 200);
+      const after = await staffView();
+      const resubmitted = after.history.find((e: { transition: string }) => e.transition === 'resubmit');
+      const moved = extendedDue(due, pausedFrom, new Date(resubmitted.at), ct.sla, pack.pack.calendar, pack.pack.timeZone);
+      assert.ok(moved.getTime() > due.getTime());
+      const extended = after.history.filter((e: { transition: string }) => e.transition === 'sla-extended');
+      assert.equal(extended.length, 1);
+      assert.equal(extended[0].seq, resubmitted.seq + 1, 'right after the answer');
+      assert.deepEqual([extended[0].actorKind, iso(extended[0].data.previousDueAt), iso(extended[0].data.dueAt)], ['system', due.toISOString(), moved.toISOString()]);
+      assert.equal(new Date(after.sla.dueAt).toISOString(), moved.toISOString());
+      assert.deepEqual([after.sla.pausedSince, after.sla.escalatedAt], [null, null], 'the clock runs again; the new deadline is not escalated yet');
+      assert.equal(after.chainIntact, true);
+
+      // Overdue now (the deadline set in the past as the owner): in the overdue filter, escalated again for the new deadline.
+      assert.ok(!(await queue(t.handlerA!, '?filter=overdue')).body.some((c: { id: string }) => c.id === id));
+      await owner.query("update cases.case set due_at = now() - interval '1 minute' where id = $1", [id]);
+      const overdue = (await queue(t.handlerA!, '?filter=overdue')).body;
+      assert.ok(overdue.some((c: { id: string; sla: { overdue: boolean } }) => c.id === id && c.sla.overdue));
+      assert.equal((await sla()).overdue, true);
+      await cases.escalateDue();
+      assert.equal((await kinds('sla-escalated')).length, 2, 'a new deadline is escalated again');
+      assert.ok((await sla()).escalatedAt);
+      const outbox = (await owner.query("select payload from cases.outbox where case_id = $1 and event_type = 'case.sla-escalated' order by seq", [id])).rows;
+      assert.equal(outbox.length, 2);
+      assert.deepEqual([outbox[0].payload.tenantId, outbox[0].payload.officeId, outbox[0].payload.caseType], [tenantA, unit.northTeam, BIRTH]);
+    } finally {
+      await owner.end();
+    }
+
+    // The applicant's view: no deadline, and no system events in the history.
+    const seen = (await call(`/v1/cases/${id}`, citizen)).body;
+    assert.equal(seen.sla, undefined);
+    assert.ok(!JSON.stringify(seen.history).includes('sla-'));
+    // Met or missed: closing records whether the case ended by its deadline.
+    assert.equal((await move(id, t.handlerA!, 'approve', 5)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'mark-delivered', 6)).status, 200);
+    assert.deepEqual([(await sla()).metAt, (await sla()).overdue], [false, false]);
   });
 });

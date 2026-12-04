@@ -8,6 +8,7 @@ import { type MalwareScanner, ScannerUnavailable } from '../../common/malware-sc
 import type { ObjectStore } from '../../common/object-store';
 import { type Caller, type CaseRow, CasesError, type CasesRepository, type DocumentRow, type EventRow, type OfficeRow } from './cases.repository';
 import { cleanFileName, EXTENSION, MAX_DOCUMENT_BYTES, sha256, sniffMediaType, type DocumentMediaType } from './documents';
+import { dueAt, extendedDue } from './sla';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LABEL_KEYS = ['ar', 'fr', 'en'] as const;
@@ -60,6 +61,7 @@ export class Cases {
     private readonly policy: PolicyEngine,
     private readonly membership: OfficeMembership,
     private readonly docs: DocumentServices | null = null,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   /**
@@ -139,7 +141,7 @@ export class Cases {
       tenantId: body.tenantId.toLowerCase(), caseType: ct.code, caseTypeVersion: ct.version, packDigest: this.pack.digest,
       initialState: initial.code, publicStatus: initial.publicStatus, intake: body.intake as Record<string, unknown>, queue: nextQueue(ct, initial.code),
       jurisdiction: body.jurisdiction,
-    });
+    }, (submittedAt) => dueAt(submittedAt, ct.sla, this.pack.pack.calendar, this.pack.pack.timeZone));
     return { id: r.id, reference: r.reference, caseType: ct.code, publicStatus: initial.publicStatus, version: r.version, submittedAt: r.submittedAt, officeId: r.officeId };
   }
 
@@ -192,6 +194,7 @@ export class Cases {
       documents: documents.map((d) => ({ id: d.id, documentCode: d.documentCode, mediaType: d.mediaType, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt,
         fileName: d.fileName, sha256: d.sha256.toString('hex'), scanner: d.scanner })),
       checklist: checklist(ct, documents),
+      sla: this.slaView(row, ct),
       history: events.map((e) => ({ seq: e.seq, at: e.at, actorKind: e.actorKind, actorId: e.actorId, transition: e.transition, from: e.fromState,
         to: e.toState, reasonCode: e.reasonCode, reason: label(e.reasonCode), note: e.note, data: e.data })),
     };
@@ -246,7 +249,7 @@ export class Cases {
       caseId: row.id, expectedVersion: body.expectedVersion as number, actor: outcome.transition.actor, transition: outcome.transition.code,
       from: outcome.from.code, to: outcome.to.code, publicStatus: outcome.to.publicStatus, final: outcome.to.kind === 'final',
       reasonCode: outcome.reasonCode, note: typeof body.note === 'string' ? body.note.trim() : null, queue: nextQueue(ct, outcome.to.code),
-    });
+    }, this.extension(ct, row, outcome.to.kind === 'final' ? null : nextQueue(ct, outcome.to.code)));
     return { id: row.id, version: r.version, seq: r.seq, publicStatus: outcome.to.publicStatus, ...(caller.tenantId ? { state: outcome.to.code } : {}) };
   }
 
@@ -287,18 +290,59 @@ export class Cases {
     const queue = q.queue ?? (caller.actors.includes('officer') ? 'officer' : 'supervisor');
     if (queue !== 'officer' && queue !== 'supervisor' && queue !== 'applicant') throw new CasesError('invalid', 'queue: officer, supervisor or applicant');
     const filter = q.filter ?? 'all';
-    if (filter !== 'mine' && filter !== 'unassigned' && filter !== 'all') throw new CasesError('invalid', 'filter: mine, unassigned or all');
+    if (filter !== 'mine' && filter !== 'unassigned' && filter !== 'all' && filter !== 'overdue') throw new CasesError('invalid', 'filter: mine, unassigned, overdue or all');
     if (q.officeId !== undefined && (typeof q.officeId !== 'string' || !UUID.test(q.officeId))) throw new CasesError('invalid', 'officeId: a uuid');
-    const rows = await this.repo.queue(caller, { queue, filter, officeId: (q.officeId as string | undefined)?.toLowerCase() ?? null, limit: 200 });
+    const now = this.now();
+    const rows = await this.repo.queue(caller, { queue, filter, officeId: (q.officeId as string | undefined)?.toLowerCase() ?? null, limit: 200, now });
     const out: unknown[] = [];
     const offices = new Map<string, OfficeRow | null>();
     for (const r of rows) {
       if (!(await this.rules(caller, r, offices))('servicecase:view')) continue;
       const ct = this.pack.caseTypes[r.caseType];
       out.push({ ...summary(r, ct), state: r.state, stateLabel: ct?.states.find((s) => s.code === r.state)?.label ?? null, queue: r.queue, waitingSince: r.taskSince,
-        officeId: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, mine: r.assignee === caller.personId });
+        officeId: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, mine: r.assignee === caller.personId, sla: this.slaView(r, ct, now) });
     }
     return out;
+  }
+
+  /**
+   * P6-F4. The deadline as staff see it: when it is due, whether the clock is stopped (waiting for the applicant),
+   * overdue, escalated for the current deadline. Not shown to the applicant: the deadlines are illustrative (Q6-2).
+   */
+  private slaView(row: CaseRow, ct: CaseType | undefined, now: Date = this.now()) {
+    const running = !!row.dueAt && !row.clockPausedAt && !row.closedAt;
+    return {
+      deadline: ct?.sla.deadline ?? null, unit: ct?.sla.unit ?? null, basis: ct?.sla.basis ?? null,
+      calendarVerified: this.pack.pack.calendar.holidays.every((h) => h.verified),
+      dueAt: row.dueAt, pausedSince: row.clockPausedAt,
+      overdue: running && row.dueAt!.getTime() <= now.getTime(),
+      metAt: row.closedAt && row.dueAt ? row.closedAt.getTime() <= row.dueAt.getTime() : null,
+      escalatedAt: row.escalatedDueAt && row.dueAt && row.escalatedDueAt.getTime() === row.dueAt.getTime() ? row.escalatedAt : null,
+    };
+  }
+
+  /** When a step ends a wait for the applicant, the deadline moves by the days of the wait (pack calendar, cell time zone). */
+  private extension(ct: CaseType, row: CaseRow, nextQueueAfter: string | null): ((at: Date) => Date | null) | undefined {
+    if (!row.dueAt || !row.clockPausedAt || nextQueueAfter === null || nextQueueAfter === 'applicant') return undefined;
+    const { dueAt: due, clockPausedAt: from } = row;
+    return (at) => {
+      const moved = extendedDue(due, from, at, ct.sla, this.pack.pack.calendar, this.pack.pack.timeZone);
+      return moved.getTime() > due.getTime() ? moved : null;
+    };
+  }
+
+  /**
+   * P6-F4, P6-AC2. Escalates every open case whose clock runs and whose deadline has passed at `now`, once per deadline.
+   * Run by the sweeper every minute; `now` is a parameter for tests with a controlled clock.
+   */
+  async escalateDue(now: Date = this.now()): Promise<number> {
+    let total = 0;
+    for (let round = 0; round < 50; round++) {
+      const done = await this.repo.escalate(now, 200);
+      total += done.length;
+      if (done.length < 200) break;
+    }
+    return total;
   }
 
   /** The applicant adds documents while the case is as submitted or waiting for them (correction loop, P6-F5). */
