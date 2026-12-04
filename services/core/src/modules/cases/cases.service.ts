@@ -210,6 +210,9 @@ export class Cases {
     const status = (state: string) => ct?.states.find((s) => s.code === state)?.publicStatus ?? null;
     return {
       ...summary(row, ct),
+      // Where it was sent: the institution, its office (public configuration) and the area; needed to book an
+      // appointment for it at that office (P6-F7). Which officer handles it is not shown.
+      tenantId: row.tenantId, officeId: row.officeId, jurisdiction: row.jurisdiction,
       intake: row.intake,
       transitions,
       // Public status changes only, with the reason the institution gave. No internal state, note or officer.

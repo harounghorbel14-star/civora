@@ -212,6 +212,7 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal(own.body.publicStatus, 'received');
     assert.equal(own.body.state, undefined, 'no internal state for the applicant');
     assert.equal(own.body.assignee, undefined, 'nor who handles it');
+    assert.equal(own.body.officeId, unit.northTeam, 'but where it was sent, to book an appointment there (P6-F7)');
     assert.deepEqual(own.body.transitions.map((x: { code: string }) => x.code), ['withdraw']);
     const staff = await call(`/v1/cases/${caseId}`, t.handlerA);
     assert.equal(staff.status, 200);
