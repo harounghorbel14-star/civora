@@ -1,5 +1,6 @@
 import { createTranslator, type Catalogue, type Translator } from '@civora/i18n';
 import { LOCALES, type Lang } from './locales';
+import { APPOINTMENT_CATALOGUES } from './messages-appointments';
 import { CASES_CATALOGUES } from './messages-cases';
 
 /**
@@ -1093,9 +1094,9 @@ const ar: Catalogue = {
 };
 
 export const CATALOGUES: Record<Lang, Catalogue> = {
-  en: { ...en, ...CASES_CATALOGUES.en },
-  fr: { ...fr, ...CASES_CATALOGUES.fr },
-  ar: { ...ar, ...CASES_CATALOGUES.ar },
+  en: { ...en, ...CASES_CATALOGUES.en, ...APPOINTMENT_CATALOGUES.en },
+  fr: { ...fr, ...CASES_CATALOGUES.fr, ...APPOINTMENT_CATALOGUES.fr },
+  ar: { ...ar, ...CASES_CATALOGUES.ar, ...APPOINTMENT_CATALOGUES.ar },
 };
 
 export function translator(lang: Lang): Translator {

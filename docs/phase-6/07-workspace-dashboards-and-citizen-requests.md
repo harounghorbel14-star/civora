@@ -114,7 +114,7 @@ The journey's own mistakes, fixed along the way: it expected an officer not to s
 - **Case roles are realm roles given by the cell operator in Keycloak.** An invitation gives the unit role (member or supervisor). The realm role (`case-handler`, `officer`, `supervisor`) is set in Keycloak's console; the journey does it through the admin API. There is no screen for it.
 - **Alerts have no Cedar rule yet.** Week 6 left this for weeks 7–8; it was not done. They stay guarded by row-level security and the `supervisor` role.
 - **The journey sees the alerts page empty.** No case can pass its deadline during a run without a controlled clock. Escalations and their alerts are tested in the core with a controlled clock (weeks 4 and 6).
-- **No appointment pages.** Booking, moving and cancelling appointments (week 5) exist in the API only.
+- **No appointment pages.** Booking, moving and cancelling appointments (week 5) exist in the API only. *(Built in week 9 for J4: [08 §5](08-journeys-configuration-and-counter-recovery.md).)*
 - **No link from a request type to its page in the services directory.** The case types' `catalogueService` is empty: the synthetic case types have no published procedure.
 - **The form labels are presentation only and did not change the case types' version** (0.1.0). A label change does not change what a case is, but an institution may want labels versioned with the rules. To be decided with the first real case type.
 - **Tables, no charts.** The dashboard is a set of tables with captions: readable with a screen reader and at 200 % zoom. Charts, export and printing are not built.

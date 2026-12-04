@@ -14,6 +14,10 @@
  *   - Recovery at a counter (R2, doc phase-6/08): an agent with the recovery role checks a document; a staff member
  *     without it is refused; other names or an unknown address give the same "no match"; the citizen re-enrols.
  *   - axe-core (WCAG 2.2 A and AA) on every page of both apps in every language; no Content Security Policy violation.
+ *   - J4 on the synthetic institution (week 9, doc phase-6/08): a consular office with a calendar; a citizen files a
+ *     consular transcription request in French and books a time from its page; another citizen is not offered that time;
+ *     the request and "my appointments" show it; it is moved, seen by the consulate's agent in the office's day (not by
+ *     another office's officer), reaches the inbox, is cancelled, and the place is free again.
  * Synthetic people and documents only. Run by run.sh (WEB_URL, WORKSPACE_URL, KC_URL, CORE_URL, MAIL_URL,
  * KC_ADMIN_PASSWORD, REPO_DIR, DOC_MARKER_OUT).
  */
@@ -30,6 +34,11 @@ const WS = process.env.WORKSPACE_URL;
 const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
 const BIRTH = 'CT-TN-CIV-BIRTH-EXTRACT';
 const AREA = 'TN-11';
+// J4: the synthetic institution's consular office (a post abroad, area FR-75) and its synthetic case type.
+const CONSULAR = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
+const CONSUL_AREA = 'FR-75';
+const TZ = 'Africa/Tunis';
+const localDay = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -195,13 +204,13 @@ async function upload(page, code, name, mimeType, buffer) {
   return waitFor(() => notice(page), 10000);
 }
 
-/** Files a birth-extract request from the form; returns the request page's id and reference. */
-async function fileRequest(who, values) {
+/** Files a request from the form (a birth extract unless told otherwise); returns the request page's id and reference. */
+async function fileRequest(who, values, caseType = BIRTH, area = AREA) {
   const { page } = who.x;
   await citizenOpen(who, `/${who.lang}/requests/new`, '[data-testid=request-choose]');
-  await Promise.all([page.waitForNavigation().catch(() => undefined), page.locator(`[data-testid=request-type-${BIRTH}]`).click()]);
+  await Promise.all([page.waitForNavigation().catch(() => undefined), page.locator(`[data-testid=request-type-${caseType}]`).click()]);
   await waitFor(() => visible(page, '[data-testid=request-form]'), 10000);
-  await page.locator('[data-testid=request-where]').selectOption(`${TENANT}|${AREA}`);
+  await page.locator('[data-testid=request-where]').selectOption(`${TENANT}|${area}`);
   for (const [k, v] of Object.entries(values)) {
     const f = page.locator(`[data-testid=field-${k}]`);
     if ((await f.evaluate((e) => e.tagName)) === 'SELECT') await f.selectOption(String(v)); else await f.fill(String(v));
@@ -211,6 +220,21 @@ async function fileRequest(who, values) {
   const id = (page.url().match(/\/requests\/([0-9a-f-]{36})/) ?? [])[1];
   const reference = (await page.locator('[data-testid=request-reference]').innerText().catch(() => '')).trim();
   return { sent, id, reference };
+}
+
+/** Chooses the first open time on the page (other than `not`), looking at later weeks if needed; returns its start. */
+async function chooseSlot(page, not) {
+  for (let week = 0; week < 3; week++) {
+    const free = page.locator(`[data-testid=slot]:not([disabled])${not ? `:not([data-starts="${not}"])` : ''}`);
+    if (await free.count()) {
+      const startsAt = await free.first().getAttribute('data-starts');
+      await free.first().check();
+      return startsAt;
+    }
+    if (!(await visible(page, '[data-testid=slots-later]'))) return null;
+    await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=slots-later]').click()]);
+  }
+  return null;
 }
 
 (async () => {
@@ -239,6 +263,28 @@ async function fileRequest(who, values) {
     check(`declared an office serving ${AREA} (204)`, r.status === 204, r.raw.slice(0, 200));
     r = await core(at, `/v1/workspace/offerings/${BIRTH}`, json('PUT', { institution: { ar: 'بلدية تجريبية', fr: 'Commune de test', en: 'Test municipality' }, active: true }));
     check('the birth extract is offered by the institution (204)', r.status === 204, r.raw.slice(0, 200));
+    // J4: a consular office of the same synthetic institution, taking appointments (P6-D4, P6-F7).
+    r = await core(at, '/v1/org/units', json('POST', { kind: 'branch', name: `Consulat synthétique ${tag()}` }));
+    const consulUnit = r.body?.id;
+    r = await core(at, `/v1/workspace/offices/${consulUnit}`, json('PUT', { name: { ar: 'قنصلية تجريبية', fr: 'Consulat (test)', en: 'Consulate (test)' }, jurisdictions: [CONSUL_AREA], active: true }));
+    const r3 = await core(at, `/v1/workspace/offerings/${CONSULAR}`, json('PUT', { institution: { ar: 'مؤسسة تجريبية', fr: 'Institution de test', en: 'Test institution' }, active: true }));
+    const week = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), [['08:00', '18:00']]]));
+    const cal = await core(at, `/v1/workspace/offices/${consulUnit}/calendar`, json('PUT', {
+      name: { ar: 'قنصلية تجريبية', fr: 'Consulat (test)', en: 'Consulate (test)' }, hours: week, slotMinutes: 60, capacity: 1, horizonDays: 21,
+      minNoticeMinutes: 0, maxPerPerson: 1, active: true, expectedVersion: 0,
+    }));
+    check(`J4 setup: a consular office serving ${CONSUL_AREA}, the consular transcription offered, a calendar of one place an hour`,
+      !!consulUnit && r.status === 204 && r3.status === 204 && cal.status === 200, `${r.raw.slice(0, 120)} ${r3.raw.slice(0, 120)} ${cal.status} ${cal.raw.slice(0, 200)}`);
+    const consulEmail = `ws.consul.${tag()}@example.invalid`;
+    r = await core(at, '/v1/staff/invitations', json('POST', { email: consulEmail, unitId: consulUnit, role: 'member', locale: 'fr-TN' }));
+    check('a consular agent of that office is invited (201)', r.status === 201, r.raw.slice(0, 120));
+    {
+      const u = await lib.userByEmail('civora-staff', consulEmail);
+      await admin('POST', `civora-staff/users/${u.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/case-handler')]);
+    }
+    const consul = await acceptInvitation(browser, consulEmail);
+    watch(consul.x);
+
     const officerEmail = `ws.officer.${tag()}@example.invalid`;
     const supEmail = `ws.supervisor.${tag()}@example.invalid`;
     r = await core(at, '/v1/staff/invitations', json('POST', { email: officerEmail, unitId, role: 'member', locale: 'fr-TN' }));
@@ -428,6 +474,100 @@ async function fileRequest(who, values) {
       await visible(off.x.page, '[data-testid=ws-dash-mine]') && await visible(off.x.page, `[data-testid=ws-office-${unitId}]`) && !(await visible(off.x.page, '[data-testid=ws-fig-workload]')));
     await staffOpen(sup, `/${lang}/workspace/dashboard`, '[data-testid=ws-dashboard]');
     check('the supervisor sees the workload of each officer', await visible(sup.x.page, '[data-testid=ws-fig-workload]'));
+
+    stamp('J4 on the synthetic institution: a consular transcription request in French and an appointment at the consulate (P6-F7)');
+    {
+      const yassine = people.find((p) => p.lang === 'fr') ?? people[0];
+      const other = people.find((p) => p !== yassine) ?? people[0];
+      const l = yassine.lang;
+      const pg = yassine.x.page;
+      const con = await fileRequest(yassine, { childFullName: 'Enfant Synthétique', childBirthDate: '2024-03-15', birthCountry: 'FR', birthCity: 'Ville de test',
+        foreignCertificateNumber: `SYN-${tag()}`, parent1Name: 'Parent Synthétique', consularPost: 'Consulat de test' }, CONSULAR, CONSUL_AREA);
+      check(`[${l}] J4: the consular transcription request is filed in French (synthetic case type)`, con.sent && !!con.id, `${pg.url()} ${await notice(pg)}`);
+      const offered = await waitFor(() => visible(pg, '[data-testid=request-appointment-book]'), 5000);
+      check(`[${l}] J4: its page offers an appointment at the office handling it`, offered);
+      let apptId = null, apptRef = '', startsAt = null, moved = null;
+      if (offered) {
+        await Promise.all([pg.waitForNavigation({ timeout: 15000 }).catch(() => undefined), pg.locator('[data-testid=request-appointment-book]').click()]);
+        const ready = await waitFor(() => visible(pg, '[data-testid=appointment-book]'), 10000);
+        const forReq = await pg.locator('[data-testid=appointment-new-request]').innerText().catch(() => '');
+        const office = await pg.locator('[data-testid=appointment-new-office]').innerText().catch(() => '');
+        check(`[${l}] J4: the booking page names the consulate and the request, and shows times by day in French`,
+          ready && forReq.includes(con.reference) && /Consulat \(test\)/.test(office) && (await pg.locator('[data-testid=slots] fieldset legend').count()) > 0, `${office} | ${forReq}`);
+        a11y.push(...await audit(pg, `citizen ${l} booking`));
+        startsAt = await chooseSlot(pg);
+        check(`[${l}] J4: an open time is offered`, !!startsAt);
+        if (startsAt) {
+          await Promise.all([pg.waitForNavigation({ timeout: 15000 }).catch(() => undefined), pg.locator('[data-testid=appointment-book-submit]').click()]);
+          const booked = await hasNotice(pg, 'appointmentBooked');
+          apptId = (pg.url().match(/\/appointments\/([0-9a-f-]{36})/) ?? [])[1] ?? null;
+          apptRef = (await pg.locator('[data-testid=appointment-reference]').innerText().catch(() => '')).trim();
+          check(`[${l}] J4: booked: a reference, the time chosen, linked to the request`, booked && !!apptId && /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(apptRef)
+            && (await attr(pg, '[data-testid=appointment]', 'data-state')) === 'booked' && (await attr(pg, '[data-testid=appointment]', 'data-starts')) === new Date(startsAt).toISOString()
+            && (await pg.locator('[data-testid=appointment-request]').innerText().catch(() => '')).includes(con.reference),
+          `${pg.url()} ${await notice(pg)} ${apptRef} ${await attr(pg, '[data-testid=appointment]', 'data-starts')} ${startsAt}`);
+          a11y.push(...await audit(pg, `citizen ${l} appointment`));
+        }
+      }
+      if (apptId) {
+        const day = localDay(startsAt);
+        await citizenOpen(other, `/${other.lang}/appointments/new?office=${consulUnit}&from=${day}`, '[data-testid=appointment-book]');
+        // The core offers only times with a free place: the time taken is not offered to anyone else.
+        const offered = await other.x.page.locator('[data-testid=slot]').count();
+        const taken = await other.x.page.locator(`[data-testid=slot][data-starts="${startsAt}"]`).count();
+        check(`[${other.lang}] another citizen is not offered that time any more (one place), other times still are`, taken === 0 && offered > 0,
+          `taken ${taken}, offered ${offered}`);
+        a11y.push(...await audit(other.x.page, `citizen ${other.lang} booking`));
+
+        check(`[${l}] J4: the request page shows the appointment and its reference`,
+          await citizenOpen(yassine, `/${l}/requests/${con.id}`, '[data-testid=request-appointment-booked]')
+          && (await pg.locator('[data-testid=request-appointment-booked]').innerText().catch(() => '')).includes(apptRef));
+        check(`[${l}] J4: "my appointments" lists it, booked, with its request`,
+          await citizenOpen(yassine, `/${l}/appointments`, `[data-testid="appointment-${apptRef}"]`)
+          && (await attr(pg, `[data-testid="appointment-${apptRef}"]`, 'data-state')) === 'booked'
+          && (await pg.locator(`[data-testid="appointment-${apptRef}"]`).innerText().catch(() => '')).includes(con.reference));
+        a11y.push(...await audit(pg, `citizen ${l} appointments`));
+
+        await citizenOpen(yassine, `/${l}/appointments/${apptId}`, '[data-testid=appointment-move]');
+        moved = await chooseSlot(pg, startsAt);
+        if (moved) await Promise.all([pg.waitForNavigation({ timeout: 15000 }).catch(() => undefined), pg.locator('[data-testid=appointment-move-submit]').click()]);
+        check(`[${l}] J4: moved to another time of the same office; the history says so`, !!moved && await hasNotice(pg, 'appointmentMoved')
+          && (await attr(pg, '[data-testid=appointment]', 'data-starts')) === new Date(moved).toISOString() && await visible(pg, '[data-testid=appointment-history] li[data-kind=rescheduled]'),
+          `${moved} ${await notice(pg)} ${await attr(pg, '[data-testid=appointment]', 'data-starts')}`);
+
+        const movedDay = localDay(moved ?? startsAt);
+        const seen = await staffOpen(consul, `/${l}/workspace/appointments?date=${movedDay}`, `[data-testid="ws-appt-${apptRef}"]`);
+        const caseLink = await attr(consul.x.page, `[data-testid="ws-appt-${apptRef}"] [data-testid=ws-appt-case]`, 'href');
+        check(`[${l}] J4: the consulate's agent sees it in the office's day in the Workspace, with a link to the request`, seen && (caseLink ?? '').includes(con.id),
+          `${consul.x.page.url()} ${caseLink}`);
+        a11y.push(...await audit(consul.x.page, `workspace ${l} appointments`));
+        await staffOpen(off, `/${l}/workspace/appointments?date=${movedDay}`, '[data-testid=ws-appointments]');
+        check(`[${l}] an officer of another office of the same institution does not see the consulate's appointments`,
+          !(await visible(off.x.page, `[data-testid=ws-appt-office-${consulUnit}]`)) && !(await visible(off.x.page, `[data-testid="ws-appt-${apptRef}"]`)));
+
+        const inboxed = await waitFor(async () => {
+          await citizenOpen(yassine, `/${l}/notifications`, '[data-testid=inbox], [data-testid=inbox-empty]');
+          return visible(pg, `[data-testid=inbox-item][data-template="appointment.rescheduled"][data-about="${apptId}"]`);
+        }, 60000);
+        check(`[${l}] J4: the booking and the move reach the inbox, in French, with a link to the appointment`, !!inboxed
+          && await visible(pg, `[data-testid=inbox-item][data-template="appointment.booked"][data-about="${apptId}"]`)
+          && (await attr(pg, `[data-testid=inbox-item][data-about="${apptId}"] [data-testid=inbox-open-appointment]`, 'href') ?? '').endsWith(`/appointments/${apptId}`));
+
+        await citizenOpen(yassine, `/${l}/appointments/${apptId}`, '[data-testid=appointment-cancel]');
+        await Promise.all([pg.waitForNavigation({ timeout: 15000 }).catch(() => undefined), pg.locator('[data-testid=appointment-cancel-submit]').click()]);
+        check(`[${l}] J4: cancelled; it can no longer be moved`, await hasNotice(pg, 'appointmentCancelled')
+          && (await attr(pg, '[data-testid=appointment]', 'data-state')) === 'cancelled' && !(await visible(pg, '[data-testid=appointment-move]')));
+        await citizenOpen(other, `/${other.lang}/appointments/new?office=${consulUnit}&from=${movedDay}`, '[data-testid=appointment-book]');
+        check(`[${other.lang}] the place is free again for another citizen`,
+          (await attr(other.x.page, `[data-testid=slot][data-starts="${moved ?? startsAt}"]`, 'data-available')) === '1');
+        check(`[${l}] J4: the request page offers booking again`, await citizenOpen(yassine, `/${l}/requests/${con.id}`, '[data-testid=request-appointment-book]'));
+      }
+      for (const who of people) {
+        check(`[${who.lang}] the appointments page answers in ${who.lang}`, await citizenOpen(who, `/${who.lang}/appointments`, '[data-testid=appointments]')
+          && LANG[who.lang].script.test(await who.x.page.locator('[data-testid=appointments] h1').innerText().catch(() => '')));
+        a11y.push(...await audit(who.x.page, `citizen ${who.lang} appointments list`));
+      }
+    }
 
     stamp('account recovery at a counter (R2): an agent checks an identity document; the citizen sets up new ways to sign in');
     {

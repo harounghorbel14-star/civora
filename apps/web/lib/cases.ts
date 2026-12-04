@@ -169,6 +169,8 @@ export function staffCaseOf(body: unknown): StaffCase | null {
 export interface ApplicantCase {
   id: string; reference: string; caseType: string; title: Label | null; publicStatus: string; version: number; submittedAt: string; updatedAt: string;
   closedAt: string | null; intake: Record<string, unknown>; transitions: StepView[];
+  /** Where it was sent (the core adds these for the appointment section; older answers may lack them). */
+  tenantId?: string; officeId?: string | null; jurisdiction?: string;
   history: { at: string; publicStatus: string | null; byApplicant: boolean; reasonCode: string | null; reason: Label | null }[];
   documents: CaseDocument[]; checklist: Checklist; canAddDocuments: boolean;
 }

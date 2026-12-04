@@ -40,6 +40,7 @@ export default async function Inbox({ params, searchParams }: { params: Promise<
                     {sent.length ? <p className="hint">{t.t('inbox.delivery', { channels: sent.map((c) => t.t(`inbox.channel.${c}`)).join(lang === 'ar' ? '، ' : ', ') })}</p> : null}
                     <div className="row">
                       {m.about.kind === 'case' && UUID.test(m.about.id) ? <a href={`/${lang}/requests/${m.about.id}`}>{t.t('inbox.openRequest')}</a> : null}
+                      {m.about.kind === 'appointment' && UUID.test(m.about.id) ? <a href={`/${lang}/appointments/${m.about.id}`} data-testid="inbox-open-appointment">{t.t('inbox.openAppointment')}</a> : null}
                       {!m.read ? (
                         <form action={markMessageRead}>
                           <input type="hidden" name="lang" value={lang} /><input type="hidden" name="id" value={m.id} />

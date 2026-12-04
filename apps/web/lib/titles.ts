@@ -3,6 +3,8 @@
  * Chosen from the path by its longest known prefix, so a case or a procedure page carries the title of its section.
  */
 const TITLES: [prefix: string, key: string][] = [
+  ['appointments/new', 'appt.new.title'],
+  ['appointments', 'appt.title'],
   ['requests/new', 'req.new.title'],
   ['requests', 'req.title'],
   ['notifications', 'inbox.title'],
@@ -25,6 +27,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/dashboard', 'ws.dash.title'],
   ['workspace/alerts', 'ws.alerts.title'],
   ['workspace/recovery', 'ws.recovery.title'],
+  ['workspace/appointments', 'ws.appt.title'],
   ['workspace', 'ws.queue.title'],
 ];
 

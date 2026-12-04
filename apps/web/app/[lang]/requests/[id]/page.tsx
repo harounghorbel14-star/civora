@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
+import { myAppointmentsOf, officesOf, whenOf } from '@/lib/appointments';
 import { applicantCaseOf, fileSize, intakeLines, localised, MEDIA_TYPES, statusKey, UUID } from '@/lib/cases';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -33,6 +34,13 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
     );
   }
   const ct = types.get(c.caseType);
+  // P6-F7: an open request whose office takes appointments offers booking there; a booked one is shown.
+  const officeId = c.officeId && UUID.test(c.officeId) ? c.officeId : null;
+  const [o, m] = officeId && UUID.test(c.tenantId ?? '') && !c.closedAt
+    ? await Promise.all([core(session, `/v1/appointment-offices?tenantId=${c.tenantId}`, here), core(session, '/v1/me/appointments', here)])
+    : [null, null];
+  const apptOffice = o && o.status === 200 ? officesOf(o.body).find((x) => x.officeId === officeId) : undefined;
+  const booked = m && m.status === 200 ? (myAppointmentsOf(m.body) ?? []).filter((a) => a.caseId === c.id && a.state === 'booked') : [];
   const sep = lang === 'ar' ? '، ' : ', ';
   const missing = c.checklist.missingRequired.map((code) => localised(c.checklist.items.find((i) => i.code === code)?.label, lang) || code);
   return (
@@ -70,6 +78,19 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             ))}
           </div>
         </>
+      ) : null}
+
+      {apptOffice ? (
+        <div data-testid="request-appointment">
+          <h2>{t.t('req.view.appointment')}</h2>
+          {booked.length ? booked.map((a) => (
+            <p key={a.id} data-testid="request-appointment-booked">{t.t('req.view.appointmentBooked', { when: whenOf(a.startsAt, lang, apptOffice.timeZone), reference: a.reference })}{' '}
+              <a href={`/${lang}/appointments/${a.id}`}>{t.t('req.view.appointmentSee')}</a></p>
+          )) : (
+            <p><a className="button" href={`/${lang}/appointments/new?${new URLSearchParams({ office: apptOffice.officeId, case: c.id })}`} data-testid="request-appointment-book">
+              {t.t('req.view.appointmentBook')}</a></p>
+          )}
+        </div>
       ) : null}
 
       <h2>{t.t('req.view.documents')}</h2>
