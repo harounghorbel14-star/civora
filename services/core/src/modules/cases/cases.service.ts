@@ -468,7 +468,16 @@ export class Cases {
     if (!mediaType) throw new CasesError('unsupported', 'PDF, JPEG or PNG only (recognised by content, not by name)');
     const docId = randomUUID();
     const objectKey = `cases/${row.tenantId}/${row.id}/${docId}`;
-    await d.store.put(objectKey, d.cipher.seal(objectKey, file.buffer), 'application/octet-stream');
+    try {
+      await d.store.put(objectKey, d.cipher.seal(objectKey, file.buffer), 'application/octet-stream');
+    } catch (e) {
+      // The store refused or could not be reached (full, down): nothing is recorded, the applicant may try again. The
+      // cause goes to the operators' log only (it may name the store's host).
+      process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', service: 'civora-core', context: 'cases', event: 'cases.document-store-failed',
+        caseId: row.id, error: e instanceof Error ? e.message.slice(0, 300) : 'unknown' }) + '\n');
+      await d.store.delete(objectKey).catch(() => undefined);
+      throw new CasesError('unavailable', 'the document could not be stored; nothing was recorded; try again later');
+    }
     try {
       const r = await this.repo.addDocument(caller, { caseId: row.id, id: docId, documentCode: body.documentCode, objectKey, mediaType, sizeBytes: file.buffer.length,
         sha256: digest, scanner: scan.engine, fileName: cleanFileName(file.originalname) });

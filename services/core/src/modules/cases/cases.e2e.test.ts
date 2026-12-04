@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -389,6 +389,14 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
       return out;
     };
     assert.deepEqual(listObjects(), [], 'nothing stored for a refused file, nor for the refused uploads above');
+
+    // The store fails (full, down): 503, nothing recorded, and the applicant may try again.
+    mkdirSync(join(objectDir, 'cases', tenantA), { recursive: true });
+    writeFileSync(join(objectDir, 'cases', tenantA, id), 'not a directory: every write under this case fails');
+    const blocked = await upload(id, t.citizen, 'applicant-id', png);
+    assert.equal(blocked.status, 503, 'a failed write is a temporary refusal, not an unhandled error');
+    assert.deepEqual((await call(`/v1/cases/${id}`, t.citizen)).body.documents, [], 'nothing recorded when the object was not stored');
+    rmSync(join(objectDir, 'cases'), { recursive: true, force: true });
 
     // A clean PNG.
     const ok = await upload(id, t.citizen, 'applicant-id', png);

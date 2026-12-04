@@ -134,7 +134,7 @@ export class Notifications {
         const text = t ? render(t, r.params, locale) : { subject: null, text: '' };
         return {
           id: r.id, occurredAt: r.occurredAt, at: r.createdAt, about: { kind: r.subjectKind, id: r.subjectId }, event: r.eventType,
-          title: text.subject, text: text.text, read: r.readAt !== null, delivery: r.delivery ?? {},
+          template: r.templateKey, title: text.subject, text: text.text, read: r.readAt !== null, delivery: r.delivery ?? {},
         };
       }),
     };
@@ -153,7 +153,7 @@ export class Notifications {
       items: rows.map((r) => {
         const t = templates.latest(r.templateKey, 'in-app', locale);
         const text = t ? render(t, r.params, locale) : { subject: null, text: '' };
-        return { id: r.id, officeId: r.officeId, occurredAt: r.occurredAt, at: r.createdAt, about: { kind: r.subjectKind, id: r.subjectId }, event: r.eventType, title: text.subject, text: text.text };
+        return { id: r.id, officeId: r.officeId, occurredAt: r.occurredAt, at: r.createdAt, about: { kind: r.subjectKind, id: r.subjectId }, event: r.eventType, template: r.templateKey, title: text.subject, text: text.text };
       }),
     };
   }

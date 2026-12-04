@@ -187,7 +187,7 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return r.body;
   };
-  type Item = { id: string; title: string; text: string; event: string; read: boolean; at: string; occurredAt: string; about: { kind: string; id: string }; delivery: Record<string, string> };
+  type Item = { id: string; title: string; text: string; event: string; template: string; read: boolean; at: string; occurredAt: string; about: { kind: string; id: string }; delivery: Record<string, string> };
   const inbox = async (token: string, lang = 'fr') => (await call(`/v1/me/notifications?lang=${lang}`, token)).body as { unread: number; items: Item[] };
   /** Polls every 100 ms until `found` returns something; the time it took, in ms. Fails after `limit` ms. */
   const until = async <T>(found: () => Promise<T | undefined> | T | undefined, limit = MINUTE): Promise<{ value: T; ms: number }> => {
@@ -246,6 +246,8 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     assert.deepEqual(box.items.filter((i) => i.about.id === caseId).map((i) => i.title), [
       'Une décision a été prise sur votre demande', 'Votre demande est en cours d’examen', 'Votre demande attend des informations de votre part',
       'Votre demande est en cours d’examen', 'Votre demande a été reçue'], 'newest first; one per public status; nothing for the claim, the approval\'s twin step or the delivery');
+    assert.deepEqual(box.items.filter((i) => i.about.id === caseId).map((i) => i.template),
+      ['case.decided', 'case.in-analysis', 'case.information-requested', 'case.in-analysis', 'case.received'], 'each message names its template (the public status it is about)');
     assert.deepEqual(box.items[0]!.delivery, { email: 'sent', sms: 'sent' });
     assert.deepEqual(box.items[1]!.delivery, { email: 'sent' });
     assert.equal(box.unread, 5);
