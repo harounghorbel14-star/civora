@@ -1,0 +1,9 @@
+{
+  "description": "Load-test workload on a synthetic case type of the country pack (doc phase-6/09). Case types are configuration (P6-AC1), so the core's source names none; the workload is chosen here.",
+  "pack": "packages/country-packs/tn",
+  "caseType": "CT-TN-CIV-BIRTH-EXTRACT",
+  "intake": { "relationship": "self", "fullName": "Synthetic Person", "birthDate": "1990-01-31", "birthMunicipality": "Synthetic Town", "copies": 1, "delivery": "pickup" },
+  "officerSteps": ["start-review", "approve", "mark-delivered"],
+  "correction": { "afterStep": "start-review", "transition": "request-correction", "share": 0.1 },
+  "probeStep": "start-review"
+}
