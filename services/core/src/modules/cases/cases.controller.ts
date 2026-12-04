@@ -191,6 +191,14 @@ export class WorkspaceCasesController extends CasesBase {
     try { return await this.c().queue(await this.caller(req, 'case-staff'), { queue, filter, officeId }); } catch (e) { rethrow(e); }
   }
 
+  @Get('v1/workspace/dashboard')
+  @ApiOperation({ summary: 'Figures of the caller\'s offices over the last days: open cases by state, received, closed, processing time, deadlines met, '
+    + 'reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)' })
+  @ApiQuery({ name: 'days', required: false, description: 'The period, 1 to 365 days back from now (default 30)' })
+  async dashboard(@Req() req: IdentifiedRequest, @Query('days') days?: string): Promise<unknown> {
+    try { return await this.c().dashboard(await this.caller(req, 'case-staff'), { days }); } catch (e) { rethrow(e); }
+  }
+
   @Post('v1/workspace/cases/:id\\:assign')
   @HttpCode(200)
   @ApiOperation({ summary: 'An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)' })

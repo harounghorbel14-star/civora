@@ -86,7 +86,18 @@ const DOCUMENT_COLUMNS = `id, document_code as "documentCode", object_key as "ob
 
 export interface OfficeRow { unitId: string; tenantId: string; name: Record<string, string>; jurisdictions: string[]; active: boolean }
 
-export interface QueueRow extends CaseRow { queue: string; taskSince: Date }
+export interface QueueRow extends CaseRow { queue: string; taskSince: Date; providedDocuments: string[] }
+
+/** The figures of a set of offices (P6-F9), as row-level security lets the caller see their cases. */
+export interface DashboardRows {
+  open: { officeId: string; caseType: string; state: string; n: number; unassigned: number; overdue: number; escalated: number }[];
+  received: { officeId: string; n: number }[];
+  closed: { officeId: string; caseType: string; state: string; byApplicant: boolean; n: number }[];
+  timing: { officeId: string; n: number; medianDays: number | null; p90Days: number | null; met: number; missed: number; noDeadline: number }[];
+  reasons: { officeId: string; caseType: string; reasonCode: string; n: number }[];
+  workload: { officeId: string; assignee: string; open: number; overdue: number; closed: number }[];
+  mine: { open: number; overdue: number };
+}
 
 export interface StatusRow { reference: string; tenantId: string; applicantId: string; publicStatus: string; since: Date; institution: Record<string, string> }
 
@@ -230,7 +241,8 @@ export class CasesRepository {
    */
   queue(caller: Caller, x: { queue: 'officer' | 'supervisor' | 'applicant'; filter: 'mine' | 'unassigned' | 'all' | 'overdue'; officeId: string | null; limit: number; now: Date }): Promise<QueueRow[]> {
     return this.as(caller, async (c) => (await c.query<QueueRow>(
-      `select ${CASE_COLUMNS.replace(/(^|,\s*)(\w+)/g, '$1c.$2')}, t.queue, t.created_at as "taskSince"
+      `select ${CASE_COLUMNS.replace(/(^|,\s*)(\w+)/g, '$1c.$2')}, t.queue, t.created_at as "taskSince",
+              array(select distinct d.document_code from cases.case_document d where d.case_id = c.id order by 1) as "providedDocuments"
          from cases.task t join cases.case c on c.id = t.case_id
         where t.state = 'open' and t.queue = $1 and c.closed_at is null
           and ($2 = 'all' or ($2 = 'mine' and c.assignee = $3) or ($2 = 'unassigned' and c.assignee is null)
@@ -238,6 +250,60 @@ export class CasesRepository {
           and ($4::uuid is null or c.office_id = $4)
         order by c.due_at nulls last, c.submitted_at, c.id limit $5`,
       [x.queue, x.filter, caller.personId, x.officeId, x.limit, x.now])).rows);
+  }
+
+  /**
+   * P6-F9. Figures of the given offices over [from, now]: what is open now, what came in, what was closed and how long it
+   * took, the deadlines met, the reason codes given, and the work per officer. Row-level security limits every figure
+   * to the cases the caller may see; a case closed by the applicant (withdrawn) is counted apart from the office's
+   * decisions and is not in the processing time.
+   */
+  dashboard(caller: Caller, x: { offices: string[]; workloadOffices: string[]; from: Date; now: Date }): Promise<DashboardRows> {
+    return this.as(caller, async (c) => {
+      const p = [x.offices, x.from, x.now];
+      const lastActor = `(select e.actor_kind from cases.case_event e where e.case_id = c.id order by e.seq desc limit 1)`;
+      const open = await c.query(
+        `select c.office_id as "officeId", c.case_type as "caseType", c.state, count(*)::int as n,
+                count(*) filter (where c.assignee is null)::int as unassigned,
+                count(*) filter (where c.due_at <= $2 and c.clock_paused_at is null)::int as overdue,
+                count(*) filter (where c.escalated_at is not null and c.escalated_due_at = c.due_at)::int as escalated
+           from cases.case c where c.closed_at is null and c.office_id = any($1::uuid[])
+          group by 1, 2, 3 order by 1, 2, 3`, [x.offices, x.now]);
+      const received = await c.query(
+        `select c.office_id as "officeId", count(*)::int as n from cases.case c
+          where c.office_id = any($1::uuid[]) and c.submitted_at >= $2 and c.submitted_at <= $3 group by 1`, p);
+      const closed = await c.query(
+        `select c.office_id as "officeId", c.case_type as "caseType", c.state, ${lastActor} = 'applicant' as "byApplicant", count(*)::int as n
+           from cases.case c where c.office_id = any($1::uuid[]) and c.closed_at >= $2 and c.closed_at <= $3
+          group by 1, 2, 3, 4 order by 1, 2, 3`, p);
+      const timing = await c.query(
+        `select c.office_id as "officeId", count(*)::int as n,
+                (percentile_cont(0.5) within group (order by extract(epoch from c.closed_at - c.submitted_at)) / 86400)::float8 as "medianDays",
+                (percentile_cont(0.9) within group (order by extract(epoch from c.closed_at - c.submitted_at)) / 86400)::float8 as "p90Days",
+                count(*) filter (where c.due_at is not null and c.closed_at <= c.due_at)::int as met,
+                count(*) filter (where c.due_at is not null and c.closed_at > c.due_at)::int as missed,
+                count(*) filter (where c.due_at is null)::int as "noDeadline"
+           from cases.case c where c.office_id = any($1::uuid[]) and c.closed_at >= $2 and c.closed_at <= $3 and ${lastActor} <> 'applicant'
+          group by 1`, p);
+      const reasons = await c.query(
+        `select c.office_id as "officeId", c.case_type as "caseType", e.reason_code as "reasonCode", count(*)::int as n
+           from cases.case_event e join cases.case c on c.id = e.case_id
+          where c.office_id = any($1::uuid[]) and e.at >= $2 and e.at <= $3 and e.reason_code is not null
+          group by 1, 2, 3 order by 4 desc, 3`, p);
+      const workload = x.workloadOffices.length === 0 ? { rows: [] } : await c.query(
+        `select c.office_id as "officeId", c.assignee,
+                count(*) filter (where c.closed_at is null)::int as open,
+                count(*) filter (where c.closed_at is null and c.due_at <= $3 and c.clock_paused_at is null)::int as overdue,
+                count(*) filter (where c.closed_at >= $2 and c.closed_at <= $3)::int as closed
+           from cases.case c where c.office_id = any($1::uuid[]) and c.assignee is not null
+          group by 1, 2 having count(*) filter (where c.closed_at is null or c.closed_at >= $2) > 0 order by 1, 3 desc, 2`,
+        [x.workloadOffices, x.from, x.now]);
+      const mine = await c.query(
+        `select count(*)::int as open, count(*) filter (where c.due_at <= $2 and c.clock_paused_at is null)::int as overdue
+           from cases.case c where c.assignee = $1 and c.closed_at is null`, [caller.personId, x.now]);
+      return { open: open.rows, received: received.rows, closed: closed.rows, timing: timing.rows, reasons: reasons.rows, workload: workload.rows,
+        mine: mine.rows[0] as { open: number; overdue: number } };
+    });
   }
 
   addDocument(caller: Caller, x: { caseId: string; id: string; documentCode: string; objectKey: string; mediaType: string; sizeBytes: number; sha256: Buffer;

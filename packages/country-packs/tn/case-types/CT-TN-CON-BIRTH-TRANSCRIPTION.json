@@ -397,5 +397,77 @@
     "basis": "illustrative-synthetic",
     "rulePack": null
   },
-  "retention": null
+  "retention": null,
+  "form": {
+    "fields": {
+      "childFullName": {
+        "label": {
+          "ar": "الاسم واللقب للطفل",
+          "fr": "Nom et prénom de l'enfant",
+          "en": "Child's full name"
+        }
+      },
+      "childBirthDate": {
+        "label": {
+          "ar": "تاريخ ولادة الطفل",
+          "fr": "Date de naissance de l'enfant",
+          "en": "Child's date of birth"
+        }
+      },
+      "birthCountry": {
+        "label": {
+          "ar": "بلد الولادة",
+          "fr": "Pays de naissance",
+          "en": "Country of birth"
+        },
+        "hint": {
+          "ar": "رمز البلد بحرفين لاتينيين، مثل FR",
+          "fr": "Code du pays en deux lettres, par exemple FR",
+          "en": "Two-letter country code, for example FR"
+        }
+      },
+      "birthCity": {
+        "label": {
+          "ar": "مدينة الولادة",
+          "fr": "Ville de naissance",
+          "en": "City of birth"
+        }
+      },
+      "foreignCertificateNumber": {
+        "label": {
+          "ar": "عدد الرسم الأجنبي",
+          "fr": "Numéro de l'acte étranger",
+          "en": "Foreign certificate number"
+        }
+      },
+      "parent1Name": {
+        "label": {
+          "ar": "اسم الوالد الأول",
+          "fr": "Nom du premier parent",
+          "en": "First parent's name"
+        }
+      },
+      "parent2Name": {
+        "label": {
+          "ar": "اسم الوالد الثاني",
+          "fr": "Nom du second parent",
+          "en": "Second parent's name"
+        }
+      },
+      "parentsMarriageRegistered": {
+        "label": {
+          "ar": "زواج الوالدين مسجّل",
+          "fr": "Le mariage des parents est enregistré",
+          "en": "The parents' marriage is registered"
+        }
+      },
+      "consularPost": {
+        "label": {
+          "ar": "المركز القنصلي",
+          "fr": "Poste consulaire",
+          "en": "Consular post"
+        }
+      }
+    }
+  }
 }

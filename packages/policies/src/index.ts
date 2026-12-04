@@ -108,8 +108,21 @@ export class PolicyEngine {
    */
   appointmentDecision(input: { action: AppointmentAction; staff: StaffFacts; resource: { id: string; tenant: string; office: string; officeTenant: string } }): Decision {
     if (!APPOINTMENT_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
-    const s = input.staff;
-    const r = input.resource;
+    return this.officeScoped(input.action, input.staff, input.action === 'calendar:configure' ? 'OfficeCalendar' : 'Appointment', input.resource);
+  }
+
+  /**
+   * May this staff member see an office's figures, or its work per officer (Phase 6 weeks 7-8, P6-F9)? The facts as
+   * the database holds them now: the staff member's offices and actor kinds; the office and its institution.
+   */
+  figuresDecision(input: { action: FiguresAction; staff: StaffFacts; office: { id: string; tenant: string } }): Decision {
+    if (!FIGURES_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const o = input.office;
+    return this.officeScoped(input.action, input.staff, 'OfficeFigures', { id: `figures-${o.id}`, tenant: o.tenant, office: o.id, officeTenant: o.tenant });
+  }
+
+  /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
+  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures', r: { id: string; tenant: string; office: string; officeTenant: string }): Decision {
     const tenants = new Set([s.tenant, r.tenant, r.officeTenant, '-']);
     const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
     // Only the resource's office needs its facts; the caller's other offices matter by identity alone.
@@ -119,9 +132,8 @@ export class PolicyEngine {
     entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
       tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
     }, parents: [] });
-    const type = input.action === 'calendar:configure' ? 'OfficeCalendar' : 'Appointment';
     entities.push({ uid: { type, id: r.id }, attrs: { tenant: ref('Tenant', r.tenant), office: ref('Office', r.office) }, parents: [] });
-    return this.decide({ principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type, id: r.id }, context: { assigneeIsMember: false }, entities });
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action, resource: { type, id: r.id }, context: { assigneeIsMember: false }, entities });
   }
 }
 
@@ -132,3 +144,5 @@ export interface ServiceCaseFacts { id: string; tenant: string; office: string; 
 export interface OfficeFacts { id: string; tenant: string; jurisdictions: string[] }
 export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'calendar:configure'] as const;
 export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];
+export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
+export type FiguresAction = typeof FIGURES_ACTIONS[number];

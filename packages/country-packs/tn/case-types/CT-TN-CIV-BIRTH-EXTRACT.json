@@ -334,5 +334,104 @@
     "basis": "illustrative-synthetic",
     "rulePack": null
   },
-  "retention": null
+  "retention": null,
+  "form": {
+    "fields": {
+      "relationship": {
+        "label": {
+          "ar": "صلتك بصاحب الشهادة",
+          "fr": "Votre lien avec la personne concernée",
+          "en": "Your relationship to the person"
+        },
+        "options": {
+          "self": {
+            "ar": "أنا صاحب الشهادة",
+            "fr": "Moi-même",
+            "en": "Myself"
+          },
+          "parent": {
+            "ar": "أب أو أم",
+            "fr": "Père ou mère",
+            "en": "Parent"
+          },
+          "child": {
+            "ar": "ابن أو ابنة",
+            "fr": "Fils ou fille",
+            "en": "Child"
+          },
+          "spouse": {
+            "ar": "زوج أو زوجة",
+            "fr": "Conjoint",
+            "en": "Spouse"
+          },
+          "mandate": {
+            "ar": "بتوكيل",
+            "fr": "Sur mandat",
+            "en": "Under a mandate"
+          }
+        }
+      },
+      "fullName": {
+        "label": {
+          "ar": "الاسم واللقب لصاحب الشهادة",
+          "fr": "Nom et prénom de la personne concernée",
+          "en": "Full name of the person"
+        }
+      },
+      "birthDate": {
+        "label": {
+          "ar": "تاريخ الولادة",
+          "fr": "Date de naissance",
+          "en": "Date of birth"
+        }
+      },
+      "birthMunicipality": {
+        "label": {
+          "ar": "بلدية الولادة",
+          "fr": "Commune de naissance",
+          "en": "Municipality of birth"
+        }
+      },
+      "fatherName": {
+        "label": {
+          "ar": "اسم الأب",
+          "fr": "Nom du père",
+          "en": "Father's name"
+        }
+      },
+      "motherName": {
+        "label": {
+          "ar": "اسم الأم",
+          "fr": "Nom de la mère",
+          "en": "Mother's name"
+        }
+      },
+      "copies": {
+        "label": {
+          "ar": "عدد النسخ",
+          "fr": "Nombre d'exemplaires",
+          "en": "Number of copies"
+        }
+      },
+      "delivery": {
+        "label": {
+          "ar": "طريقة التسليم",
+          "fr": "Mode de remise",
+          "en": "How you receive it"
+        },
+        "options": {
+          "pickup": {
+            "ar": "السحب من المكتب",
+            "fr": "Retrait au guichet",
+            "en": "Collect at the office"
+          },
+          "e-delivery": {
+            "ar": "تسليم إلكتروني",
+            "fr": "Remise électronique",
+            "en": "Electronic delivery"
+          }
+        }
+      }
+    }
+  }
 }

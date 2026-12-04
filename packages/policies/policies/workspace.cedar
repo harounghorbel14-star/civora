@@ -74,3 +74,20 @@ when { principal.tenant != resource.tenant || resource.office.tenant != resource
 @id("FWA2-calendar-tenant-isolation")
 forbid (principal is Officer, action, resource is OfficeCalendar)
 when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+// ---- Office figures (Phase 6 weeks 7-8). The database shows the same offices' cases only (row-level security). ----
+
+// WD1: staff see the figures of the offices they belong to or supervise: the offices whose cases they see (W1).
+@id("WD1-view-office-figures")
+permit (principal is Officer, action == Action::"figures:view", resource is OfficeFigures)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// WD2: the work of each officer of an office is for the office's supervisors.
+@id("WD2-workload-for-supervisors")
+permit (principal is Officer, action == Action::"figures:workload", resource is OfficeFigures)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// FWD1: nothing crosses institutions.
+@id("FWD1-figures-tenant-isolation")
+forbid (principal is Officer, action, resource is OfficeFigures)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };

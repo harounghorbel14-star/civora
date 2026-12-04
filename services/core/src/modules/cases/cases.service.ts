@@ -305,10 +305,81 @@ export class Cases {
     for (const r of rows) {
       if (!(await this.rules(caller, r, offices))('servicecase:view')) continue;
       const ct = this.pack.caseTypes[r.caseType];
+      // J7: the documents the case type requires that the applicant has not provided, flagged before anyone opens the case.
+      const missingDocuments = (ct?.documents ?? []).filter((d) => d.required && !r.providedDocuments.includes(d.code)).map((d) => d.code);
       out.push({ ...summary(r, ct), state: r.state, stateLabel: ct?.states.find((s) => s.code === r.state)?.label ?? null, queue: r.queue, waitingSince: r.taskSince,
-        officeId: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, mine: r.assignee === caller.personId, sla: this.slaView(r, ct, now) });
+        officeId: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, mine: r.assignee === caller.personId, sla: this.slaView(r, ct, now), missingDocuments });
     }
     return out;
+  }
+
+  /**
+   * P6-F9, P6-D6. The figures of the offices the caller belongs to or supervises (Cedar WD1), over the last `days`
+   * days: open cases by state, what came in, what the office closed and how long it took, deadlines met, the reason codes
+   * given. The work per officer only for the offices the caller supervises (WD2). Processing time is calendar time from
+   * submission to the office's final step, waits for the applicant included.
+   */
+  async dashboard(caller: Caller, q: { days?: unknown }): Promise<unknown> {
+    if (!caller.tenantId) throw new CasesError('forbidden', 'this is for an institution\'s staff');
+    const days = q.days === undefined ? 30 : Number(q.days);
+    if (!Number.isInteger(days) || days < 1 || days > 365) throw new CasesError('invalid', 'days: 1 to 365');
+    const now = this.now();
+    const from = new Date(now.getTime() - days * 86_400_000);
+    const staff = { id: caller.personId, tenant: caller.tenantId, memberOf: caller.units, supervises: caller.supervised, actors: caller.actors };
+    const offices: OfficeRow[] = [];
+    const workloadOffices: string[] = [];
+    for (const id of [...new Set([...caller.units, ...caller.supervised])].sort()) {
+      const o = await this.repo.office(id);
+      if (!o) continue; // a unit that is not an office has no cases
+      const facts = { id: o.unitId, tenant: o.tenantId };
+      if (!this.policy.figuresDecision({ action: 'figures:view', staff, office: facts }).allowed) continue;
+      offices.push(o);
+      if (this.policy.figuresDecision({ action: 'figures:workload', staff, office: facts }).allowed) workloadOffices.push(o.unitId);
+    }
+    const rows = await this.repo.dashboard(caller, { offices: offices.map((o) => o.unitId), workloadOffices, from, now });
+    const type = (code: string) => this.pack.caseTypes[code];
+    const state = (code: string, s: string) => type(code)?.states.find((x) => x.code === s);
+    const round = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+    return {
+      from, to: now, days,
+      mine: rows.mine,
+      offices: offices.map((o) => {
+        const open = rows.open.filter((r) => r.officeId === o.unitId);
+        const closed = rows.closed.filter((r) => r.officeId === o.unitId);
+        const t = rows.timing.find((r) => r.officeId === o.unitId);
+        const sum = (xs: { n: number }[]) => xs.reduce((a, x) => a + x.n, 0);
+        return {
+          officeId: o.unitId, name: o.name, active: o.active,
+          open: {
+            total: sum(open),
+            unassigned: open.reduce((a, r) => a + r.unassigned, 0),
+            overdue: open.reduce((a, r) => a + r.overdue, 0),
+            escalated: open.reduce((a, r) => a + r.escalated, 0),
+            waitingApplicant: sum(open.filter((r) => state(r.caseType, r.state)?.kind === 'waiting-applicant')),
+            byState: open.map((r) => ({ caseType: r.caseType, title: type(r.caseType)?.title ?? null, state: r.state, label: state(r.caseType, r.state)?.label ?? null,
+              kind: state(r.caseType, r.state)?.kind ?? null, count: r.n })),
+          },
+          received: rows.received.find((r) => r.officeId === o.unitId)?.n ?? 0,
+          closed: {
+            total: sum(closed),
+            byOffice: sum(closed.filter((r) => !r.byApplicant)),
+            withdrawn: sum(closed.filter((r) => r.byApplicant)),
+            outcomes: closed.map((r) => ({ caseType: r.caseType, title: type(r.caseType)?.title ?? null, state: r.state, label: state(r.caseType, r.state)?.label ?? null,
+              byApplicant: r.byApplicant, count: r.n })),
+          },
+          processing: { decided: t?.n ?? 0, medianDays: round(t?.medianDays ?? null), p90Days: round(t?.p90Days ?? null) },
+          deadlines: { met: t?.met ?? 0, missed: t?.missed ?? 0, none: t?.noDeadline ?? 0,
+            metShare: t && t.met + t.missed > 0 ? Math.round((t.met / (t.met + t.missed)) * 1000) / 1000 : null },
+          reasons: rows.reasons.filter((r) => r.officeId === o.unitId).map((r) => {
+            const rc = type(r.caseType)?.reasonCodes.find((x) => x.code === r.reasonCode);
+            return { caseType: r.caseType, code: r.reasonCode, kind: rc?.kind ?? null, label: rc?.label ?? null, count: r.n };
+          }),
+          workload: workloadOffices.includes(o.unitId)
+            ? rows.workload.filter((r) => r.officeId === o.unitId).map((r) => ({ assignee: r.assignee, open: r.open, overdue: r.overdue, closed: r.closed }))
+            : null,
+        };
+      }),
+    };
   }
 
   /**

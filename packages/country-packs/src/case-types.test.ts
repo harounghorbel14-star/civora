@@ -185,3 +185,25 @@ test('a fourth case type is configuration only: a JSON file and one line in the 
   assert.equal(added.sla.deadline, 2);
   rmSync(base, { recursive: true });
 });
+
+test('the intake form\'s labels (presentation only): every field and every option named in ar, fr and en, nothing else', () => {
+  for (const ct of Object.values(tn.caseTypes)) {
+    const props = Object.keys((ct.intake.properties ?? {}) as object).sort();
+    assert.deepEqual(Object.keys(ct.form!.fields).sort(), props, `${ct.code}: a label for each intake field`);
+    for (const f of Object.values(ct.form!.fields)) for (const l of ['ar', 'fr', 'en'] as const) assert.ok(f.label[l].length > 0);
+  }
+  assert.deepEqual(Object.keys(tn.caseTypes[RESIDENCE]!.form!.fields.purpose!.options!), ['administrative', 'employment', 'education', 'banking', 'other']);
+  const broken = (change: (ct: CaseType) => void, message: RegExp) => {
+    const ct = copy(RESIDENCE);
+    change(ct);
+    assert.throws(() => checkCaseType(ct, ceilings), (e: unknown) => e instanceof CaseTypeDefinitionError && message.test((e as Error).message));
+  };
+  broken((ct) => { delete ct.form!.fields.address; }, /no label for intake field address/);
+  broken((ct) => { ct.form!.fields.nickname = { label: { ar: 'x', fr: 'x', en: 'x' } }; }, /nickname is not an intake field/);
+  broken((ct) => { delete ct.form!.fields.purpose!.options!.banking; }, /option banking of purpose has no name/);
+  broken((ct) => { ct.form!.fields.purpose!.options!.travel = { ar: 'x', fr: 'x', en: 'x' }; }, /travel is not an option of purpose/);
+  broken((ct) => { ct.form!.fields.fullName!.options = { a: { ar: 'x', fr: 'x', en: 'x' } }; }, /not an enumerated field/);
+  const bare = copy(RESIDENCE);
+  delete bare.form;
+  assert.doesNotThrow(() => checkCaseType(bare, ceilings), 'a case type without a form section is valid (the form falls back to field names)');
+});

@@ -294,5 +294,76 @@
     "basis": "illustrative-synthetic",
     "rulePack": null
   },
-  "retention": null
+  "retention": null,
+  "form": {
+    "fields": {
+      "fullName": {
+        "label": {
+          "ar": "الاسم واللقب",
+          "fr": "Nom et prénom",
+          "en": "Full name"
+        }
+      },
+      "address": {
+        "label": {
+          "ar": "العنوان",
+          "fr": "Adresse",
+          "en": "Address"
+        },
+        "hint": {
+          "ar": "رقم النهج واسمه والحي",
+          "fr": "Numéro et nom de la rue, quartier",
+          "en": "Street number and name, neighbourhood"
+        }
+      },
+      "municipality": {
+        "label": {
+          "ar": "البلدية",
+          "fr": "Commune",
+          "en": "Municipality"
+        }
+      },
+      "residentSince": {
+        "label": {
+          "ar": "مقيم منذ",
+          "fr": "Domicilié depuis le",
+          "en": "Resident since"
+        }
+      },
+      "purpose": {
+        "label": {
+          "ar": "الغرض من الشهادة",
+          "fr": "Motif de la demande",
+          "en": "Purpose of the certificate"
+        },
+        "options": {
+          "administrative": {
+            "ar": "إجراء إداري",
+            "fr": "Démarche administrative",
+            "en": "Administrative procedure"
+          },
+          "employment": {
+            "ar": "شغل",
+            "fr": "Emploi",
+            "en": "Employment"
+          },
+          "education": {
+            "ar": "دراسة",
+            "fr": "Études",
+            "en": "Education"
+          },
+          "banking": {
+            "ar": "بنك",
+            "fr": "Banque",
+            "en": "Banking"
+          },
+          "other": {
+            "ar": "غرض آخر",
+            "fr": "Autre",
+            "en": "Other"
+          }
+        }
+      }
+    }
+  }
 }

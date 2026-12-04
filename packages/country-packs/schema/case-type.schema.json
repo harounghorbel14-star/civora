@@ -83,6 +83,23 @@
         "rulePack": { "type": ["string", "null"], "pattern": "^RP-[A-Z0-9-]+$", "description": "A rule pack whose ceiling the deadline may not exceed" }
       }
     },
-    "retention": { "type": ["object", "null"], "description": "null until set by the institution and counsel (Q6-5): nothing is deleted automatically" }
+    "retention": { "type": ["object", "null"], "description": "null until set by the institution and counsel (Q6-5): nothing is deleted automatically" },
+    "form": {
+      "type": "object", "additionalProperties": false, "required": ["fields"],
+      "description": "How the intake form is shown to the applicant: labels, hints and option names in ar, fr and en. Presentation only: it does not change what the intake accepts. When present the loader checks that it names every intake field and every option of an enumerated field, and nothing else",
+      "properties": {
+        "fields": {
+          "type": "object", "minProperties": 1, "maxProperties": 40, "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,39}$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["label"],
+            "properties": {
+              "label": { "$ref": "#/$defs/label" },
+              "hint": { "$ref": "#/$defs/label" },
+              "options": { "type": "object", "minProperties": 1, "maxProperties": 40, "additionalProperties": { "$ref": "#/$defs/label" } }
+            }
+          }
+        }
+      }
+    }
   }
 }

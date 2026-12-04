@@ -30,7 +30,11 @@ export interface CaseType {
   reasonCodes: ReasonCode[];
   sla: { deadline: number | null; unit: 'working-days' | 'calendar-days' | null; basis: 'illustrative-synthetic' | 'institution-confirmed' | 'legal-text' | null; rulePack: string | null };
   retention: Record<string, unknown> | null;
+  /** How the intake form is shown to the applicant: labels, hints and option names (presentation only). */
+  form?: { fields: Record<string, FormField> };
 }
+
+export interface FormField { label: Label; hint?: Label; options?: Record<string, Label> }
 
 /** A case type that is internally inconsistent. The pack loader turns it into a PackIntegrityError (fail closed). */
 export class CaseTypeDefinitionError extends Error {}
@@ -100,6 +104,28 @@ export function checkCaseType(ct: CaseType, ceilings: Record<string, { ceiling: 
     }
   }
   intakeValidator(ct); // the intake schema must compile
+  if (ct.form) checkForm(ct, fail);
+}
+
+/** The form names every intake field, and every option of an enumerated field, and nothing else. */
+function checkForm(ct: CaseType, fail: (m: string) => never): void {
+  const props = (ct.intake.properties ?? {}) as Record<string, { enum?: unknown[] }>;
+  const fields = ct.form!.fields;
+  for (const name of Object.keys(props)) if (!fields[name]) fail(`form: no label for intake field ${name}`);
+  for (const [name, f] of Object.entries(fields)) {
+    const p = props[name];
+    if (!p) fail(`form: ${name} is not an intake field`);
+    const values = Array.isArray(p!.enum) ? p!.enum.map(String) : null;
+    if (!values) {
+      if (f.options) fail(`form: ${name} has option names but is not an enumerated field`);
+      continue;
+    }
+    const named = Object.keys(f.options ?? {});
+    const missing = values.find((v) => !named.includes(v));
+    if (missing !== undefined) fail(`form: option ${missing} of ${name} has no name`);
+    const extra = named.find((v) => !values.includes(v));
+    if (extra !== undefined) fail(`form: ${extra} is not an option of ${name}`);
+  }
 }
 
 export function stateOf(ct: CaseType, code: string): CaseState {

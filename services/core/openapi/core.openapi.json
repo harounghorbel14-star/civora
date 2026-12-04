@@ -5341,6 +5341,36 @@
         ]
       }
     },
+    "/v1/workspace/dashboard": {
+      "get": {
+        "operationId": "WorkspaceCasesController_dashboard",
+        "parameters": [
+          {
+            "description": "The period, 1 to 365 days back from now (default 30)",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Figures of the caller's offices over the last days: open cases by state, received, closed, processing time, deadlines met, reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/v1/workspace/notifications": {
       "get": {
         "operationId": "NotificationsController_office",
