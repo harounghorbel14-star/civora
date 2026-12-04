@@ -314,6 +314,14 @@ export class IamRepository {
     return { outcome: r.outcome, personId: r.person_id, subject: r.subject };
   }
 
+  /** Recovery at a counter (R2): the function compares, applies the limits and records the attempt (doc phase-6/08). */
+  async counterRecover(a: { tenantId: string; agentPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean }):
+    Promise<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }> {
+    const r = (await this.pool.query<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }>(
+      'select * from iam.counter_recover($1, $2, $3, $4, $5, $6)', [a.tenantId, a.agentPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch])).rows[0]!;
+    return { outcome: r.outcome, subject: r.subject };
+  }
+
   /** Status-page challenges (P3-R2): no person; the functions decide whether a code may be sent and whether it is right. */
   async createStatusChallenge(id: string, referenceDigest: Buffer, codeDigest: Buffer, deliverable: boolean): Promise<boolean> {
     return (await this.pool.query<{ send: boolean }>('select iam.create_status_challenge($1, $2, $3, $4) as send', [id, referenceDigest, codeDigest, deliverable])).rows[0]!.send;

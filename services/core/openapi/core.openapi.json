@@ -451,6 +451,61 @@
         ],
         "type": "object"
       },
+      "CounterRecoveryBody": {
+        "properties": {
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The identity document checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The address the person gives; the new activation link goes there",
+            "example": "person@example.invalid",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "CounterRecoveryDto": {
+        "properties": {
+          "outcome": {
+            "description": "not-matched does not say whether an account exists",
+            "enum": [
+              "recovered",
+              "not-matched",
+              "limited"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CreateMandate": {
         "properties": {
           "expiresAt": {
@@ -5338,6 +5393,52 @@
         "summary": "An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/counter-recoveries": {
+      "post": {
+        "operationId": "recoverAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterRecoveryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterRecoveryDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role recovery-agent"
+          },
+          "503": {
+            "description": "Recovery at a counter is not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recover a citizen's account after checking an identity document in person (agents, recent sign-in)",
+        "tags": [
+          "identity"
         ]
       }
     },

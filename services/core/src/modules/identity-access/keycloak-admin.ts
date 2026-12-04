@@ -189,6 +189,26 @@ export class KeycloakRecoveryDirectory implements RecoveryDirectory {
   }
 }
 
+/** Recovery at a counter (R2): the citizens-realm account an e-mail address belongs to, with the names on its profile. */
+export interface CounterDirectory {
+  findByEmail(email: string): Promise<{ id: string; firstName: string | null; lastName: string | null } | null>;
+}
+
+export class KeycloakCounterDirectory implements CounterDirectory {
+  private readonly admin: KeycloakAdmin;
+
+  constructor(cfg: ProvisionerConfig, fetchImpl: typeof fetch = fetch) {
+    this.admin = new KeycloakAdmin(cfg, fetchImpl);
+  }
+
+  async findByEmail(email: string): Promise<{ id: string; firstName: string | null; lastName: string | null } | null> {
+    const users = await this.admin.json<{ id: string; email?: string; firstName?: string; lastName?: string }[]>(
+      'GET', `/users?exact=true&briefRepresentation=false&email=${encodeURIComponent(email)}`);
+    const u = users.find((x) => x.email?.toLowerCase() === email.toLowerCase());
+    return u ? { id: u.id, firstName: u.firstName ?? null, lastName: u.lastName ?? null } : null;
+  }
+}
+
 // ---------------------------------------------------------------- sessions and authenticators (both realms)
 
 export interface IdpSession {
