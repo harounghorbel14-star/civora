@@ -316,13 +316,13 @@ export function dashboardOf(body: unknown): Dashboard | null {
 }
 export const DASHBOARD_DAYS = [7, 30, 90, 365] as const;
 
-export interface InboxItem { id: string; at: string; about: { kind: string; id: string }; event: string; title: string | null; text: string; read: boolean; delivery: Record<string, string> }
+export interface InboxItem { id: string; at: string; about: { kind: string; id: string }; event: string; template?: string; title: string | null; text: string; read: boolean; delivery: Record<string, string> }
 export function inboxOf(body: unknown): { unread: number; items: InboxItem[] } | null {
   const b = body as { unread?: unknown; items?: unknown } | null;
   if (!b || typeof b.unread !== 'number' || !Array.isArray(b.items)) return null;
   return { unread: b.unread, items: (b.items as InboxItem[]).filter((i) => i && typeof i.id === 'string' && UUID.test(i.id)) };
 }
-export interface AlertItem { id: string; officeId: string; at: string; about: { kind: string; id: string }; event: string; title: string | null; text: string }
+export interface AlertItem { id: string; officeId: string; at: string; about: { kind: string; id: string }; event: string; template?: string; title: string | null; text: string }
 export function alertsOf(body: unknown): AlertItem[] | null {
   const b = body as { items?: unknown } | null;
   return b && Array.isArray(b.items) ? (b.items as AlertItem[]).filter((i) => i && typeof i.id === 'string' && UUID.test(i.id)) : null;

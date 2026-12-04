@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { dirOf, isLang, LANGS, LOCALES, type Lang } from '@/lib/locales';
 import { describeScopes, translator } from '@/lib/messages';
+import { pageTitle } from '@/lib/titles';
 import { formatDate } from '@civora/i18n';
 import { config, core, currentSession } from '@/server/context';
 import { signOut, stopActing } from './actions';
@@ -11,6 +13,14 @@ import './globals.css';
 const NATIVE: Record<Lang, string> = { ar: 'العربية', fr: 'Français', en: 'English' };
 
 export const dynamic = 'force-dynamic';
+
+/** Every page has a title (WCAG 2.2 SC 2.4.2): its section's heading and the app's name, in the page's language. */
+export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }): Promise<Metadata> {
+  const { lang } = await params;
+  if (!isLang(lang)) return {};
+  const path = (await headers()).get('x-pathname') ?? `/${lang}`;
+  return { title: pageTitle(translator(lang), path) };
+}
 
 export default async function LangLayout({ children, params }: { children: ReactNode; params: Promise<{ lang: string }> }) {
   const { lang } = await params;

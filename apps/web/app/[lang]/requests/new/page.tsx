@@ -3,9 +3,12 @@ import { Notice } from '@/components/Notice';
 import { caseTypesOf, destinations, formFields, localised } from '@/lib/cases';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
-import { core, store } from '@/server/context';
+import { core } from '@/server/context';
 import { citizenSession } from '@/server/cases';
 import { openRequest } from '../actions';
+
+/** The notices a refused form comes back with (requests/actions.ts): the saved answers are shown only with one of them. */
+const DRAFT_NOTICES = new Set(['requestInvalid', 'requestNotOffered', 'requestConflict', 'requestRefused', 'requestNotFound', 'requestUnavailable']);
 
 /**
  * A new request (P6-D2): first what it is about (the case types some institution offers), then where it goes and the
@@ -40,9 +43,11 @@ export default async function NewRequest({ params, searchParams }: { params: Pro
       </section>
     );
   }
-  // A form the core or this app refused comes back once, with the answers given and the fields to fix.
-  const draft = session.requestDraft?.caseType === ct.code ? session.requestDraft : undefined;
-  if (draft) store().update(session.id, { requestDraft: undefined });
+  // A form the core or this app refused comes back with the answers given and the fields to fix, while the address
+  // carries the refusal's notice. It is not removed here: a page can be rendered more than once for one visit (the
+  // server action's redirect, then the router), and the second rendering would lose it.
+  const d = session.requestDraft;
+  const draft = d && d.caseType === ct.code && typeof sp.notice === 'string' && DRAFT_NOTICES.has(sp.notice) && Date.now() - d.at < 30 * 60_000 ? d : undefined;
   const bad = new Set(draft?.invalid ?? []);
   const where = destinations(ct.code, offerings.body, offices.body, lang);
   const fields = formFields(ct, lang);

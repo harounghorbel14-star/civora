@@ -42,7 +42,7 @@ export async function openRequest(form: FormData): Promise<void> {
   const { intake, invalid } = intakeFromForm(ct, (name) => values[name] ?? null);
   if (!where) invalid.unshift('where');
   const keep = (notice: string, bad: string[]): never => {
-    store().update(s.id, { requestDraft: { caseType, values: { ...values, where: str(form, 'where').slice(0, 200) }, invalid: bad } });
+    store().update(s.id, { requestDraft: { caseType, values: { ...values, where: str(form, 'where').slice(0, 200) }, invalid: bad, at: Date.now() } });
     redirect(`${page}&notice=${notice}`);
   };
   if (invalid.length || !where) keep('requestInvalid', invalid);

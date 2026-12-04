@@ -22,11 +22,14 @@ export default async function WorkQueue({ params, searchParams }: { params: Prom
   const queue = QUEUES.find((q) => q === sp.queue) ?? null;
   const filter = FILTERS.find((f) => f === sp.filter) ?? 'all';
   const here = `/${lang}/workspace`;
-  const session = await workspaceSession(lang, here);
-  const query = new URLSearchParams({ filter, ...(queue ? { queue } : {}) });
+  // The queue shown is the one asked of the core: the core's own default depends on the caller's roles (a supervisor's
+  // is the supervisor queue), and the page would mark one queue while listing another.
+  const shown = queue ?? 'officer';
+  const query = new URLSearchParams({ queue: shown, filter });
+  // After a sign-in, back to the same queue and filter.
+  const session = await workspaceSession(lang, sp.queue || sp.filter ? `${here}?${query}` : here);
   const [r, types, offices] = await Promise.all([core(session, `/v1/workspace/queues?${query}`, here), caseTypes(session, here), officeNames(session, here)]);
   const rows = r.status === 200 ? queueOf(r.body) : null;
-  const shown = queue ?? 'officer';
   const link = (q: string, f: string) => `${here}?${new URLSearchParams({ queue: q, filter: f })}`;
   return (
     <section data-testid="ws-queue">

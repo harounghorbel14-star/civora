@@ -75,7 +75,7 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
         <form action={assignCase} className="row">{hidden}
           <label>{t.t('ws.case.assign')}{' '}
             <select name="assignee" required data-testid="ws-assignee">
-              {memberList.map((m) => <option key={m.personId} value={m.personId}>{t.t('ws.case.assign.member', { id: m.personId === myId ? t.t('ws.handler.you') : shortId(m.personId), role: t.t(m.role === 'supervisor' ? 'ws.role.supervisor' : 'ws.role.member') })}</option>)}
+              {memberList.map((m) => <option key={m.personId} value={m.personId} data-role={m.role}>{t.t('ws.case.assign.member', { id: m.personId === myId ? t.t('ws.handler.you') : shortId(m.personId), role: t.t(m.role === 'supervisor' ? 'ws.role.supervisor' : 'ws.role.member') })}</option>)}
             </select>
           </label>
           <button type="submit" className="secondary" data-testid="ws-assign">{t.t('ws.case.assign.submit')}</button>
@@ -98,7 +98,7 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
               <select name="reasonCode" data-testid="ws-reason" defaultValue="">
                 <option value="">{t.t('ws.case.reason.none')}</option>
                 {(['correction', 'rejection'] as const).filter((k) => c.transitions.some((s) => s.reason === k)).map((k) => (
-                  <optgroup key={k} label={t.t(`ws.case.reason.${k}`)}>
+                  <optgroup key={k} label={t.t(`ws.case.reason.${k}`)} data-group={k}>
                     {ct.reasonCodes.filter((x) => x.kind === k).map((x) => <option key={x.code} value={x.code}>{localised(x.label, lang)}</option>)}
                   </optgroup>
                 ))}

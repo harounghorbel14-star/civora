@@ -25,7 +25,7 @@ export default async function Alerts({ params }: { params: Promise<{ lang: strin
         : items.length === 0 ? <p data-testid="ws-alerts-empty">{t.t('ws.alerts.empty')}</p> : (
           <ul className="list">
             {items.map((a) => (
-              <li key={a.id} data-testid="ws-alert" data-event={a.event}>
+              <li key={a.id} data-testid="ws-alert" data-event={a.event} data-template={a.template ?? ''}>
                 {a.title ? <strong>{a.title}</strong> : null} <time dateTime={a.at}>{dateOf(a.at, lang, true)}</time>
                 <p>{a.text}</p>
                 {a.about.kind === 'case' && UUID.test(a.about.id) ? <p><a href={`/${lang}/workspace/cases/${a.about.id}`}>{t.t('ws.alerts.open')}</a></p> : null}

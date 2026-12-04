@@ -33,7 +33,7 @@ export default async function Inbox({ params, searchParams }: { params: Promise<
               {inbox.items.map((m) => {
                 const sent = sentChannels(m.delivery);
                 return (
-                  <li key={m.id} data-testid="inbox-item" data-event={m.event} data-read={m.read ? 'yes' : 'no'} className={m.read ? undefined : 'unread'}>
+                  <li key={m.id} data-testid="inbox-item" data-event={m.event} data-template={m.template ?? ''} data-about={m.about?.id ?? ''} data-read={m.read ? 'yes' : 'no'} className={m.read ? undefined : 'unread'}>
                     {!m.read ? <><span className="visually-hidden">{t.t('inbox.new')}: </span></> : null}
                     {m.title ? <strong>{m.title}</strong> : null} <time dateTime={m.at}>{dateOf(m.at, lang, true)}</time>
                     <p>{m.text}</p>

@@ -51,8 +51,11 @@ export interface Session {
   verifierOutcome?: { id: string; body: unknown };
   /** Editors (P5-D2): a draft the core refused, kept to fill the form again once (never in a URL). */
   editorDraft?: { target: string; text: string };
-  /** A citizen's request form the core or the page refused (P6-D2): the answers, to fill the form again once. */
-  requestDraft?: { caseType: string; values: Record<string, string>; invalid: string[] };
+  /**
+   * A citizen's request form the core or the page refused (P6-D2): the answers and the fields to fix, shown with the
+   * refusal's notice for 30 minutes (`at`, epoch ms); replaced by the next refusal, dropped when a request is filed.
+   */
+  requestDraft?: { caseType: string; values: Record<string, string>; invalid: string[]; at: number };
 }
 
 /** Recovery R4 in this browser (doc phase-3/16): the e-mailed link's attempt and token, kept server-side (never in a page). */

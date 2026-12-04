@@ -18,7 +18,7 @@ export default async function Dashboard({ params, searchParams }: { params: Prom
   const sp = await searchParams;
   const days = DASHBOARD_DAYS.find((d) => String(d) === sp.days) ?? 30;
   const here = `/${lang}/workspace/dashboard`;
-  const session = await workspaceSession(lang, here);
+  const session = await workspaceSession(lang, sp.days ? `${here}?days=${days}` : here);
   const r = await core(session, `/v1/workspace/dashboard?days=${days}`, here);
   const d = r.status === 200 ? dashboardOf(r.body) : null;
   return (
