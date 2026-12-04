@@ -35,7 +35,7 @@ export class SimulatedSmtpChannel implements MessagingChannel {
     const started = Date.now();
     let outcome: 'ok' | 'rejected' | 'unavailable' = 'ok';
     try {
-      if (!ADDRESS.test(m.to)) { outcome = 'rejected'; throw new MessageNotSent('only synthetic addresses (*.invalid) in simulated mode'); }
+      if (!ADDRESS.test(m.to)) { outcome = 'rejected'; throw new MessageNotSent('only synthetic addresses (*.invalid) in simulated mode', true); }
       await this.smtp(m);
     } catch (e) {
       if (outcome === 'ok') outcome = 'unavailable';

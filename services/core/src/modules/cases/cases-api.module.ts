@@ -3,6 +3,7 @@ import type { LoadedPack } from '@civora/country-packs';
 import type { PolicyEngine } from '@civora/policies';
 import { Pool } from 'pg';
 import { loadEnvelopeCipher } from '../../common/envelope';
+import { PgOutboxSource } from '../../common/outbox';
 import { loadMalwareScanner } from '../../common/malware-scanner';
 import { loadObjectStore, S3ObjectStore } from '../../common/object-store';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
@@ -13,7 +14,7 @@ import { type Caller, CasesRepository } from './cases.repository';
 import { Cases, type DocumentServices } from './cases.service';
 import { SlaSweeper } from './sla-sweeper';
 import type { CaseReferences } from './case-references';
-import { CASE_REFERENCES, CASES } from './tokens';
+import { CASE_OUTBOX, CASE_REFERENCES, CASES } from './tokens';
 
 /**
  * The case engine's API (Phase 6). A module of its own because identity-access imports CasesModule for the status
@@ -48,6 +49,13 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
   providers: [
     SlaSweeper,
     {
+      // The outbox for the relay (P6-A3): the notifications module reads it through the public API, never the table.
+      provide: CASE_OUTBOX,
+      inject: [APP_CONFIG],
+      useFactory: (cfg: AppConfig): PgOutboxSource | null =>
+        cfg.databaseUrl ? new PgOutboxSource('cases', new Pool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })) : null,
+    },
+    {
       provide: CASE_REFERENCES,
       inject: [CASES],
       useFactory: (cases: Cases | null): CaseReferences | null => cases && { applicantCase: (personId, caseId) => cases.caseReference(personId, caseId) },
@@ -65,12 +73,13 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
       },
     },
   ],
-  exports: [CASE_REFERENCES],
+  exports: [CASE_REFERENCES, CASE_OUTBOX],
 })
 export class CasesApiModule implements OnApplicationShutdown {
-  constructor(@Inject(CASES) private readonly cases: Cases | null) {}
+  constructor(@Inject(CASES) private readonly cases: Cases | null, @Inject(CASE_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
 
   async onApplicationShutdown(): Promise<void> {
     await this.cases?.close();
+    await this.outbox?.close();
   }
 }

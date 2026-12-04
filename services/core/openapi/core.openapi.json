@@ -3817,6 +3817,79 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "operationId": "NotificationsController_mine",
+        "parameters": [
+          {
+            "description": "Language of the texts; default ar",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ar",
+                "fr",
+                "en"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "1 to 200; default 50",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's notifications, newest first, with whether the e-mail and SMS for each were sent (citizens)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark one of the caller's notifications as read (citizens)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/v1/me/pairwise": {
       "get": {
         "operationId": "listMyPairwiseIds",
@@ -5265,6 +5338,40 @@
         "summary": "An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/notifications": {
+      "get": {
+        "operationId": "NotificationsController_office",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ar",
+                "fr",
+                "en"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Alerts of the offices the caller supervises: cases past their deadline (supervisors)",
+        "tags": [
+          "notifications"
         ]
       }
     },

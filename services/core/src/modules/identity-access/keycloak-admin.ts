@@ -213,7 +213,8 @@ export interface AccountDirectory {
   deleteSession(sessionId: string): Promise<void>;
   listCredentials(userId: string): Promise<IdpCredential[]>;
   deleteCredential(userId: string, credentialId: string): Promise<void>;
-  contact?(userId: string): Promise<{ email: string; locale: string | null } | null>;
+  /** The account's e-mail address and language, and its phone number when verified (null otherwise). */
+  contact?(userId: string): Promise<{ email: string; locale: string | null; phone?: string | null } | null>;
   /** Stored sign-in events of the watched types since a time (epoch ms), newest first (needs the view-events role). */
   events?(sinceMs: number, first: number, max: number): Promise<KeycloakEvent[]>;
 }
@@ -245,10 +246,11 @@ export class KeycloakAccountDirectory implements AccountDirectory {
     return rows.map((c) => ({ id: c.id, type: c.type, label: c.userLabel ?? null, createdAt: c.createdDate ? new Date(c.createdDate) : null }));
   }
 
-  /** Where to send a security notice: the account's e-mail address and language. */
-  async contact(userId: string): Promise<{ email: string; locale: string | null } | null> {
+  /** Where to send a notice: the account's e-mail address and language, and its phone number only once verified. */
+  async contact(userId: string): Promise<{ email: string; locale: string | null; phone: string | null } | null> {
     const u = await this.admin.json<{ email?: string; attributes?: Record<string, string[]> }>('GET', `/users/${encodeURIComponent(userId)}`);
-    return u.email ? { email: u.email, locale: u.attributes?.locale?.[0] ?? null } : null;
+    const phone = u.attributes?.[PHONE_VERIFIED_ATTRIBUTE]?.[0] === 'true' ? (u.attributes?.[PHONE_ATTRIBUTE]?.[0] ?? null) : null;
+    return u.email ? { email: u.email, locale: u.attributes?.locale?.[0] ?? null, phone } : null;
   }
 
   async deleteCredential(userId: string, credentialId: string): Promise<void> {

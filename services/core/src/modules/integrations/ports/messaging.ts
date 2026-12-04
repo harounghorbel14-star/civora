@@ -13,7 +13,12 @@ export interface OutboundMessage {
   correlationId: string;
 }
 
-export class MessageNotSent extends Error {}
+/** Not sent. `permanent`: sending again cannot help (a refused recipient, no such channel in the cell). */
+export class MessageNotSent extends Error {
+  constructor(message: string, readonly permanent = false) {
+    super(message);
+  }
+}
 
 export interface MessagingChannel {
   readonly registration: AdapterRegistration;
