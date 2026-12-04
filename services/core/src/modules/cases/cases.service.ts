@@ -255,7 +255,7 @@ export class Cases {
       caseId: row.id, expectedVersion: body.expectedVersion as number, actor: outcome.transition.actor, transition: outcome.transition.code,
       from: outcome.from.code, to: outcome.to.code, publicStatus: outcome.to.publicStatus, final: outcome.to.kind === 'final',
       reasonCode: outcome.reasonCode, note: typeof body.note === 'string' ? body.note.trim() : null, queue: nextQueue(ct, outcome.to.code),
-    }, this.extension(ct, row, outcome.to.kind === 'final' ? null : nextQueue(ct, outcome.to.code)));
+    }, this.extension(ct, row, outcome.to.kind !== 'final' && nextQueue(ct, outcome.to.code) === 'applicant'));
     return { id: row.id, version: r.version, seq: r.seq, publicStatus: outcome.to.publicStatus, ...(caller.tenantId ? { state: outcome.to.code } : {}) };
   }
 
@@ -398,9 +398,13 @@ export class Cases {
     };
   }
 
-  /** When a step ends a wait for the applicant, the deadline moves by the days of the wait (pack calendar, cell time zone). */
-  private extension(ct: CaseType, row: CaseRow, nextQueueAfter: string | null): ((at: Date) => Date | null) | undefined {
-    if (!row.dueAt || !row.clockPausedAt || nextQueueAfter === null || nextQueueAfter === 'applicant') return undefined;
+  /**
+   * When a step ends a wait for the applicant, the deadline moves by the days of the wait (pack calendar, cell time zone).
+   * A final step taken during the wait (a closing for no response, a withdrawal) ends it too, so "deadline met" does not
+   * count the applicant's wait against the institution (found by the AC1 test, doc phase-6/08 §3).
+   */
+  private extension(ct: CaseType, row: CaseRow, stillWaiting: boolean): ((at: Date) => Date | null) | undefined {
+    if (!row.dueAt || !row.clockPausedAt || stillWaiting) return undefined;
     const { dueAt: due, clockPausedAt: from } = row;
     return (at) => {
       const moved = extendedDue(due, from, at, ct.sla, this.pack.pack.calendar, this.pack.pack.timeZone);

@@ -555,4 +555,47 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal((await move(id, t.handlerA!, 'mark-delivered', 6)).status, 200);
     assert.deepEqual([(await sla()).metAt, (await sla()).overdue], [false, false]);
   });
+
+  it('a case closed while it waits for the applicant: the wait ends and the deadline moves by it (AC1 finding, doc phase-6/08)', async () => {
+    const pack = loadCountryPack('tn');
+    const ct = pack.caseTypes[BIRTH]!;
+    const opened = await call('/v1/cases', t.citizen, { method: 'POST', body: { tenantId: tenantA, caseType: BIRTH, intake: INTAKE, jurisdiction: 'TN-11' } });
+    assert.equal(opened.status, 201);
+    const id = opened.body.id as string;
+    assert.equal((await assignment(id, t.handlerA!, 1)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'start-review', 2)).status, 200);
+    assert.equal((await move(id, t.handlerA!, 'request-correction', 3, { reasonCode: 'illegible-document' })).status, 200);
+    const view = async () => (await call(`/v1/cases/${id}`, t.handlerA)).body;
+    // Filed 35 days ago, deadline long past, waiting for the applicant since the day after filing (moved back as the
+    // database owner). The applicant never answers; the officer closes for no response today.
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    let due: Date;
+    let pausedFrom: Date;
+    try {
+      await owner.query("update cases.case set due_at = due_at - interval '35 days', clock_paused_at = clock_paused_at - interval '34 days' where id = $1", [id]);
+      await owner.query("update cases.task set created_at = created_at - interval '34 days' where case_id = $1 and state = 'open' and queue = 'applicant'", [id]);
+      const row = (await owner.query('select due_at, clock_paused_at from cases.case where id = $1', [id])).rows[0] as { due_at: Date; clock_paused_at: Date };
+      [due, pausedFrom] = [row.due_at, row.clock_paused_at];
+    } finally {
+      await owner.end();
+    }
+    assert.ok(due.getTime() < Date.now() && pausedFrom.getTime() < due.getTime());
+    assert.equal((await move(id, t.handlerA!, 'close-no-response', 4, { reasonCode: 'no-response-to-correction' })).status, 200);
+    const after = await view();
+    const closed = after.history.find((e: { transition: string }) => e.transition === 'close-no-response');
+    const moved = extendedDue(due, pausedFrom, new Date(closed.at), ct.sla, pack.pack.calendar, pack.pack.timeZone);
+    assert.ok(moved.getTime() > Date.now(), 'the wait counted the applicant\'s days, not the institution\'s');
+    const extended = after.history.filter((e: { transition: string }) => e.transition === 'sla-extended');
+    assert.equal(extended.length, 1);
+    assert.equal(extended[0].seq, closed.seq + 1, 'in the same transaction as the closing');
+    assert.deepEqual([new Date(extended[0].data.previousDueAt).toISOString(), new Date(extended[0].data.dueAt).toISOString()], [due.toISOString(), moved.toISOString()]);
+    assert.deepEqual([after.sla.pausedSince, new Date(after.sla.dueAt).toISOString(), after.sla.metAt, after.sla.overdue], [null, moved.toISOString(), true, false]);
+    assert.ok(after.closedAt);
+    assert.equal(after.chainIntact, true);
+    // The applicant still sees no deadline and no system event.
+    const seen = (await call(`/v1/cases/${id}`, t.citizen)).body;
+    assert.equal(seen.publicStatus, 'decided');
+    assert.ok(!JSON.stringify(seen.history).includes('sla-'));
+  });
 });
