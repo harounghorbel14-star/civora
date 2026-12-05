@@ -19,6 +19,9 @@ class CalendarDto {
   @ApiPropertyOptional({ example: 1, description: 'Upcoming appointments one person may hold at the office, 1 to 5; default 1' }) maxPerPerson?: number;
   @ApiPropertyOptional({ example: ['2026-12-24'], description: 'The office\'s own closures (YYYY-MM-DD); the country pack\'s public holidays are added' }) closedDates?: string[];
   @ApiPropertyOptional({ example: true }) active?: boolean;
+  @ApiPropertyOptional({ enum: ['in-person', 'remote'], example: 'in-person',
+    description: 'in-person (default) or remote: a teleconsultation (P7-F4). Scheduling only: CIVORA holds no video link and no clinical content; how to join comes from the office' })
+  mode?: 'in-person' | 'remote';
   @ApiPropertyOptional({ example: 1, description: 'The calendar version the caller read (0 for a new calendar): a changed calendar answers 409' }) expectedVersion?: number;
 }
 class BookDto {

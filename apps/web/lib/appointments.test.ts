@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { addDays, appointmentNotice, appointmentOf, apptStateKey, byDay, dayOf, localDay, myAppointmentsOf, officeDayOf, officesOf, slotsOf, whenOf } from './appointments';
+import { addDays, appointmentNotice, appointmentOf, apptStateKey, byDay, dayOf, localDay, modeOf, myAppointmentsOf, officeDayOf, officesOf, slotsOf, whenOf } from './appointments';
 import { CATALOGUES } from './messages';
 import { NOTICES } from './notices';
 
@@ -63,5 +63,16 @@ describe('appointments in the web app (P6-F7, doc phase-6/08)', () => {
   it('an unknown state shows as booked rather than as raw text; each state has its words', () => {
     assert.equal(apptStateKey('<script>'), 'appt.state.booked');
     for (const s of ['booked', 'cancelled', 'attended', 'no-show']) for (const lang of ['ar', 'fr', 'en'] as const) assert.ok(CATALOGUES[lang][apptStateKey(s)], `${lang} ${s}`);
+  });
+
+  it('a remote appointment (P7-F4) says so in every language; anything else reads as in person; no video link is offered', () => {
+    assert.deepEqual([modeOf('remote'), modeOf('in-person'), modeOf(undefined), modeOf('video'), modeOf('<b>')], ['remote', 'in-person', 'in-person', 'in-person', 'in-person']);
+    for (const lang of ['ar', 'fr', 'en'] as const) {
+      for (const k of ['appt.mode.in-person', 'appt.mode.remote', 'appt.mode.remoteHint', 'appt.view.mode', 'appt.col.mode', 'appt.offices.bookRemote', 'appt.new.remote']) {
+        assert.ok(CATALOGUES[lang][k], `${lang} ${k}`);
+        assert.ok(!/https?:/.test(JSON.stringify(CATALOGUES[lang][k])), `${lang} ${k}: no link`);
+      }
+      assert.match(String(CATALOGUES[lang]['appt.offices.bookRemote']), /\{office\}/);
+    }
   });
 });

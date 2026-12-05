@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
-import { apptStateKey, myAppointmentsOf, officesOf, whenOf } from '@/lib/appointments';
+import { apptStateKey, modeOf, myAppointmentsOf, officesOf, whenOf } from '@/lib/appointments';
 import { localised, myCasesOf } from '@/lib/cases';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -34,7 +34,7 @@ export default async function MyAppointments({ params, searchParams }: { params:
             <caption className="visually-hidden">{t.t('appt.title')}</caption>
             <thead><tr>
               <th scope="col">{t.t('appt.col.reference')}</th><th scope="col">{t.t('appt.col.when')}</th><th scope="col">{t.t('appt.col.office')}</th>
-              <th scope="col">{t.t('appt.col.state')}</th><th scope="col">{t.t('appt.col.request')}</th>
+              <th scope="col">{t.t('appt.col.mode')}</th><th scope="col">{t.t('appt.col.state')}</th><th scope="col">{t.t('appt.col.request')}</th>
             </tr></thead>
             <tbody>
               {rows.map((a) => {
@@ -45,6 +45,7 @@ export default async function MyAppointments({ params, searchParams }: { params:
                     <td><a href={`${here}/${a.id}`} dir="ltr">{a.reference}</a></td>
                     <td><time dateTime={a.startsAt}>{whenOf(a.startsAt, lang, of?.timeZone ?? 'Africa/Tunis')}</time></td>
                     <td>{of ? localised(of.name, lang) : ''}</td>
+                    <td data-mode={modeOf(a.mode)}>{t.t(`appt.mode.${modeOf(a.mode)}`)}</td>
                     <td>{t.t(apptStateKey(a.state))}</td>
                     <td>{req ? <a href={`/${lang}/requests/${req.id}`} dir="ltr">{req.reference}</a> : ''}</td>
                   </tr>
@@ -60,7 +61,7 @@ export default async function MyAppointments({ params, searchParams }: { params:
         <ul className="list" data-testid="appointment-offices">
           {offices.map((x) => (
             <li key={x.officeId}><a href={`${here}/new?office=${x.officeId}`} data-testid={`appointment-office-${x.officeId}`}>
-              {t.t('appt.offices.book', { office: localised(x.name, lang) })}</a></li>
+              {t.t(modeOf(x.mode) === 'remote' ? 'appt.offices.bookRemote' : 'appt.offices.book', { office: localised(x.name, lang) })}</a></li>
           ))}
         </ul>
       )}

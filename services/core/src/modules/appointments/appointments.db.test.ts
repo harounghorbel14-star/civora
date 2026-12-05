@@ -56,10 +56,10 @@ describe('appointments schema (Phase 6 week 5, P6-DB5..DB7)', { skip: !adminUrl 
     }
   };
   const setCalendar = (who: Who, officeId: string, x: { expected?: number | null; tz?: string; hours?: unknown; slot?: number; capacity?: number; horizon?: number;
-    notice?: number; max?: number; closed?: string[]; active?: boolean } = {}) =>
-    as(app, who, 'select appointments.set_calendar($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date[], $12) as v',
+    notice?: number; max?: number; closed?: string[]; active?: boolean; mode?: string | null } = {}) =>
+    as(app, who, 'select appointments.set_calendar($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date[], $12, $13) as v',
       [officeId, x.expected ?? null, NAME, x.tz ?? 'Africa/Tunis', JSON.stringify(x.hours ?? WEEKDAYS), x.slot ?? 30, x.capacity ?? 2, x.horizon ?? 14,
-        x.notice ?? 0, x.max ?? 1, x.closed ?? [], x.active ?? true]);
+        x.notice ?? 0, x.max ?? 1, x.closed ?? [], x.active ?? true, x.mode === undefined ? 'in-person' : x.mode]);
   const book = (who: Who, slot: string, caseId: string | null = null, c: Client = app) =>
     as(c, who, 'select id, reference, version from appointments.book($1, $2)', [slot, caseId]).then((r) => r.rows[0] as { id: string; reference: string; version: number });
   const futureSlots = async (officeId: string, n: number): Promise<string[]> =>
@@ -135,6 +135,30 @@ describe('appointments schema (Phase 6 week 5, P6-DB5..DB7)', { skip: !adminUrl 
     assert.equal((await as(app, citizen, 'select count(*)::int as n from appointments.slot where office_id = $1', [office.main])).rows[0].n, 12);
     assert.equal(await code(as(app, adminA, 'update appointments.slot set capacity = 100')), '42501');
     assert.equal(await code(as(app, adminA, 'update appointments.office_calendar set capacity = 100')), '42501');
+  });
+
+  it('a teleconsultation office (P7-F4): the mode is checked, set on each booking from the calendar, and kept when the calendar changes', async () => {
+    const tele = randomUUID();
+    assert.equal(await code(setCalendar(adminA, tele, { hours: EVERY_DAY, horizon: 3, mode: 'video' })), '22023', 'in-person or remote only');
+    assert.equal(await code(setCalendar(adminA, tele, { hours: EVERY_DAY, horizon: 3, mode: null })), '22023');
+    assert.equal((await setCalendar(adminA, tele, { hours: EVERY_DAY, horizon: 3, mode: 'remote' })).rows[0].v, 1);
+    assert.equal((await owner.query('select mode from appointments.office_calendar where office_id = $1', [tele])).rows[0].mode, 'remote');
+    const [s1, s2] = await futureSlots(tele, 2);
+    const patient: Who = { person: randomUUID() };
+    const first = await book(patient, s1!);
+    const modeOf = async (id: string) => (await owner.query('select mode from appointments.appointment where id = $1', [id])).rows[0].mode as string;
+    assert.equal(await modeOf(first.id), 'remote', 'from the calendar, never from the caller');
+    // The office goes back to in-person: the booked teleconsultation stays one; new bookings are in person.
+    await setCalendar(adminA, tele, { expected: 1, hours: EVERY_DAY, horizon: 3, max: 2 });
+    assert.equal(await modeOf(first.id), 'remote', 'kept when the calendar changes');
+    const second = await book(patient, s2!);
+    assert.equal(await modeOf(second.id), 'in-person');
+    // Moving keeps the mode; nobody changes it, not even the owner.
+    const [s3] = (await futureSlots(tele, 3)).slice(2);
+    await as(app, patient, 'select * from appointments.reschedule($1, 1, $2)', [first.id, s3]);
+    assert.equal(await modeOf(first.id), 'remote', 'moved, still remote');
+    assert.equal(await code(as(app, adminA, "update appointments.appointment set mode = 'in-person'")), '42501');
+    assert.equal(await code(owner.query("update appointments.appointment set mode = 'in-person' where id = $1", [first.id])), '42501', 'kept even for the owner');
   });
 
   let mainBooking: { id: string; reference: string };

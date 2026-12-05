@@ -250,4 +250,25 @@ describe('appointments API, end to end (Phase 6 week 5)', { skip: !adminUrl && '
     assert.equal(await fetch(`${base}/v1/appointments/${again.body.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${t.citizen}` } }).then((r) => r.status), 409,
       'an appointment that took place is not cancelled');
   });
+
+  it('a teleconsultation office (P7-F4): scheduling only, the mode shown to the applicant and the office, kept when the calendar changes', async () => {
+    assert.equal((await calendar(t.supSouth!, unit.south, { ...CAL, capacity: 1, mode: 'video', expectedVersion: 1 })).status, 400);
+    assert.equal((await calendar(t.supSouth!, unit.south, { ...CAL, capacity: 1, mode: 'remote', expectedVersion: 1 })).body.version, 2);
+    const offices = (await call(`/v1/appointment-offices?tenantId=${tenantA}`)).body as { officeId: string; mode: string }[];
+    assert.deepEqual(offices.map((o) => [o.officeId === unit.south ? 'south' : 'north', o.mode]).sort(), [['north', 'in-person'], ['south', 'remote']]);
+    const open = await call(`/v1/offices/${unit.south}/slots?days=14`, t.other);
+    assert.equal(open.body.mode, 'remote');
+    const made = await call('/v1/appointments', t.other, { method: 'POST', body: { slotId: open.body.slots[0].id } });
+    assert.equal(made.status, 201);
+    assert.equal(made.body.mode, 'remote');
+    const text = JSON.stringify(made.body);
+    assert.ok(!/https?:|meet|video|join/i.test(text), 'no link to join and no video platform in CIVORA');
+    assert.equal(((await call('/v1/me/appointments', t.other)).body as { id: string; mode: string }[]).find((a) => a.id === made.body.id)!.mode, 'remote');
+    const day = await call(`/v1/workspace/offices/${unit.south}/appointments?date=${localDate(made.body.startsAt)}`, t.officerSouth);
+    assert.equal(day.body.appointments.find((a: { id: string }) => a.id === made.body.id).mode, 'remote');
+    // Back to in person: the booked teleconsultation stays one.
+    assert.equal((await calendar(t.supSouth!, unit.south, { ...CAL, capacity: 1, expectedVersion: 2 })).body.version, 3);
+    assert.equal((await call(`/v1/appointments/${made.body.id}`, t.other)).body.mode, 'remote');
+    assert.equal((await call(`/v1/offices/${unit.south}/slots?days=14`, t.other)).body.mode, 'in-person');
+  });
 });

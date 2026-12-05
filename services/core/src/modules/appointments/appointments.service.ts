@@ -1,7 +1,7 @@
 import type { LoadedPack } from '@civora/country-packs';
 import type { AppointmentAction, PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
-import { type AppointmentEventRow, type AppointmentRow, AppointmentsError, type AppointmentsRepository, type CalendarRow, type Caller } from './appointments.repository';
+import { APPOINTMENT_MODES, type AppointmentEventRow, type AppointmentMode, type AppointmentRow, AppointmentsError, type AppointmentsRepository, type CalendarRow, type Caller } from './appointments.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,7 +37,7 @@ export function staffActors(roles: readonly string[]): string[] {
 
 export interface CalendarInput {
   name?: unknown; hours?: unknown; slotMinutes?: unknown; capacity?: unknown; horizonDays?: unknown; minNoticeMinutes?: unknown;
-  maxPerPerson?: unknown; closedDates?: unknown; active?: unknown; expectedVersion?: unknown;
+  maxPerPerson?: unknown; closedDates?: unknown; active?: unknown; mode?: unknown; expectedVersion?: unknown;
 }
 
 /**
@@ -69,7 +69,7 @@ export class Appointments {
     return {
       officeId: c.officeId, tenantId: c.tenantId, name: c.name, timeZone: c.timeZone, hours: c.hours, slotMinutes: c.slotMinutes,
       capacity: c.capacity, horizonDays: c.horizonDays, minNoticeMinutes: c.minNoticeMinutes, maxPerPerson: c.maxPerPerson,
-      closedDates: c.closedDates, active: c.active, version: c.version,
+      closedDates: c.closedDates, active: c.active, mode: c.mode, version: c.version,
     };
   }
 
@@ -102,6 +102,7 @@ export class Appointments {
     const closed = body.closedDates === undefined ? [] : body.closedDates;
     if (!Array.isArray(closed) || closed.length > 200 || !closed.every(isDate)) invalid('closedDates: at most 200 dates, YYYY-MM-DD');
     if (body.active !== undefined && typeof body.active !== 'boolean') invalid('active: true or false');
+    if (body.mode !== undefined && !(APPOINTMENT_MODES as readonly unknown[]).includes(body.mode)) invalid('mode: in-person or remote');
     const expectedVersion = body.expectedVersion === undefined ? null : int(body.expectedVersion, 'expectedVersion', 0, 1_000_000);
     const input = {
       name: name as Record<string, string>,
@@ -115,6 +116,8 @@ export class Appointments {
       closedDates: [...new Set([...(closed as string[]), ...this.pack.pack.calendar.holidays.map((h) => h.date)])].sort(),
       timeZone: this.pack.pack.timeZone,
       active: (body.active as boolean | undefined) ?? true,
+      // P7-F4: a teleconsultation is scheduled like any appointment; CIVORA holds no video link and no clinical content.
+      mode: (body.mode as AppointmentMode | undefined) ?? 'in-person',
     };
     if (!(await this.units.unitExists(caller, officeId))) notFound('office not found');
     const existing = await this.repo.calendar(officeId);
@@ -137,7 +140,7 @@ export class Appointments {
     if (!Number.isInteger(days) || days < 1 || days > 31) invalid('days: 1 to 31');
     const rows = await this.repo.slots(officeId, from, days);
     return {
-      officeId, timeZone: cal!.timeZone, from, days,
+      officeId, timeZone: cal!.timeZone, mode: cal!.mode, from, days,
       slots: rows.map((s) => ({ id: s.id, startsAt: s.startsAt, endsAt: s.endsAt, available: s.capacity - s.booked })),
     };
   }
@@ -182,7 +185,7 @@ export class Appointments {
   private applicantView(row: AppointmentRow, events: AppointmentEventRow[], cal: CalendarRow | null): Record<string, unknown> {
     return {
       id: row.id, reference: row.reference, officeId: row.officeId, office: cal?.name ?? null, timeZone: cal?.timeZone ?? null, caseId: row.caseId,
-      startsAt: row.startsAt, endsAt: row.endsAt, state: row.state, version: row.version, canChange: this.changeable(row),
+      startsAt: row.startsAt, endsAt: row.endsAt, state: row.state, mode: row.mode, version: row.version, canChange: this.changeable(row),
       history: events.map((e) => ({ seq: e.seq, at: e.at, kind: e.kind, by: e.actorKind, reason: e.reason })),
     };
   }
@@ -201,7 +204,7 @@ export class Appointments {
   async mine(caller: Caller): Promise<unknown[]> {
     if (caller.tenantId) throw new AppointmentsError('forbidden', 'for citizens');
     const rows = await this.repo.mine(caller, 200);
-    return rows.map((r) => ({ id: r.id, reference: r.reference, officeId: r.officeId, caseId: r.caseId, startsAt: r.startsAt, endsAt: r.endsAt, state: r.state, version: r.version }));
+    return rows.map((r) => ({ id: r.id, reference: r.reference, officeId: r.officeId, caseId: r.caseId, startsAt: r.startsAt, endsAt: r.endsAt, state: r.state, mode: r.mode, version: r.version }));
   }
 
   /** An office's appointments on a local day (default today), for its staff. */
@@ -218,7 +221,7 @@ export class Appointments {
     const rows = await this.repo.officeDay(caller, officeId, day);
     return {
       officeId, date: day, timeZone: cal!.timeZone,
-      appointments: rows.map((r) => ({ id: r.id, reference: r.reference, personId: r.personId, caseId: r.caseId, startsAt: r.startsAt, endsAt: r.endsAt, state: r.state, version: r.version })),
+      appointments: rows.map((r) => ({ id: r.id, reference: r.reference, personId: r.personId, caseId: r.caseId, startsAt: r.startsAt, endsAt: r.endsAt, state: r.state, mode: r.mode, version: r.version })),
     };
   }
 

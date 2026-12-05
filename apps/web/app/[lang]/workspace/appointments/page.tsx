@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { apptStateKey, DAY, dayOf, localDay, officeDayOf, officesOf, whenOf } from '@/lib/appointments';
+import { apptStateKey, DAY, dayOf, localDay, modeOf, officeDayOf, officesOf, whenOf } from '@/lib/appointments';
 import { localised, shortId, UUID } from '@/lib/cases';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -47,7 +47,7 @@ export default async function OfficeAppointments({ params, searchParams }: { par
                   <caption>{t.t('ws.appt.caption', { office: localised(office.name, lang), day: dayOf(`${day.date}T12:00:00Z`, lang, day.timeZone) })}</caption>
                   <thead><tr>
                     <th scope="col">{t.t('appt.col.when')}</th><th scope="col">{t.t('appt.col.reference')}</th><th scope="col">{t.t('ws.appt.col.person')}</th>
-                    <th scope="col">{t.t('appt.col.state')}</th><th scope="col">{t.t('appt.col.request')}</th>
+                    <th scope="col">{t.t('appt.col.mode')}</th><th scope="col">{t.t('appt.col.state')}</th><th scope="col">{t.t('appt.col.request')}</th>
                   </tr></thead>
                   <tbody>
                     {day.appointments.map((a) => (
@@ -55,6 +55,7 @@ export default async function OfficeAppointments({ params, searchParams }: { par
                         <td><time dateTime={a.startsAt}>{whenOf(a.startsAt, lang, day.timeZone, false)}</time></td>
                         <td dir="ltr">{a.reference}</td>
                         <td dir="ltr">{shortId(a.personId)}</td>
+                        <td data-mode={modeOf(a.mode)}>{t.t(`appt.mode.${modeOf(a.mode)}`)}</td>
                         <td>{t.t(apptStateKey(a.state))}</td>
                         <td>{a.caseId && UUID.test(a.caseId) ? <a href={`/${lang}/workspace/cases/${a.caseId}`} data-testid="ws-appt-case">{t.t('ws.alerts.open')}</a> : ''}</td>
                       </tr>

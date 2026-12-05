@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { Notice } from '@/components/Notice';
 import { SlotPicker } from '@/components/SlotPicker';
-import { addDays, DAY, officesOf, slotsOf } from '@/lib/appointments';
+import { addDays, DAY, modeOf, officesOf, slotsOf } from '@/lib/appointments';
 import { applicantCaseOf, localised, UUID } from '@/lib/cases';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -54,6 +54,7 @@ export default async function NewAppointment({ params, searchParams }: { params:
       <h1>{t.t('appt.new.title')}</h1>
       <Notice t={t} notice={q.notice} />
       <p data-testid="appointment-new-office">{t.t('appt.new.office', { office: localised(of.name, lang) })}</p>
+      {modeOf(slots.mode ?? of.mode) === 'remote' ? <p className="hint" data-testid="appointment-new-remote">{t.t('appt.new.remote')}</p> : null}
       {req ? <p data-testid="appointment-new-request">{t.t('appt.new.forRequest', { reference: req.reference })}</p> : null}
       <form action={bookAppointment} className="stack" data-testid="appointment-book">
         <input type="hidden" name="lang" value={lang} />

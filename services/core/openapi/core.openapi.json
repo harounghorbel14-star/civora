@@ -234,6 +234,15 @@
             "example": 120,
             "type": "number"
           },
+          "mode": {
+            "description": "in-person (default) or remote: a teleconsultation (P7-F4). Scheduling only: CIVORA holds no video link and no clinical content; how to join comes from the office",
+            "enum": [
+              "in-person",
+              "remote"
+            ],
+            "example": "in-person",
+            "type": "string"
+          },
           "name": {
             "description": "The office's name in ar, fr and en",
             "example": {
