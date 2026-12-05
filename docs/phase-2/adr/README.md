@@ -16,7 +16,7 @@
 | [ADR-004](ADR-004-country-cell-deployment-model.md) | Country-cell deployment model; no cross-cell data flows | Phase 0 | R-5, D9 |
 | [ADR-005](ADR-005-keycloak-identity-broker.md) | Keycloak as identity broker; passkeys first; SMS OTP fallback only | Phase 0 | O-A2 |
 | [ADR-006](ADR-006-policy-engine-for-abac.md) | Policy engine for ABAC: Cedar (OPA evaluated) | Phase 0 | O-A7 |
-| [ADR-007](ADR-007-fhir-server-choice-deferred.md) | FHIR server choice — deferred to Phase 7 | Phase 0 | R-3 (health domain boundary only) |
+| [ADR-007](ADR-007-fhir-server-choice-deferred.md) | FHIR server choice — deferred to Phase 7 (amendment proposed 5 Dec 2026: Medplum; awaits decision P7-DEC2) | Phase 0 | R-3 (health domain boundary only) |
 | [ADR-008](ADR-008-outbox-and-bullmq.md) | Transactional outbox + BullMQ; broker abstraction | Phase 0 | O-A4 |
 | [ADR-009](ADR-009-verifiable-credentials-standards.md) | Verifiable credentials: W3C VC 2.0, SD-JWT VC, OpenID4VCI/VP; ISO mDL for licences | Phase 0 | Division D (Identity), Phase 4 |
 | [ADR-010](ADR-010-rag-assistant-and-model-gateway.md) | RAG-only assistant with citation enforcement; model gateway with location policy | Phase 0 | Division E; D10 |

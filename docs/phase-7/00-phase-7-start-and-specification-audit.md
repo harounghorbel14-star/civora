@@ -7,6 +7,7 @@
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 7 keeps its full original scope, deliverables and acceptance criteria (P1-D4). It is a synthetic-data prototype **by its original definition** ([roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §1, rule 3) |
 | Data | **Synthetic only** (ADR-025). No real patient, doctor, clinic, prescription or health record is used. No real health system is connected. Phase 0 §7 says it plainly for J6: "Prototype now: synthetic FHIR data only. Requires authorisation: MoH, INPDP and the clinic agreement" |
 | Labelling | Everything Phase 7 shows says it is a prototype on synthetic data and not a health service (P7-RISK) |
+| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): Medplum recommended; the amendment to ADR-007 awaits decision **P7-DEC2** |
 
 ## 1. Original Phase 7 specification (Phase 0 §19, word for word)
 
@@ -130,7 +131,7 @@ Under either option, this documentation work was possible from the start, becaus
 | # | Question | Owner | Until answered |
 |---|---|---|---|
 | Q7-1 | The legal opinion on health: INPDP filings for consent-based health access (Q1(d)); medical secrecy for a technical intermediary that never views clinical content (Q9) | Founder, counsel | Decision P7-DEC1 (§2.2): build on synthetic data; until the opinion, no real data and Phase 7 is not accepted |
-| Q7-2 | The FHIR server (ADR-007): Medplum or HAPI FHIR | Engineering proposes, founder approves | Evaluated in week 1 against the ADR-007 criteria; an amendment to ADR-007 records the choice |
+| Q7-2 | The FHIR server (ADR-007): Medplum or HAPI FHIR | Engineering proposes, founder approves | Evaluated in week 0, both servers run on synthetic records ([01](01-fhir-server-evaluation.md)). Proposed: Medplum, under eight conditions, as an amendment to ADR-007. Awaits decision P7-DEC2. Until then, week 1 builds what does not depend on the choice (cluster, network segment, T-48 test) |
 | Q7-3 | Which authorised health record source(s), and which clinic | Founder (Ministry of Health, clinic agreements) | A simulated source and a synthetic demo clinic. No real system is named as connected |
 | Q7-4 | How a doctor's licence is checked (J6 step 3), and against which official register | Founder | A synthetic register inside the simulated adapter, marked as such |
 | Q7-5 | What the emergency dataset contains (P7-F3) | Founder, a clinician adviser, later the Ministry | A minimal proposal (for example allergies, current medications and active conditions), marked illustrative and open to clinical review. Not presented as a clinical standard |
@@ -146,7 +147,7 @@ Weeks 1 to 10 go ahead under decision P7-DEC1, option (a) (§2.2). Week 0 never 
 
 | Week | Work | Proves |
 |---|---|---|
-| 0 | This record. The ADR-007 evaluation (desk work). The DPIA template (P7-D7), a first version. Q1(d) and Q9 added to the counsel brief's request | — |
+| 0 | This record. The ADR-007 evaluation: done hands-on on synthetic records rather than as desk work ([01](01-fhir-server-evaluation.md)). The DPIA template (P7-D7), a first version. Q1(d) and Q9 added to the counsel brief's request | The evaluation's script re-measures its results |
 | 1 | The FHIR server choice (an amendment to ADR-007). The health-bridge deployable on its own cluster, keys and network segment (P7-A1, A2, DB1), in the dev cell and in CI | A test that the core has no route or credentials to the health cluster (T-48) |
 | 2 | Consent: FHIR `Consent` and `health.access_grant` (P7-F1, D3, DB2); create, list and revoke (P7-API1); Cedar policies | The authorisation matrix, first part (P7-T2) |
 | 3 | Provider access requests (P7-F2, P7-API2 first route); the clinic client with scoped tokens, SMART-on-FHIR style (P7-A3); the FHIR proxy (P7-API4) | Scoped-token tests; the matrix, second part |
