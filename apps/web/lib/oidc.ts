@@ -30,7 +30,15 @@ export interface AuthorizeOptions {
   reauth?: boolean;
   /** A Keycloak application-initiated action, e.g. webauthn-register-passwordless. */
   kcAction?: string;
+  /**
+   * No page at Keycloak (prompt=none): the existing Keycloak session signs in another client of this app (the health
+   * client, Phase 7) without asking again; Keycloak answers login_required when there is none.
+   */
+  silent?: boolean;
 }
+
+/** Where a sign-in of this configuration comes back to. */
+const redirectUri = (cfg: WebConfig): string => cfg.appOrigin + (cfg.redirectPath ?? callbackPath);
 
 // ---------------------------------------------------------------- client authentication (private_key_jwt)
 
@@ -73,14 +81,14 @@ export async function dpopProof(key: DpopKey, htm: string, htu: string, accessTo
 function authorizationParams(cfg: WebConfig, o: AuthorizeOptions): Record<string, string> {
   return {
     response_type: 'code',
-    redirect_uri: cfg.appOrigin + callbackPath,
+    redirect_uri: redirectUri(cfg),
     scope: 'openid',
     state: o.state,
     nonce: o.nonce,
     code_challenge: o.challenge,
     code_challenge_method: 'S256',
     ...(o.uiLocale ? { ui_locales: o.uiLocale } : {}),
-    ...(o.reauth ? { prompt: 'login', max_age: '0' } : {}),
+    ...(o.reauth ? { prompt: 'login', max_age: '0' } : o.silent ? { prompt: 'none' } : {}),
     ...(o.kcAction ? { kc_action: o.kcAction } : {}),
   };
 }
@@ -137,7 +145,7 @@ async function tokenRequest(cfg: WebConfig, body: Record<string, string>, dpop: 
 }
 
 export async function exchangeCode(cfg: WebConfig, code: string, verifier: string, dpop: DpopKey, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Tokens> {
-  return toTokens(await tokenRequest(cfg, { grant_type: 'authorization_code', code, redirect_uri: cfg.appOrigin + callbackPath, code_verifier: verifier }, dpop, fetchFn), now);
+  return toTokens(await tokenRequest(cfg, { grant_type: 'authorization_code', code, redirect_uri: redirectUri(cfg), code_verifier: verifier }, dpop, fetchFn), now);
 }
 
 export async function refreshTokens(cfg: WebConfig, t: Tokens, dpop: DpopKey, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Tokens> {

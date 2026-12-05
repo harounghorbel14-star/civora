@@ -18,11 +18,13 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         <>
           <p data-testid="signed-in">{t.t('home.signedIn')}</p>
           <ul className="cards">
-            {(config().appMode === 'editor'
+            {(config().appMode === 'clinic'
+              ? [['clinic', 'nav.clinic'], ['clinic/supervision', 'nav.supervision']]
+              : config().appMode === 'editor'
               ? [['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']]
               : config().appMode === 'workspace'
                 ? [['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts']]
-                : [...(config().appMode === 'citizen' ? [['requests', 'nav.requests'], ['notifications', 'nav.notifications']] : []),
+                : [...(config().appMode === 'citizen' ? [['requests', 'nav.requests'], ['notifications', 'nav.notifications'], ...(config().healthUrl ? [['health', 'nav.health']] : [])] : []),
                   ...(['profile', 'security', 'identity', 'mandates'] as const).map((p) => [p, `nav.${p}`])]
             ).map(([p, k]) => <li key={p}><a href={`/${lang}/${p}`}>{t.t(k!)}</a></li>)}
           </ul>

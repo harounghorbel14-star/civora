@@ -56,6 +56,28 @@ export interface Session {
    * refusal's notice for 30 minutes (`at`, epoch ms); replaced by the next refusal, dropped when a request is filed.
    */
   requestDraft?: { caseType: string; values: Record<string, string>; invalid: string[]; at: number };
+  /**
+   * Phase 7, citizen app: tokens of the health client (audience civora-health only, P7-C8), bound to their own DPoP key;
+   * got from the same Keycloak session, for the same person (subject checked). Never sent to the core.
+   */
+  health?: { tokens: Tokens; dpop: DpopKey };
+  /** Phase 7, citizen app: a consent just given; its patient code is shown once (never in a URL). */
+  healthGranted?: { id: string; patientCode: string; practitionerName: string };
+  /**
+   * Phase 7, clinic app: the scoped token the bridge issued for one patient (15 minutes, or 30 for an emergency),
+   * bound to this session's DPoP key; used for the record view and dropped when it ends or the clinician closes it.
+   */
+  clinicAccess?: ClinicAccess;
+}
+
+export interface ClinicAccess {
+  token: string;
+  patient: string;
+  resourceTypes: string[];
+  purpose: 'TREAT' | 'ETREAT';
+  expiresAt: number;
+  /** An emergency access: its id and the end of its review period. */
+  emergency?: { id: string; reviewDueAt: string };
 }
 
 /** Recovery R4 in this browser (doc phase-3/16): the e-mailed link's attempt and token, kept server-side (never in a page). */
@@ -72,6 +94,12 @@ export interface PendingLogin {
   verifier: string;
   returnTo: string;
   createdAt: number;
+  /**
+   * A sign-in of the health client (Phase 7): whether it was silent (prompt=none) or a re-authentication, and the
+   * session it was started from (the return from Keycloak is cross-site: the SameSite=Strict session cookie is not
+   * sent with it, so the session is found from here; the callback checks the ID token names the same person).
+   */
+  health?: { silent: boolean; reauth: boolean; sessionId: string };
 }
 
 export const newId = (): string => randomBytes(32).toString('base64url');

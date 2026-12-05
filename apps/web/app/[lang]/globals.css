@@ -105,3 +105,7 @@ label.choice { display: block; margin-block: .35rem; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .figures table { inline-size: 100%; }
 .unread { font-weight: 600; }
+
+/* Phase 7: a small form inside a list item (mark a notice read), and a row of links (filters). */
+form.inline { display: inline; margin-inline-start: .5rem; }
+.inline-list { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; margin-block: .5rem; }

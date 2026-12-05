@@ -29,6 +29,10 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/recovery', 'ws.recovery.title'],
   ['workspace/appointments', 'ws.appt.title'],
   ['workspace', 'ws.queue.title'],
+  ['health/access-log', 'health.log.title'],
+  ['health', 'health.title'],
+  ['clinic/supervision', 'supervision.title'],
+  ['clinic', 'clinic.title'],
 ];
 
 /** The message key of the page's title for a path such as `/fr/requests/<id>`; `home.title` for the home page, null if unknown. */

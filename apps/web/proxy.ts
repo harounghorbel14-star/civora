@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from 'next/server';
  * Every page: a fresh nonce for a strict Content Security Policy (scripts and styles only with the nonce), the current
  * path for the language switcher, and a correlation id. Static security headers are in next.config.ts.
  */
+const CLINIC_PATHS = /^\/$|^\/(ar|fr|en)(\/clinic(\/[A-Za-z0-9_-]+)*)?\/?$|^\/auth\/(login|callback)$|^\/csp-report$/;
+
 export function proxy(request: NextRequest): NextResponse {
   // Resource isolation (ASVS 5.0 V3.5.8): another site may link to a page (a top-level GET navigation, e.g. the return
   // from Keycloak or the eID), nothing else: no embedding, no scripts or images, no form posts, no fetches.
@@ -13,6 +15,9 @@ export function proxy(request: NextRequest): NextResponse {
       return new NextResponse(null, { status: 403 });
     }
   }
+  // The clinic app (Phase 7, APP_MODE=clinic) serves its own pages and sign-in only: every other page of this app talks
+  // to the core, which the clinic app has no route to (P7-C8).
+  if (process.env.APP_MODE === 'clinic' && !CLINIC_PATHS.test(request.nextUrl.pathname)) return new NextResponse(null, { status: 404 });
   // Case documents carry their own policy (default-src 'none'; sandbox), set by their route handler: the pages' policy
   // set below would replace it on the response, and a PDF opened in the browser would no longer be sandboxed.
   if (request.nextUrl.pathname.startsWith('/case-documents/')) {
