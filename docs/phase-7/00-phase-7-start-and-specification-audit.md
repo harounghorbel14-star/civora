@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Started | **5 December 2026**, decision **P7-DEC0**: the founder's instruction "Look if you finished start phase 7". Phase 6's build is finished but **not accepted**; its open items are carried over ([phase-6/11](../phase-6/11-phase-6-close-out.md)) |
-| What "started" covers | This record: the specification word for word, the dependency check, inherited constraints, open questions and the plan. **Building Phase 7 waits for decision P7-DEC1** (§2.2), because one of its dependencies, a legal opinion on health, is not met |
+| What "started" covers | This record: the specification word for word, the dependency check, inherited constraints, open questions and the plan. One dependency, a legal opinion on health, is not met. **Decision P7-DEC1 (5 Dec 2026): build on synthetic data now; the legal opinion gates acceptance and any real data** (§2.2) |
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 7 keeps its full original scope, deliverables and acceptance criteria (P1-D4). It is a synthetic-data prototype **by its original definition** ([roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §1, rule 3) |
 | Data | **Synthetic only** (ADR-025). No real patient, doctor, clinic, prescription or health record is used. No real health system is connected. Phase 0 §7 says it plainly for J6: "Prototype now: synthetic FHIR data only. Requires authorisation: MoH, INPDP and the clinic agreement" |
 | Labelling | Everything Phase 7 shows says it is a prototype on synthetic data and not a health service (P7-RISK) |
@@ -83,16 +83,23 @@ Two founder rules apply (P1-D4, [roadmap protection matrix](../phase-1/roadmap-p
 - "Dependencies must always be respected."
 - A later phase may run in parallel with an earlier one only when all of its own Phase 0 §19 dependencies are met. Phase 6 is not accepted, so Phase 7 would run in parallel with it.
 
-The legal opinion is not met. Building Phase 7 now therefore needs the founder's decision. **Decision P7-DEC1: open.**
+The legal opinion is not met. Building Phase 7 now therefore needed the founder's decision. **Decision P7-DEC1, taken by the founder on 5 Dec 2026: option (a).**
 
 | Option | What it means |
 |---|---|
 | **(a) Build on synthetic data now; the legal opinion gates acceptance and any real data** | Phase 7 is synthetic by definition. The founder's own counsel plan already places Q9 before pilots for that reason. Until the opinion arrives: no real data, no real clinic, no MoH or INPDP filing, nothing presented as a health service, and **Phase 7 cannot be accepted** |
 | (b) Wait for counsel's answers to Q1(d) and Q9 before building | Strictly as the rule is written. Phase 7 stops at this record and the desk work of §5, week 0, until a firm is engaged and answers |
 
-**Recommended: (a).** It keeps the dependency where it protects something: real patients' data and the claim to be a health service. Neither exists in a synthetic prototype. It is still the founder's decision, and it is not taken here.
+Option (a) was recommended: it keeps the dependency where it protects something, real patients' data and the claim to
+be a health service, and neither exists in a synthetic prototype. **The founder chose (a).** So, until counsel answers
+Q1(d) and Q9:
+- no real data, no real clinic, no contact with the Ministry of Health presented as an agreement, no INPDP filing;
+- nothing is presented as a health service;
+- **Phase 7 cannot be accepted**, whatever its tests show.
 
-What can be done under either option, because it is documentation and does not touch health data:
+The dependency is not waived. It moves from the start of the build to the acceptance of the phase.
+
+Under either option, this documentation work was possible from the start, because it does not touch health data:
 - this record;
 - the FHIR server evaluation of ADR-007 (desk work on public documentation);
 - the DPIA template (P7-D7);
@@ -122,7 +129,7 @@ What can be done under either option, because it is documentation and does not t
 
 | # | Question | Owner | Until answered |
 |---|---|---|---|
-| Q7-1 | The legal opinion on health: INPDP filings for consent-based health access (Q1(d)); medical secrecy for a technical intermediary that never views clinical content (Q9) | Founder, counsel | Decision P7-DEC1 (§2.2). In all cases: synthetic only, and Phase 7 is not accepted |
+| Q7-1 | The legal opinion on health: INPDP filings for consent-based health access (Q1(d)); medical secrecy for a technical intermediary that never views clinical content (Q9) | Founder, counsel | Decision P7-DEC1 (§2.2): build on synthetic data; until the opinion, no real data and Phase 7 is not accepted |
 | Q7-2 | The FHIR server (ADR-007): Medplum or HAPI FHIR | Engineering proposes, founder approves | Evaluated in week 1 against the ADR-007 criteria; an amendment to ADR-007 records the choice |
 | Q7-3 | Which authorised health record source(s), and which clinic | Founder (Ministry of Health, clinic agreements) | A simulated source and a synthetic demo clinic. No real system is named as connected |
 | Q7-4 | How a doctor's licence is checked (J6 step 3), and against which official register | Founder | A synthetic register inside the simulated adapter, marked as such |
@@ -135,7 +142,7 @@ What can be done under either option, because it is documentation and does not t
 
 ## 5. Plan (10 weeks)
 
-Weeks 1 to 10 start only if decision P7-DEC1 (§2.2) is option (a). Week 0 does not depend on it.
+Weeks 1 to 10 go ahead under decision P7-DEC1, option (a) (§2.2). Week 0 never depended on it.
 
 | Week | Work | Proves |
 |---|---|---|
