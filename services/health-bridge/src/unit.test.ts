@@ -113,9 +113,10 @@ describe('FHIR store client (Medplum contract)', () => {
     assert.equal(calls.filter((c) => c.url.endsWith('/oauth2/token')).length, 1);
     assert.equal(calls[1]!.headers['if-none-exist'], 'identifier=urn:civora:health:access-grant|g1');
     assert.match(calls[2]!.url, /\/Provenance$/);
+    assert.equal(calls[2]!.headers['if-none-exist'], 'target=Consent/id-2');
     assert.equal(calls[3]!.method, 'PATCH');
     assert.equal(calls[3]!.headers['content-type'], 'application/json-patch+json');
-    assert.equal(calls[4]!.headers['if-none-exist'], 'entity-name=access-log:7');
+    assert.equal(calls[4]!.headers['if-none-exist'], 'entity-name:exact=access-log:7');
     const sent = calls.map((c) => c.body).join('\n');
     for (const m of clinicalMarkers()) assert.ok(!sent.includes(m));
     assert.ok(calls.every((c) => /\/(oauth2\/token|fhir\/R4\/(Consent|Provenance|AuditEvent))/.test(c.url)));

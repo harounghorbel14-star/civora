@@ -47,6 +47,11 @@ export function consentResource(c: ConsentInput): Record<string, unknown> {
   };
 }
 
+/**
+ * The consent receipt (a compact JWS, typ civora-consent-receipt+jwt) as the Provenance signature. No sigFormat: its
+ * binding (BCP-13 media types) has no content in Medplum, so strict terminology validation (P7-C2) refuses any value;
+ * the JWS header names its own type.
+ */
 export function provenanceResource(consentId: string, c: ConsentInput, receipt: string): Record<string, unknown> {
   return {
     resourceType: 'Provenance', meta: { tag: TAG },
@@ -55,7 +60,7 @@ export function provenanceResource(consentId: string, c: ConsentInput, receipt: 
     agent: [{ type: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type', code: 'author' }] },
       who: { identifier: { system: PATIENT_SYSTEM, value: c.patient } } }],
     signature: [{ type: [{ system: 'urn:iso-astm:E1762-95:2013', code: '1.2.840.10065.1.12.1.7', display: 'Consent Signature' }],
-      when: c.createdAt.toISOString(), who: { display: 'civora-health-bridge' }, sigFormat: 'application/jose', data: Buffer.from(receipt, 'utf8').toString('base64') }],
+      when: c.createdAt.toISOString(), who: { display: 'civora-health-bridge' }, data: Buffer.from(receipt, 'utf8').toString('base64') }],
   };
 }
 
@@ -113,7 +118,8 @@ export class MedplumStore implements FhirStore {
   async createConsent(c: ConsentInput, receipt: string): Promise<string> {
     const consent = await this.call('POST', 'Consent', consentResource(c), { 'if-none-exist': `identifier=${GRANT_SYSTEM}|${c.grantId}` });
     const id = String(consent.id);
-    await this.call('POST', 'Provenance', provenanceResource(id, c, receipt));
+    // Conditional creates make a retry after a partial failure a no-op (one Consent per grant, one Provenance per Consent).
+    await this.call('POST', 'Provenance', provenanceResource(id, c, receipt), { 'if-none-exist': `target=Consent/${id}` });
     return id;
   }
 
@@ -121,8 +127,9 @@ export class MedplumStore implements FhirStore {
     await this.call('PATCH', `Consent/${id}`, [{ op: 'replace', path: '/status', value: 'inactive' }], { 'content-type': 'application/json-patch+json' });
   }
 
+  /** entity-name is a string search (prefix match): :exact, or access-log:1 would also match access-log:10. */
   async createAuditEvent(a: AuditInput): Promise<string> {
-    const r = await this.call('POST', 'AuditEvent', auditEventResource(a), { 'if-none-exist': `entity-name=access-log:${a.seq}` });
+    const r = await this.call('POST', 'AuditEvent', auditEventResource(a), { 'if-none-exist': `entity-name:exact=access-log:${a.seq}` });
     return String(r.id);
   }
 
@@ -147,6 +154,7 @@ export class MemoryStore implements FhirStore {
     if (!c) throw new FhirStoreError('no such consent', 404);
     c.status = 'inactive';
   }
+  /** entity-name is a string search (prefix match): :exact, or access-log:1 would also match access-log:10. */
   async createAuditEvent(a: AuditInput): Promise<string> {
     const id = randomUUID();
     this.resources.set(`AuditEvent/${id}`, { ...auditEventResource(a), id });
