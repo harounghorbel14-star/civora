@@ -30,6 +30,8 @@ fi
 for key in PG_CORE_APP_PASSWORD PG_PUBLIC_APP_PASSWORD; do
   grep -q "^$key=" .env || echo "$key=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)" >> .env
 done
+# The health cluster's own secrets (Phase 7; none shared with the core): appended to .env, files in .generated/.
+"$here/scripts/health-secrets.sh"
 set -a; . ./.env; set +a
 
 if [[ "${1:-}" == "--fresh" ]]; then
@@ -78,6 +80,7 @@ chmod 755 .generated/keycloak-providers
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/core/Dockerfile" -t civora-core:dev "$here/.."
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../apps/directory/Dockerfile" -t civora-directory:dev "$here/.."
+  docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/health-bridge/Dockerfile" -t civora-health-bridge:dev "$here/.."
 fi
 docker compose up -d --wait --wait-timeout 600
 # The catalogue's account on pg-public (Phase 5): made at first start; made here for volumes older than Phase 5.
@@ -169,6 +172,10 @@ traces_ok() {
   return 1
 }
 check "traces reach Tempo, without request data" "traces_ok"
+
+# Health cluster (Phase 7): provisioning checks (P7-C1, C2, C4), the bridge, the FHIR store contract, and isolation from
+# the core probed from inside the real core container (P7-C8, threat T-48).
+"$here/scripts/check-health-cluster.sh" civora-dev core || fail=1
 
 end=$(date +%s)
 echo "Dev cell up in $((end - start)) s (fail=$fail)"

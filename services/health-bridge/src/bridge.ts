@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { HEALTH_RESOURCE_TYPES, type HealthPolicyEngine, type PractitionerFacts } from '@civora/policies';
 import type { Caller } from './auth/keycloak';
 import { recentlyAuthenticated } from './auth/keycloak';
@@ -27,9 +27,9 @@ const PATIENT_CODE = /^[A-HJ-NP-Z2-9]{10}$/;
 export interface Clock { now(): Date }
 const systemClock: Clock = { now: () => new Date() };
 
+/** Ten characters from a 32-letter alphabet (no 0/O, 1/I): 50 bits, uniform (randomInt rejects biased draws). */
 function patientCode(): string {
-  const b = randomBytes(10);
-  return [...b].map((x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
+  return Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 }
 
 const grantActive = (g: GrantRow, now: Date): boolean => !g.revoked_at && g.valid_from <= now && now < g.valid_until;

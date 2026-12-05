@@ -190,7 +190,7 @@ jobs:
           helm template pg-router infra/helm/pg-router --kube-version 1.33.4 -n civora-tn -f infra/helm/pg-router/values-staging.yaml > rendered/pg-router-staging.yaml
           helm template valkey-ha infra/helm/valkey-ha --kube-version 1.33.4 -n civora-tn -f infra/helm/valkey-ha/values-staging.yaml > rendered/valkey-staging.yaml
           docker run --rm -v "$PWD:/repo:ro" "$CHECKOV_IMAGE" \
-            -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile \
+            -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile -f /repo/services/health-bridge/Dockerfile \
             --framework kubernetes,helm,dockerfile,terraform,ansible,github_actions \
             --skip-path /repo/infra/k8s/local --compact --quiet --skip-download
 
@@ -206,6 +206,29 @@ jobs:
       - working-directory: spikes/policy-engine
         run: npm ci --ignore-scripts && ./build-opa-wasm.sh && node run.mjs --iterations 2000
 
+  health-cluster:
+    # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
+    # record source, the bridge), then its checks: Medplum provisioning with P7-C1/C2/C4 proved on the running server, the
+    # FHIR store contract against it, and isolation from the core's place on the network (P7-C8, threat T-48).
+    # The whole dev cell, with the probe run from inside the real core container, is the nightly rehearsal.
+    name: health cluster (Medplum provisioning, store contract, T-48 isolation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/health-bridge..."
+      - run: pnpm --filter "@civora/health-bridge..." run build
+      - name: Health cluster up from scratch + checks
+        run: infra/scripts/health-cluster-up.sh --fresh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Logs (on failure)
+        if: failure()
+        working-directory: infra/compose
+        run: docker compose -p civora-health -f health.compose.yaml logs --no-color --tail 200
+
   image:
     # The core's check keeps its name; every other image is named after itself (Phase 5 doc 06: civora-directory).
     name: ${{ matrix.image == 'core' && 'container image (scan, SBOM, sign, provenance)' || format('container image {0} (scan, SBOM, sign, provenance)', matrix.image) }}
@@ -218,6 +241,7 @@ jobs:
         include:
           - { image: core, dockerfile: services/core/Dockerfile }
           - { image: directory, dockerfile: apps/directory/Dockerfile }
+          - { image: health-bridge, dockerfile: services/health-bridge/Dockerfile }
     permissions:
       contents: read
       packages: write
