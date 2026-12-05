@@ -35,6 +35,7 @@ function statusOk(r: FhirResource, q: URLSearchParams): boolean {
 export function capability(): Record<string, unknown> {
   return { resourceType: 'CapabilityStatement', status: 'active', date: '2026-12-05', kind: 'instance', fhirVersion: '4.0.1', format: ['json'],
     software: { name: 'CIVORA simulated health record source (SIMULATED, synthetic data only)' },
+    implementation: { description: 'SIMULATED record source (ADR-028 class 4), reachable by the health bridge only' },
     rest: [{ mode: 'server', resource: [...TYPES].map((type) => ({ type, interaction: [{ code: 'read' }, { code: 'search-type' }] })) }] };
 }
 

@@ -30,7 +30,7 @@ export function consentResource(c: ConsentInput): Record<string, unknown> {
     resourceType: 'Consent', meta: { tag: TAG }, status: 'active',
     identifier: [{ system: GRANT_SYSTEM, value: c.grantId }],
     scope: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/consentscope', code: 'patient-privacy' }] },
-    category: [{ coding: [{ system: 'http://loinc.org', code: '59284-0', display: 'Patient Consent' }] }],
+    category: [{ coding: [{ system: 'http://loinc.org', code: '59284-0' }] }],
     patient: { identifier: { system: PATIENT_SYSTEM, value: c.patient } },
     dateTime: c.createdAt.toISOString(),
     performer: [{ identifier: { system: PATIENT_SYSTEM, value: c.patient } }],

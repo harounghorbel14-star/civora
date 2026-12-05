@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -18,8 +18,8 @@ import { Repository } from './db/repository';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
 import { HttpRecordSource } from './source/record-source';
-import { startSimulatedSource } from './source/simulated-source';
-import { clinicalMarkers, patientOf, type FhirResource } from './source/synthetic-records';
+import { capability as sourceCapability, startSimulatedSource } from './source/simulated-source';
+import { clinicalMarkers, patientOf, RECORDS, type FhirResource } from './source/synthetic-records';
 
 /**
  * Phase 7 end to end, through HTTP, on a real PostgreSQL (the health schema as civora_health_app), the SIMULATED record
@@ -52,6 +52,26 @@ class FlakyStore extends MemoryStore {
 }
 
 interface Res { status: number; body: Record<string, any>; headers: Headers }
+
+/**
+ * P7-T1: with FHIR_SAMPLES_DIR set, every FHIR body the bridge answers in these tests, every resource it writes to the
+ * FHIR store, the source's synthetic records and its capability are written there, one JSON file each, for the official
+ * HL7 FHIR validator (infra/tests/fhir-conformance/run.sh, CI job "fhir conformance").
+ */
+const SAMPLES = process.env.FHIR_SAMPLES_DIR;
+let sampleSeq = 0;
+const sampleShapes = new Set<string>();
+const VOLATILE = new Set(['id', 'fullUrl', 'reference', 'value', 'data', 'recorded', 'dateTime', 'timestamp', 'start', 'end', 'when', 'name', 'text', 'total']);
+function sample(name: string, resource: unknown): void {
+  if (!SAMPLES) return;
+  // One file per shape: the same resource with other ids, times or values adds nothing to the validator's run.
+  const shape = JSON.stringify(resource, (k, v) => (VOLATILE.has(k) && typeof v !== 'object' ? '*' : v));
+  if (sampleShapes.has(shape)) return;
+  sampleShapes.add(shape);
+  mkdirSync(SAMPLES, { recursive: true });
+  const slug = name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
+  writeFileSync(join(SAMPLES, `${String(++sampleSeq).padStart(3, '0')}-${slug}.json`), JSON.stringify(resource, null, 2));
+}
 
 describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let dbName = '';
@@ -89,6 +109,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     if (o.body !== undefined) headers['content-type'] = 'application/json';
     const r = await fetch(base + path, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
     const text = await r.text();
+    if (text && r.headers.get('content-type')?.startsWith('application/fhir+json')) sample(`bridge-${r.status}-${method}${path}`, JSON.parse(text));
     return { status: r.status, body: text ? JSON.parse(text) : {}, headers: r.headers };
   };
 
@@ -156,6 +177,9 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   });
 
   after(async () => {
+    for (const [key, resource] of store.resources) sample(`store-${key.split('/')[0]}`, resource);
+    for (const r of RECORDS) sample(`source-${r.resourceType}-${r.id}`, r);
+    sample('source-CapabilityStatement', sourceCapability());
     await new Promise((r) => server?.close(r));
     await new Promise((r) => source?.close(r));
     await pool?.end();
