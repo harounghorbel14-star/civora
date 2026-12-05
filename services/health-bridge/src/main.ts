@@ -1,0 +1,66 @@
+import { HealthPolicyEngine } from '@civora/policies';
+import { Pool } from 'pg';
+import { KeycloakVerifier } from './auth/keycloak';
+import { OwnTokens } from './auth/own-tokens';
+import { HealthBridge } from './bridge';
+import { loadConfig } from './config';
+import { Repository } from './db/repository';
+import { MedplumStore } from './fhir/store';
+import { createBridgeServer } from './http';
+import { HttpRecordSource } from './source/record-source';
+
+/**
+ * civora-health-bridge (Phase 7, ADR-028): its own deployable in the health cluster. It shares no code module,
+ * database, key or network segment with the core (founder condition P7-C8, threat T-48).
+ */
+const log = (l: Record<string, unknown>): void => {
+  process.stdout.write(JSON.stringify({ service: 'civora-health-bridge', at: new Date().toISOString(), ...l }) + '\n');
+};
+
+async function main(): Promise<void> {
+  const cfg = loadConfig();
+  const pool = new Pool({ connectionString: cfg.databaseUrl, max: 10, statement_timeout: 10_000, application_name: 'civora-health-bridge' });
+  pool.on('error', (e) => log({ level: 'warn', msg: `an idle database connection was lost (${e.message}); the next query reconnects` }));
+  const repo = new Repository(pool);
+  const source = new HttpRecordSource(cfg.sourceUrl, cfg.sourceSecret);
+  const store = cfg.medplum ? new MedplumStore(cfg.medplum.url, cfg.medplum.clientId, cfg.medplum.clientSecret) : null;
+  if (!store && !['dev', 'test'].includes(cfg.env)) throw new Error('MEDPLUM_URL is required outside dev and test');
+  const policy = HealthPolicyEngine.load();
+  const tokens = new OwnTokens(cfg.signingKey, cfg.signingKeyId, cfg.selfIssuer);
+  const verifier = new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile);
+  const bridge = new HealthBridge(cfg, repo, source, store, policy, tokens);
+  const server = createBridgeServer({ cfg, bridge, repo, verifier, tokens, log });
+
+  // Background work: the AuditEvent mirror (P7-DB1), signed checkpoints of the log (P7-C5), overdue reviews (P7-SEC2).
+  const every = (name: string, ms: number, job: () => Promise<unknown>): NodeJS.Timeout => {
+    let running = false;
+    return setInterval(() => {
+      if (running) return;
+      running = true;
+      job()
+        .then((n) => { if (typeof n === 'number' && n > 0) log({ level: 'info', job: name, count: n }); })
+        .catch((e: unknown) => log({ level: 'warn', job: name, msg: e instanceof Error ? e.message : 'failed' }))
+        .finally(() => { running = false; });
+    }, ms);
+  };
+  const timers = [
+    every('audit-mirror', 5_000, () => bridge.mirrorAudit()),
+    every('revocation-sync', 15_000, () => bridge.syncRevocations()),
+    every('log-checkpoint', 60_000, () => bridge.checkpoint().then((made) => (made ? 1 : 0))),
+    every('overdue-reviews', 60_000, () => bridge.sweepOverdue()),
+  ];
+
+  server.listen(cfg.port, '0.0.0.0', () => log({ level: 'info', msg: `listening on ${cfg.port}`, env: cfg.env, fhirStore: store ? 'medplum' : 'none (dev/test)', source: source.label }));
+  const stop = (): void => {
+    for (const t of timers) clearInterval(t);
+    server.close(() => void pool.end().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}
+
+main().catch((err: unknown) => {
+  process.stderr.write(JSON.stringify({ level: 'fatal', service: 'civora-health-bridge', msg: err instanceof Error ? err.message : String(err) }) + '\n');
+  process.exit(1);
+});

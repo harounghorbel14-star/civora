@@ -1,0 +1,122 @@
+import { createPrivateKey, type KeyObject } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+/**
+ * Settings of civora-health-bridge, from the environment. Secrets come from files mounted from the health cell's own
+ * secret store (ADR-012: health has keys of its own, separate from the core's); none is read from a plain variable.
+ */
+export interface BridgeConfig {
+  env: string;
+  port: number;
+  databaseUrl: string;
+  /** Keycloak realms whose tokens the bridge accepts: citizens (patients) and staff (clinicians, supervisors). */
+  issuers: { citizens?: string; staff?: string };
+  jwksUrls: { citizens?: string; staff?: string };
+  /** Development and tests only: a fixed key set instead of the realms' JWKS endpoints. */
+  localJwksFile: string | null;
+  /** The audience the realms put in tokens meant for the bridge. */
+  audience: string;
+  /** Base URLs the bridge is reached under (DPoP proofs name them); empty: the request's own scheme and host. */
+  publicUrls: string[];
+  /** Clients whose tokens must be DPoP-bound (the web app in its citizen and clinic deployments). */
+  dpopRequiredClients: Set<string>;
+  /** Issuer of the bridge's own tokens (consent receipts, scoped FHIR tokens): its public URL. */
+  selfIssuer: string;
+  /** The bridge's signing key (EC P-256, PKCS #8 PEM) and its key id. */
+  signingKey: KeyObject;
+  signingKeyId: string;
+  /** 32-byte key for field-level encryption of free text (emergency justification, review note). */
+  fieldKey: Buffer;
+  /** The authorised record source (SIMULATED, class 4, ADR-028). */
+  sourceUrl: string;
+  sourceSecret: string;
+  /** The FHIR store (Medplum, ADR-007 amendment); null only in unit tests, which use an in-memory store. */
+  medplum: { url: string; clientId: string; clientSecret: string } | null;
+  /** The staff-realm tenant of the supervising authority (Q7-6: synthetic until the founder names it). */
+  supervisorTenant: string;
+  /** A sign-in older than this (seconds) asks for step-up before a consent is granted or revoked. */
+  stepUpMaxAge: number;
+  emergencyMinutes: number;
+  tokenMinutes: number;
+  reviewHours: number;
+  /** Dev and test only: a citizen may link their account to a synthetic record by its synthetic national id. */
+  syntheticLinks: boolean;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const devOrTest = (env: string): boolean => env === 'dev' || env === 'test';
+
+function int(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const v = Number(env[name] ?? fallback);
+  if (!Number.isInteger(v) || v < min || v > max) throw new Error(`${name} must be an integer ${min}..${max}`);
+  return v;
+}
+
+export type FileReader = (path: string) => string;
+const readFile: FileReader = (p) => readFileSync(p, 'utf8');
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReader = readFile): BridgeConfig {
+  const environment = env.CIVORA_ENV ?? 'dev';
+  const need = (name: string): string => {
+    const v = env[name];
+    if (!v) throw new Error(`${name} is not set`);
+    return v;
+  };
+  const secret = (name: string): string => {
+    const v = read(need(name)).trim();
+    if (!v) throw new Error(`${name}: the file is empty`);
+    return v;
+  };
+  const issuers: BridgeConfig['issuers'] = {};
+  if (env.OIDC_ISSUER_CITIZENS) issuers.citizens = env.OIDC_ISSUER_CITIZENS;
+  if (env.OIDC_ISSUER_STAFF) issuers.staff = env.OIDC_ISSUER_STAFF;
+  const jwksUrls: BridgeConfig['jwksUrls'] = {};
+  if (env.OIDC_JWKS_URL_CITIZENS) jwksUrls.citizens = env.OIDC_JWKS_URL_CITIZENS;
+  if (env.OIDC_JWKS_URL_STAFF) jwksUrls.staff = env.OIDC_JWKS_URL_STAFF;
+  const selfIssuer = need('HEALTH_PUBLIC_URL').replace(/\/+$/, '');
+  for (const u of [...Object.values(issuers), ...Object.values(jwksUrls), selfIssuer, need('SOURCE_URL'), ...(env.MEDPLUM_URL ? [env.MEDPLUM_URL] : [])]) {
+    const url = new URL(u as string);
+    if (url.protocol !== 'https:' && !devOrTest(environment)) throw new Error(`${u}: https is required outside dev and test`);
+  }
+  if (env.OIDC_LOCAL_JWKS_FILE && !devOrTest(environment)) throw new Error('OIDC_LOCAL_JWKS_FILE is allowed only in dev and test');
+  const syntheticLinks = env.SYNTHETIC_LINKS === 'on';
+  if (syntheticLinks && !devOrTest(environment)) throw new Error('SYNTHETIC_LINKS is allowed only in dev and test (ADR-025)');
+  const signingKey = createPrivateKey(read(need('HEALTH_SIGNING_KEY_FILE')));
+  if (signingKey.asymmetricKeyType !== 'ec' || signingKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('HEALTH_SIGNING_KEY_FILE: an EC P-256 private key');
+  const fieldKey = Buffer.from(secret('HEALTH_FIELD_KEY_FILE'), 'base64');
+  if (fieldKey.length !== 32) throw new Error('HEALTH_FIELD_KEY_FILE: 32 bytes, base64');
+  const supervisorTenant = need('SUPERVISOR_TENANT_ID');
+  if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
+  const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  for (const u of publicUrls) if (!/^https?:\/\/[^/]+$/.test(u)) throw new Error(`HEALTH_PUBLIC_URLS: ${u} is not a base URL`);
+  return {
+    env: environment,
+    port: int(env, 'PORT', 3100, 1, 65535),
+    databaseUrl: need('HEALTH_DATABASE_URL'),
+    issuers,
+    jwksUrls,
+    localJwksFile: env.OIDC_LOCAL_JWKS_FILE ?? null,
+    audience: env.OIDC_AUDIENCE ?? 'civora-health',
+    publicUrls,
+    dpopRequiredClients: new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-web,civora-mobile,civora-clinic').split(',').map((s) => s.trim()).filter(Boolean)),
+    selfIssuer,
+    signingKey,
+    signingKeyId: env.HEALTH_SIGNING_KEY_ID ?? 'health-1',
+    fieldKey,
+    sourceUrl: need('SOURCE_URL').replace(/\/+$/, ''),
+    sourceSecret: secret('SOURCE_SECRET_FILE'),
+    medplum: env.MEDPLUM_URL
+      ? (() => {
+          const c = JSON.parse(secret('MEDPLUM_CLIENT_FILE')) as { clientId?: string; clientSecret?: string };
+          if (!c.clientId || !c.clientSecret) throw new Error('MEDPLUM_CLIENT_FILE: {"clientId","clientSecret"}');
+          return { url: env.MEDPLUM_URL.replace(/\/+$/, ''), clientId: c.clientId, clientSecret: c.clientSecret };
+        })()
+      : null,
+    supervisorTenant,
+    stepUpMaxAge: int(env, 'STEP_UP_MAX_AGE', 300, 30, 3600),
+    emergencyMinutes: int(env, 'EMERGENCY_MINUTES', 30, 5, 240),
+    tokenMinutes: int(env, 'TOKEN_MINUTES', 15, 1, 60),
+    reviewHours: int(env, 'REVIEW_HOURS', 72, 1, 720),
+    syntheticLinks,
+  };
+}

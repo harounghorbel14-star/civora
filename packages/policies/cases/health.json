@@ -1,0 +1,60 @@
+{
+  "description": "Phase 7 health rules (P7-T2 authorisation matrix, P7-C4): consent by patient and resource type, emergency dataset, licence, roles, no write, no export, no mandate. Synthetic identifiers.",
+  "practitioners": {
+    "drKarim": { "id": "PR-99000101", "clinic": "clinic-a", "licenceActive": true, "roles": ["clinician"] },
+    "drOther": { "id": "PR-99000102", "clinic": "clinic-a", "licenceActive": true, "roles": ["clinician"] },
+    "drSuspended": { "id": "PR-99000103", "clinic": "clinic-a", "licenceActive": false, "roles": ["clinician"] },
+    "reception": { "id": "PR-99000104", "clinic": "clinic-a", "licenceActive": true, "roles": ["reception"] }
+  },
+  "grants": {
+    "gA": { "id": "g-a", "patient": "P-A", "practitioner": "PR-99000101", "resourceTypes": ["AllergyIntolerance", "MedicationRequest"], "purpose": "TREAT", "active": true },
+    "gRevoked": { "id": "g-revoked", "patient": "P-A", "practitioner": "PR-99000101", "resourceTypes": ["AllergyIntolerance", "MedicationRequest"], "purpose": "TREAT", "active": false },
+    "gSuspended": { "id": "g-susp", "patient": "P-A", "practitioner": "PR-99000103", "resourceTypes": ["AllergyIntolerance"], "purpose": "TREAT", "active": true },
+    "gReception": { "id": "g-rec", "patient": "P-A", "practitioner": "PR-99000104", "resourceTypes": ["AllergyIntolerance"], "purpose": "TREAT", "active": true }
+  },
+  "breakGlass": {
+    "bgA": { "id": "bg-a", "patient": "P-A", "practitioner": "PR-99000101", "resourceTypes": ["AllergyIntolerance", "MedicationRequest", "MedicationStatement", "Condition"], "active": true },
+    "bgExpired": { "id": "bg-exp", "patient": "P-A", "practitioner": "PR-99000101", "resourceTypes": ["AllergyIntolerance", "MedicationRequest", "MedicationStatement", "Condition"], "active": false },
+    "bgOther": { "id": "bg-other", "patient": "P-A", "practitioner": "PR-99000102", "resourceTypes": ["AllergyIntolerance", "MedicationRequest", "MedicationStatement", "Condition"], "active": true }
+  },
+  "reads": [
+    { "id": "R1 consent: own grant, granted type", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gA", "expect": "allow" },
+    { "id": "R2 consent: second granted type", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "MedicationRequest", "purpose": "TREAT", "grant": "gA", "expect": "allow" },
+    { "id": "R3 consent: type not granted", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Condition", "purpose": "TREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R4 consent: another patient", "pr": "drKarim", "a": "health:read", "patient": "P-B", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R5 consent: grant made to another clinician", "pr": "drOther", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R6 consent: revoked", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gRevoked", "expect": "deny" },
+    { "id": "R7 consent: emergency purpose under a treatment consent", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "ETREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R8 no consent, no emergency access", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "expect": "deny" },
+    { "id": "R9 licence suspended, even with consent", "pr": "drSuspended", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gSuspended", "expect": "deny" },
+    { "id": "R10 not a clinician, even with consent", "pr": "reception", "a": "health:read", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gReception", "expect": "deny" },
+    { "id": "R11 write, even with consent", "pr": "drKarim", "a": "health:write", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R12 export, even with consent", "pr": "drKarim", "a": "health:export", "patient": "P-A", "type": "AllergyIntolerance", "purpose": "TREAT", "grant": "gA", "expect": "deny" },
+    { "id": "R13 emergency: dataset type", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Condition", "purpose": "ETREAT", "breakGlass": "bgA", "expect": "allow" },
+    { "id": "R14 emergency: MedicationStatement is in the dataset (P7-C3)", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "MedicationStatement", "purpose": "ETREAT", "breakGlass": "bgA", "expect": "allow" },
+    { "id": "R15 emergency: type outside the dataset", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Observation", "purpose": "ETREAT", "breakGlass": "bgA", "expect": "deny" },
+    { "id": "R16 emergency: treatment purpose", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Condition", "purpose": "TREAT", "breakGlass": "bgA", "expect": "deny" },
+    { "id": "R17 emergency: ended", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Condition", "purpose": "ETREAT", "breakGlass": "bgExpired", "expect": "deny" },
+    { "id": "R18 emergency: another patient", "pr": "drKarim", "a": "health:read", "patient": "P-B", "type": "Condition", "purpose": "ETREAT", "breakGlass": "bgA", "expect": "deny" },
+    { "id": "R19 emergency: opened by another clinician", "pr": "drKarim", "a": "health:read", "patient": "P-A", "type": "Condition", "purpose": "ETREAT", "breakGlass": "bgOther", "expect": "deny" },
+    { "id": "R20 emergency: export", "pr": "drKarim", "a": "health:export", "patient": "P-A", "type": "Condition", "purpose": "ETREAT", "breakGlass": "bgA", "expect": "deny" }
+  ],
+  "breakGlassOpen": [
+    { "id": "B1 clinician with a justification", "pr": "drKarim", "patient": "P-A", "justified": true, "expect": "allow" },
+    { "id": "B2 no justification", "pr": "drKarim", "patient": "P-A", "justified": false, "expect": "deny" },
+    { "id": "B3 licence suspended", "pr": "drSuspended", "patient": "P-A", "justified": true, "expect": "deny" },
+    { "id": "B4 not a clinician", "pr": "reception", "patient": "P-A", "justified": true, "expect": "deny" }
+  ],
+  "citizens": [
+    { "id": "C1 manage own consents", "a": "consent:manage", "citizen": "cit-a", "linked": "P-A", "patient": "P-A", "mandate": false, "expect": "allow" },
+    { "id": "C2 manage another patient's consents", "a": "consent:manage", "citizen": "cit-a", "linked": "P-A", "patient": "P-B", "mandate": false, "expect": "deny" },
+    { "id": "C3 account not linked to a record", "a": "consent:manage", "citizen": "cit-b", "linked": null, "patient": "P-A", "mandate": false, "expect": "deny" },
+    { "id": "C4 under a mandate (Q7-8)", "a": "consent:manage", "citizen": "cit-a", "linked": "P-A", "patient": "P-A", "mandate": true, "expect": "deny" },
+    { "id": "C5 read own access log", "a": "accesslog:read", "citizen": "cit-a", "linked": "P-A", "patient": "P-A", "mandate": false, "expect": "allow" },
+    { "id": "C6 read another patient's access log", "a": "accesslog:read", "citizen": "cit-a", "linked": "P-A", "patient": "P-B", "mandate": false, "expect": "deny" }
+  ],
+  "reviews": [
+    { "id": "S1 supervisor reviews", "supervisor": "sup-1", "roles": ["health-supervisor"], "expect": "allow" },
+    { "id": "S2 clinician cannot review", "supervisor": "PR-99000101", "roles": ["clinician"], "expect": "deny" }
+  ]
+}
