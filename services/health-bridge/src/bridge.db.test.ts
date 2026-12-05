@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -565,5 +565,25 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(rewritten.checkpointsValid, false);
     const log = await call('GET', '/v1/health/access-log', { token: await kc(P1) });
     assert.equal(log.status, 200);
+  });
+
+  it('the OpenAPI description (openapi/health-bridge.openapi.json) and the routes match, both ways', async () => {
+    const spec = JSON.parse(readFileSync(join(pkg, 'openapi', 'health-bridge.openapi.json'), 'utf8')) as { paths: Record<string, Record<string, { operationId: string }>> };
+    // The routes table of src/http.ts; the FHIR proxy is described by its CapabilityStatement, not here.
+    const routes = [...readFileSync(join(pkg, 'src', 'http.ts'), 'utf8').matchAll(/\{ name: '([a-z-]+)', method: '(GET|POST)'/g)]
+      .map((m) => `${m[2]} ${m[1]}`).filter((r) => !r.includes(' fhir-'));
+    const ops: { key: string; method: string; path: string }[] = [];
+    for (const [path, item] of Object.entries(spec.paths)) {
+      for (const [method, o] of Object.entries(item)) ops.push({ key: `${method.toUpperCase()} ${o.operationId}`, method: method.toUpperCase(), path });
+    }
+    assert.deepEqual(ops.map((o) => o.key).sort(), routes.sort());
+    // Each described operation reaches its route: an unauthenticated call is refused by the route (401) or answered,
+    // never "no such route" (404 not-found) or "wrong method" (405).
+    for (const o of ops) {
+      const path = o.path.replace('{id}', randomUUID()).replace('{licence}', 'PR-99000101');
+      const r = await call(o.method, path, o.method === 'POST' ? { body: {} } : {});
+      assert.ok(r.status !== 405 && !(r.status === 404 && r.body.code === 'not-found'), `${o.key} ${path}: ${r.status} ${r.body.code}`);
+      assert.ok(o.path.startsWith('/v1/') ? r.status === 401 : r.status === 200, `${o.key}: ${r.status}`);
+    }
   });
 });

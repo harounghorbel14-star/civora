@@ -50,6 +50,8 @@ only), `node dist/src/tools/provision-medplum.js`, and the migrations (`node-pg-
 | Cluster smoke checks and isolation from the core (P7-C8, threat T-48) | `infra/scripts/check-health-cluster.sh` |
 | No code path between the core and the bridge (P7-C8) | `scripts/check-module-boundaries.mjs` rule 5 |
 | Cedar health policies (32 decisions) | `packages/policies` |
+| API description (OpenAPI 3.1): valid, and matched to the routes both ways | `openapi/health-bridge.openapi.json`, `src/bridge.db.test.ts` |
+| FHIR conformance of everything the bridge emits, with the official HL7 validator (P7-T1) | `infra/tests/fhir-conformance` (CI job `fhir conformance`) |
 
-CI: `build-test` (unit and PostgreSQL tests), `health cluster` (the cluster from nothing and its checks), the image job
+CI: `build-test` (unit and PostgreSQL tests, the OpenAPI description), `fhir conformance`, `health cluster` (the cluster from nothing and its checks), the image job
 (scan, SBOM, signing), nightly (the whole dev cell, the T-48 probe run from inside the real core container).
