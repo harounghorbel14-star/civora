@@ -53,6 +53,12 @@ describe('which changes notify whom, and how (P6-F8)', () => {
     assert.equal(plan(ev('appointments', 'appointment.rescheduled', { ...p, actorKind: 'applicant' }), ALL).length, 2);
     assert.deepEqual(shape(plan(ev('appointments', 'appointment.cancelled', { ...p, actorKind: 'staff' }), ALL)).map((s) => s.split('/')[1]), ['in-app', 'email', 'sms']);
     assert.equal(plan(ev('appointments', 'appointment.booked', p), ALL)[0]!.subject_kind, 'appointment');
+    // P7-F4: a remote appointment has its own wording; anything else is in person.
+    assert.deepEqual(shape(plan(ev('appointments', 'appointment.booked', { ...p, mode: 'remote', actorKind: 'applicant' }), ALL)),
+      ['appointment.booked-remote/in-app/sent', 'appointment.booked-remote/email/pending']);
+    assert.deepEqual(shape(plan(ev('appointments', 'appointment.cancelled', { ...p, mode: 'remote', actorKind: 'staff' }), ALL)).map((s) => s.split('/')[0]),
+      ['appointment.cancelled-remote', 'appointment.cancelled-remote', 'appointment.cancelled-remote']);
+    assert.equal(plan(ev('appointments', 'appointment.booked', { ...p, mode: 'video' }), ALL)[0]!.template_key, 'appointment.booked');
   });
 
   it('a channel the cell does not have is recorded as skipped, so the gap shows', () => {

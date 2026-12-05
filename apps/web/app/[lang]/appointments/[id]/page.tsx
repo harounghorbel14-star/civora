@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
 import { SlotPicker } from '@/components/SlotPicker';
-import { addDays, appointmentOf, apptStateKey, DAY, localDay, slotsOf, whenOf } from '@/lib/appointments';
+import { addDays, appointmentOf, apptStateKey, DAY, localDay, modeOf, slotsOf, whenOf } from '@/lib/appointments';
 import { localised, myCasesOf, UUID } from '@/lib/cases';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -37,6 +37,7 @@ export default async function AppointmentPage({ params, searchParams }: { params
     );
   }
   const tz = a.timeZone ?? 'Africa/Tunis';
+  const mode = modeOf(a.mode);
   const from = typeof q.from === 'string' && DAY.test(q.from) ? q.from : undefined;
   const [s, c] = await Promise.all([
     a.canChange ? core(session, `/v1/offices/${a.officeId}/slots?${new URLSearchParams({ days: String(WEEK), from: from ?? localDay(a.startsAt, tz) })}`, here) : Promise.resolve(null),
@@ -52,10 +53,12 @@ export default async function AppointmentPage({ params, searchParams }: { params
       <dl className="summary">
         <dt>{t.t('appt.view.when')}</dt><dd data-testid="appointment-when"><time dateTime={a.startsAt}>{whenOf(a.startsAt, lang, tz)}</time></dd>
         <dt>{t.t('appt.view.office')}</dt><dd data-testid="appointment-office">{localised(a.office, lang)}</dd>
+        <dt>{t.t('appt.view.mode')}</dt><dd data-testid="appointment-mode" data-mode={mode}>{t.t(`appt.mode.${mode}`)}</dd>
         <dt>{t.t('appt.view.state')}</dt><dd data-testid="appointment-state"><strong>{t.t(apptStateKey(a.state))}</strong></dd>
         {req ? <><dt>{t.t('appt.view.request')}</dt><dd><a href={`/${lang}/requests/${req.id}`} dir="ltr" data-testid="appointment-request">{req.reference}</a></dd></> : null}
       </dl>
       {a.state === 'booked' ? <p>{t.t('appt.view.keep')}</p> : null}
+      {a.state === 'booked' && mode === 'remote' ? <p className="hint" data-testid="appointment-remote">{t.t('appt.mode.remoteHint')}</p> : null}
 
       <h2>{t.t('appt.view.history')}</h2>
       <ol className="list" data-testid="appointment-history">

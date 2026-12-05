@@ -30,6 +30,8 @@ fi
 for key in PG_CORE_APP_PASSWORD PG_PUBLIC_APP_PASSWORD; do
   grep -q "^$key=" .env || echo "$key=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)" >> .env
 done
+# The health cluster's own secrets (Phase 7; none shared with the core): appended to .env, files in .generated/.
+"$here/scripts/health-secrets.sh"
 set -a; . ./.env; set +a
 
 if [[ "${1:-}" == "--fresh" ]]; then
@@ -53,7 +55,10 @@ chmod 644 .generated/identity-digest.key
 # OIDC_CLIENT_KEY_FILE=infra/compose/.generated/web-client.pem.
 # The staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07) has its own key, pinned on
 # civora-staff-web: OIDC_CLIENT_KEY_FILE=infra/compose/.generated/staff-web-client.pem, OIDC_CLIENT_KEY_ID=civora-staff-web-1.
-for w in web:civora-web-1 staff-web:civora-staff-web-1; do
+# Phase 7: the clinic app (APP_MODE=clinic) has its own key, pinned on civora-clinic: OIDC_CLIENT_KEY_FILE=
+# infra/compose/.generated/clinic-client.pem, OIDC_CLIENT_KEY_ID=civora-clinic-1. The citizen web app signs for
+# civora-health-web with the same key as for civora-web (web-client.pem, one deployable).
+for w in web:civora-web-1 staff-web:civora-staff-web-1 clinic:civora-clinic-1; do
   f=".generated/${w%%:*}-client"
   [ -s "$f.pem" ] || openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$f.pem"
   chmod 600 "$f.pem"
@@ -78,6 +83,7 @@ chmod 755 .generated/keycloak-providers
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/core/Dockerfile" -t civora-core:dev "$here/.."
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../apps/directory/Dockerfile" -t civora-directory:dev "$here/.."
+  docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/health-bridge/Dockerfile" -t civora-health-bridge:dev "$here/.."
 fi
 docker compose up -d --wait --wait-timeout 600
 # The catalogue's account on pg-public (Phase 5): made at first start; made here for volumes older than Phase 5.
@@ -98,8 +104,8 @@ export KC_ADMIN_TOKEN
 for spec in "civora-citizens citizens" "civora-staff staff" "civora-dev dev"; do
   set -- $spec
   extra=(--smtp-host mail --smtp-port 1025)
-  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
-  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --sms-sender simulated)
+  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --health-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
+  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --health-client-jwks .generated/clinic-client.jwks.json --sms-sender simulated)
   python3 "$here/keycloak/apply-realm-policy.py" --server http://localhost:8080 --realm "$1" --profile "$2" --export ".generated/$1.live.json" "${extra[@]}" >/dev/null
 done
 # SIMULATED national eID: a fresh secret for the core's relying-party client (never committed).
@@ -169,6 +175,10 @@ traces_ok() {
   return 1
 }
 check "traces reach Tempo, without request data" "traces_ok"
+
+# Health cluster (Phase 7): provisioning checks (P7-C1, C2, C4), the bridge, the FHIR store contract, and isolation from
+# the core probed from inside the real core container (P7-C8, threat T-48).
+"$here/scripts/check-health-cluster.sh" civora-dev core || fail=1
 
 end=$(date +%s)
 echo "Dev cell up in $((end - start)) s (fail=$fail)"

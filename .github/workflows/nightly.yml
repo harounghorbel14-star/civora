@@ -17,6 +17,7 @@ on:
       - "infra/scripts/**"
       - "infra/compose/**"
       - "services/core/**"
+      - "services/health-bridge/**"
       - "infra/keycloak/**"
       - "apps/web/**"
       - "packages/country-packs/**"

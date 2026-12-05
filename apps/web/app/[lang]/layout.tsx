@@ -30,20 +30,23 @@ export default async function LangLayout({ children, params }: { children: React
   const path = h.get('x-pathname') ?? `/${lang}`;
   const rest = path.split('/').slice(2).join('/');
   const session = await currentSession();
+  const mode = config().appMode;
   let a11y: Record<string, unknown> = {};
-  if (session) {
+  // The clinic app (Phase 7) never calls the core (P7-C8): it has no accessibility settings from it.
+  if (session && mode !== 'clinic') {
     const me = await core<{ accessibility?: Record<string, unknown> }>(session, '/v1/me', path).catch(() => null);
     a11y = me?.status === 200 ? me.body.accessibility ?? {} : {};
   }
-  const mode = config().appMode;
-  const nav: [string, string][] = mode === 'verifier'
+  const nav: [string, string][] = mode === 'clinic'
+    ? (session ? [['', 'nav.home'], ['clinic', 'nav.clinic'], ['clinic/supervision', 'nav.supervision']] : [['', 'nav.home']])
+    : mode === 'verifier'
     ? (session ? [['', 'nav.home'], ['verifier', 'nav.verifier']] : [['', 'nav.home']])
     : mode === 'editor'
       ? (session ? [['', 'nav.home'], ['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] : [['', 'nav.home']])
     : mode === 'workspace'
       ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['workspace/appointments', 'nav.officeAppointments'], ['workspace/recovery', 'nav.counterRecovery'], ['security', 'nav.security']] : [['', 'nav.home']])
     : session
-      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['appointments', 'nav.appointments'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
+      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['appointments', 'nav.appointments'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ...(config().healthUrl ? [['health', 'nav.health'] as [string, string]] : []), ['status', 'nav.status'], ['services/search', 'nav.services']]
       : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}

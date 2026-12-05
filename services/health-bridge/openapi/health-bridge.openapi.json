@@ -1,0 +1,1627 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CIVORA health bridge (Phase 7 prototype, synthetic data only)",
+    "version": "0.1.0",
+    "description": "Consent-based, logged access to health records (J6). A separate deployable on its own cluster, keys and network segment (ADR-001, ADR-003, ADR-012; founder condition P7-C8). Synthetic data only (decision P7-DEC1); the record source is SIMULATED. Not a health service.\n\nThe FHIR proxy under /fhir/R4 is described by its own CapabilityStatement (GET /fhir/R4/metadata): reads and type searches of AllergyIntolerance, MedicationRequest, MedicationStatement and Condition, the operation $emergency-dataset, with the bridge's scoped tokens only; writes and bulk export are refused. Its FHIR conformance is checked with the HL7 validator (P7-T1).\n\nEvery answer is no-store. Errors are RFC 9457 problem details (OperationOutcome under /fhir)."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3100",
+      "description": "Dev cell (127.0.0.1 only)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "operations"
+    },
+    {
+      "name": "patient",
+      "description": "Citizens realm, audience civora-health, through the web app"
+    },
+    {
+      "name": "clinician",
+      "description": "Staff realm, role clinician, practitioner_id claim (clinic demo app)"
+    },
+    {
+      "name": "supervision",
+      "description": "Staff realm, role health-supervisor, the supervising authority's tenant"
+    }
+  ],
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "live",
+        "summary": "Liveness",
+        "tags": [
+          "operations"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "ready",
+        "summary": "Readiness: the bridge's database answers",
+        "tags": [
+          "operations"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/P503"
+          }
+        }
+      }
+    },
+    "/.well-known/jwks.json": {
+      "get": {
+        "operationId": "jwks",
+        "summary": "The bridge's public signing key (consent receipts, scoped FHIR tokens, log checkpoints)",
+        "tags": [
+          "operations"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "keys"
+                  ],
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health/me": {
+      "get": {
+        "operationId": "me",
+        "summary": "Whether the caller's account is linked to a (synthetic) health record",
+        "tags": [
+          "patient"
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "linked",
+                    "syntheticLinks",
+                    "source"
+                  ],
+                  "properties": {
+                    "linked": {
+                      "type": "boolean"
+                    },
+                    "syntheticLinks": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "Label of the record source; SIMULATED in this prototype"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/health/link": {
+      "post": {
+        "operationId": "link",
+        "summary": "Link the account to a synthetic record (dev and test only, decision P7-DEC1)",
+        "tags": [
+          "patient"
+        ],
+        "description": "Only when SYNTHETIC_LINKS is on; otherwise 404. Synthetic national ids 99xxxxxx only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nationalId"
+                ],
+                "properties": {
+                  "nationalId": {
+                    "type": "string",
+                    "pattern": "^99[0-9]{6}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "linked": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          },
+          "409": {
+            "$ref": "#/components/responses/P409"
+          }
+        }
+      }
+    },
+    "/v1/health/practitioners/{licence}": {
+      "get": {
+        "operationId": "practitioner",
+        "summary": "Look up a clinician in the (SIMULATED) licence register before granting consent",
+        "tags": [
+          "patient"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licence",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^PR-99[0-9]{6}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "licenceActive": {
+                      "type": "boolean"
+                    },
+                    "register": {
+                      "const": "SIMULATED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          }
+        }
+      }
+    },
+    "/v1/health/consents": {
+      "get": {
+        "operationId": "consents",
+        "summary": "The patient's consents (P7-API1)",
+        "tags": [
+          "patient"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Mandate"
+          }
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "consents"
+                  ],
+                  "properties": {
+                    "consents": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Consent"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      },
+      "post": {
+        "operationId": "consent-grant",
+        "summary": "Grant a named clinician time-limited, read-only access to some kinds of record (P7-API1); step-up required",
+        "tags": [
+          "patient"
+        ],
+        "description": "Signed consent receipt (JWS) returned; a FHIR Consent and Provenance are written to the FHIR store (P7-DB1). The patient code is what the patient gives the clinic.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Mandate"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "practitionerId",
+                  "resourceTypes"
+                ],
+                "properties": {
+                  "practitionerId": {
+                    "type": "string",
+                    "pattern": "^PR-99[0-9]{6}$"
+                  },
+                  "resourceTypes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "AllergyIntolerance",
+                        "MedicationRequest",
+                        "MedicationStatement",
+                        "Condition"
+                      ]
+                    }
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 720,
+                    "default": 24
+                  },
+                  "purpose": {
+                    "const": "TREAT",
+                    "default": "TREAT"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Granted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Consent"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "practitionerName": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "422": {
+            "$ref": "#/components/responses/P422"
+          },
+          "503": {
+            "$ref": "#/components/responses/P503"
+          }
+        }
+      }
+    },
+    "/v1/health/consents/{id}:revoke": {
+      "post": {
+        "operationId": "consent-revoke",
+        "summary": "Revoke a consent at once: its tokens stop working and the FHIR Consent becomes inactive (P7-API1)",
+        "tags": [
+          "patient"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Mandate"
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consent"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          },
+          "409": {
+            "$ref": "#/components/responses/P409"
+          }
+        }
+      }
+    },
+    "/v1/health/access-log": {
+      "get": {
+        "operationId": "access-log",
+        "summary": "Every access to the patient's records, from the hash-chained log (P7-API3, P7-AC2)",
+        "tags": [
+          "patient"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Mandate"
+          }
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "chainVerified",
+                    "entries"
+                  ],
+                  "properties": {
+                    "chainVerified": {
+                      "type": "boolean"
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AccessLogEntry"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/health/notices": {
+      "get": {
+        "operationId": "notices",
+        "summary": "Notices to the patient (access granted, emergency access, review done)",
+        "tags": [
+          "patient"
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "notices"
+                  ],
+                  "properties": {
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Notice"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/health/notices/{id}/read": {
+      "post": {
+        "operationId": "notice-read",
+        "summary": "Mark a notice as read",
+        "tags": [
+          "patient"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          }
+        }
+      }
+    },
+    "/v1/health/emergency-accesses": {
+      "get": {
+        "operationId": "my-emergencies",
+        "summary": "Emergency accesses to the patient's records, with their justification and review",
+        "tags": [
+          "patient"
+        ],
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "emergencyAccesses"
+                  ],
+                  "properties": {
+                    "emergencyAccesses": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmergencyAccess"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/health/access-requests": {
+      "post": {
+        "operationId": "access-request",
+        "summary": "Clinician: exchange the patient's code for a scoped FHIR token (P7-API2)",
+        "tags": [
+          "clinician"
+        ],
+        "description": "Licence checked in the register, consent checked, Cedar policy decision per resource type (P7-C4). 15-minute token. Refusals are logged in the patient's access log.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patientCode"
+                ],
+                "properties": {
+                  "patientCode": {
+                    "type": "string",
+                    "pattern": "^[A-HJ-NP-Z2-9]{10}$"
+                  },
+                  "resourceTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "AllergyIntolerance",
+                        "MedicationRequest",
+                        "MedicationStatement",
+                        "Condition"
+                      ]
+                    }
+                  },
+                  "purpose": {
+                    "const": "TREAT",
+                    "default": "TREAT"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Token issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in",
+                    "scope",
+                    "patient",
+                    "purpose",
+                    "fhirBase"
+                  ],
+                  "properties": {
+                    "access_token": {
+                      "type": "string",
+                      "description": "The bridge's own ES256 token, audience the FHIR base; DPoP-bound when the clinic's token was"
+                    },
+                    "token_type": {
+                      "enum": [
+                        "Bearer",
+                        "DPoP"
+                      ]
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "type": "string",
+                      "examples": [
+                        "patient/AllergyIntolerance.rs"
+                      ]
+                    },
+                    "patient": {
+                      "type": "string",
+                      "description": "The patient's id at the record source"
+                    },
+                    "purpose": {
+                      "enum": [
+                        "TREAT",
+                        "ETREAT"
+                      ]
+                    },
+                    "fhirBase": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/health/emergency-access": {
+      "post": {
+        "operationId": "emergency-access",
+        "summary": "Clinician: emergency access with a justification (break-glass, P7-API2)",
+        "tags": [
+          "clinician"
+        ],
+        "description": "30 minutes, the emergency dataset only, the patient and the supervising authority notified, review due within 72 hours.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nationalId",
+                  "justification"
+                ],
+                "properties": {
+                  "nationalId": {
+                    "type": "string",
+                    "pattern": "^99[0-9]{6}$"
+                  },
+                  "justification": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Emergency token issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "access_token",
+                        "token_type",
+                        "expires_in",
+                        "scope",
+                        "patient",
+                        "purpose",
+                        "fhirBase"
+                      ],
+                      "properties": {
+                        "access_token": {
+                          "type": "string",
+                          "description": "The bridge's own ES256 token, audience the FHIR base; DPoP-bound when the clinic's token was"
+                        },
+                        "token_type": {
+                          "enum": [
+                            "Bearer",
+                            "DPoP"
+                          ]
+                        },
+                        "expires_in": {
+                          "type": "integer"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "examples": [
+                            "patient/AllergyIntolerance.rs"
+                          ]
+                        },
+                        "patient": {
+                          "type": "string",
+                          "description": "The patient's id at the record source"
+                        },
+                        "purpose": {
+                          "enum": [
+                            "TREAT",
+                            "ETREAT"
+                          ]
+                        },
+                        "fhirBase": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "expiresAt",
+                        "reviewDueAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "reviewDueAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          }
+        }
+      }
+    },
+    "/v1/supervision/emergency-accesses": {
+      "get": {
+        "operationId": "supervision-list",
+        "summary": "Supervising authority: emergency accesses to review",
+        "tags": [
+          "supervision"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "enum": [
+                "to-review",
+                "reviewed",
+                "all"
+              ],
+              "default": "to-review"
+            }
+          }
+        ],
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "emergencyAccesses"
+                  ],
+                  "properties": {
+                    "emergencyAccesses": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmergencyAccess"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/supervision/emergency-accesses/{id}/review": {
+      "post": {
+        "operationId": "supervision-review",
+        "summary": "Supervising authority: record the review of an emergency access",
+        "tags": [
+          "supervision"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "outcome"
+                ],
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "justified",
+                      "not-justified"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Required (10 characters or more) when not justified"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reviewOutcome": {
+                      "enum": [
+                        "justified",
+                        "not-justified"
+                      ]
+                    },
+                    "reviewedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          },
+          "409": {
+            "$ref": "#/components/responses/P409"
+          }
+        }
+      }
+    },
+    "/v1/supervision/notices": {
+      "get": {
+        "operationId": "supervision-notices",
+        "summary": "Supervising authority: notices and anomalies",
+        "tags": [
+          "supervision"
+        ],
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Notice"
+                      }
+                    },
+                    "anomalies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "rule": {
+                            "type": "string"
+                          },
+                          "practitionerId": {
+                            "type": "string"
+                          },
+                          "refId": {
+                            "type": "string"
+                          },
+                          "observedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "details": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/supervision/log-integrity": {
+      "get": {
+        "operationId": "supervision-integrity",
+        "summary": "Supervising authority: verify the access log's hash chain and signed checkpoints (P7-C5)",
+        "tags": [
+          "supervision"
+        ],
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "chain",
+                    "entries",
+                    "checkpoints",
+                    "checkpointsValid"
+                  ],
+                  "properties": {
+                    "chain": {
+                      "type": "boolean"
+                    },
+                    "entries": {
+                      "type": "integer"
+                    },
+                    "checkpoints": {
+                      "type": "integer"
+                    },
+                    "checkpointsValid": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "patient": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Citizens realm access token (audience civora-health); DPoP-bound when the client is configured so"
+      },
+      "staff": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Staff realm access token (audience civora-health); DPoP (scheme DPoP) when the clinic's client requires it"
+      }
+    },
+    "parameters": {
+      "Mandate": {
+        "in": "header",
+        "name": "x-civora-acting-under-mandate",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Set by the web app when the user acts on behalf of someone: refused for health (Cedar forbids acting under a mandate on health data)"
+      },
+      "RequestId": {
+        "in": "header",
+        "name": "x-request-id",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{8,128}$"
+        },
+        "description": "Recorded with the access-log entry"
+      }
+    },
+    "responses": {
+      "P400": {
+        "description": "Invalid request",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P401": {
+        "description": "No valid token (or DPoP proof)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P403": {
+        "description": "Refused (realm, role, policy or step-up)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P404": {
+        "description": "Not found",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P409": {
+        "description": "Conflict",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P422": {
+        "description": "Refused by a business rule (licence)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "P503": {
+        "description": "A dependency is unavailable",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details with a fixed code; request input is never echoed",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      },
+      "Consent": {
+        "type": "object",
+        "required": [
+          "id",
+          "practitionerId",
+          "resourceTypes",
+          "validFrom",
+          "validUntil",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "practitionerId": {
+            "type": "string"
+          },
+          "purpose": {
+            "const": "TREAT"
+          },
+          "resourceTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "AllergyIntolerance",
+                "MedicationRequest",
+                "MedicationStatement",
+                "Condition"
+              ]
+            }
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active",
+              "expired",
+              "revoked"
+            ]
+          },
+          "patientCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown while the consent can still be used"
+          },
+          "receipt": {
+            "type": "string",
+            "description": "Compact JWS, typ civora-consent-receipt+jwt"
+          },
+          "fhirConsentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AccessLogEntry": {
+        "type": "object",
+        "required": [
+          "seq",
+          "at",
+          "actorKind",
+          "action",
+          "outcome"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorKind": {
+            "enum": [
+              "patient",
+              "practitioner",
+              "supervisor",
+              "system"
+            ]
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "clinic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "allowed",
+              "refused"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "emergencyAccessId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Notice": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "createdAt",
+          "read"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "refId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "read": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EmergencyAccess": {
+        "type": "object",
+        "required": [
+          "id",
+          "practitionerId",
+          "startedAt",
+          "expiresAt",
+          "reviewDueAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "practitionerId": {
+            "type": "string"
+          },
+          "clinic": {
+            "type": "string"
+          },
+          "patient": {
+            "type": "string",
+            "description": "Supervision view only"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewDueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reviewer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewOutcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

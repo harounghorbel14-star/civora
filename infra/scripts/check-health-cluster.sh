@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Checks of a running health cluster (Phase 7): provisioning (P7-C1, P7-C2, P7-C4), the bridge, the FHIR store contract
+# against the real Medplum, and isolation from the core (P7-C8, threat T-48).
+# Usage (from infra/compose):  check-health-cluster.sh <compose project> [<core service to probe from>]
+#   civora-dev  core   the whole dev cell (dev-cell-up.sh): the probe runs inside the real core container
+#   civora-health      the health cluster alone (health-cluster-up.sh): the probe runs in a container on a network of
+#                      its own, standing in for the core's network
+# Prints ok/FAIL per check; exit 1 if any check fails.
+set -uo pipefail
+project="${1:?compose project}"; core="${2:-}"
+here="$(cd "$(dirname "$0")/.." && pwd)"; repo="$(cd "$here/.." && pwd)"
+if [[ "$project" == civora-health ]]; then dc=(docker compose -p civora-health -f health.compose.yaml); else dc=(docker compose); fi
+fail=0
+check() { if ( eval "$2" ) >/dev/null 2>&1; then echo "  ok   $1"; else echo "  FAIL $1"; fail=1; fi; }
+# Host bindings of a service's published ports ("" when none). (`docker compose port` prints ":0" and succeeds then.)
+published() { docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}}->{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}{{end}}' "$("${dc[@]}" ps -q "$1")"; }
+exited0() { [ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$("${dc[@]}" ps -a -q "$1")")" = "exited 0" ]; }
+
+# Each host:port must be unreachable (name not resolvable, refused or timed out); one that connects is a violation.
+# A target written +host:port is a positive control and must connect: it proves the probe itself works.
+PROBE='const net=require("net");const t=process.argv.slice(1);let bad=0,n=0;for(const a of t){const want=a.startsWith("+");const hp=want?a.slice(1):a;const[h,p]=hp.split(":");const s=net.connect({host:h,port:+p});const done=(ok,why)=>{s.destroy();if(ok!==want){bad++;console.log((ok?"REACHABLE ":"UNREACHABLE (control) ")+hp)}else console.log((ok?"reachable (control) ":"blocked ")+hp+(why?" ("+why+")":""));if(++n===t.length)process.exit(bad?1:0)};s.setTimeout(3000,()=>done(false,"timeout"));s.on("connect",()=>done(true));s.on("error",e=>done(false,e.code))}'
+HEALTH_TARGETS="pg-health:5432 medplum:8103 health-valkey:6379 health-source-sim:3110 health-bridge:3100"
+CORE_TARGETS="pg-core:5432 pg-public:5432 pg-consent-audit:5432 redis:6379 core:3000 object-store:8333 openbao:8200"
+
+echo "Health cluster checks ($project):"
+check "health-migrate completed (the bridge's schema on pg-health)" "exited0 health-migrate"
+check "medplum-provision completed: every P7-C1/C2/C4 check passed" \
+  "exited0 medplum-provision && \"\${dc[@]}\" logs medplum-provision | grep -q 'checks passed' && ! \"\${dc[@]}\" logs medplum-provision | grep -q '^.*FAIL '"
+check "bridge ready (database up) and publishes its signing key" \
+  "curl -fsS localhost:3100/health/ready && curl -fsS localhost:3100/.well-known/jwks.json | grep -q '\"alg\":\"ES256\"'"
+check "bridge refuses FHIR reads without a token (401)" "test \"\$(curl -s -o /dev/null -w '%{http_code}' localhost:3100/fhir/R4/AllergyIntolerance?patient=x)\" = 401"
+check "bridge refuses writes and bulk export, even unauthenticated callers get no data" \
+  "for p in 'fhir/R4/\$export' 'fhir/R4/Patient/x/\$everything'; do c=\$(curl -s -o /dev/null -w '%{http_code}' localhost:3100/\$p); [ \"\$c\" = 401 ] || [ \"\$c\" = 403 ] || exit 1; done"
+check "the record source refuses a caller without the bridge's secret" \
+  "\"\${dc[@]}\" exec -T health-source-sim node -e \"fetch('http://127.0.0.1:3110/fhir/R4/AllergyIntolerance').then(r=>process.exit(r.status===401?0:1))\""
+check "only the bridge publishes a port, on 127.0.0.1 only; pg-health, Medplum, Valkey and the source publish none" \
+  "for s in pg-health medplum health-valkey health-source-sim; do [ -z \"\$(published \$s)\" ] || exit 1; done; [ \"\$(published health-bridge)\" = '3100/tcp->127.0.0.1:3100 ' ]"
+check "pg-health: the bridge's account cannot bypass row security and owns nothing; no health schema in Medplum's database" \
+  "[ \"\$(\"\${dc[@]}\" exec -T pg-health psql -U civora_health -d civora_health -Atc \"select rolbypassrls::text || rolsuper::text || (select count(*) from pg_class c join pg_roles o on o.oid=c.relowner where o.rolname='civora_health_app')::text from pg_roles where rolname='civora_health_app'\")\" = falsefalse0 ] && [ \"\$(\"\${dc[@]}\" exec -T pg-health psql -U civora_health -d medplum -Atc \"select count(*) from pg_namespace where nspname='health'\")\" = 0 ]"
+
+# The FHIR store contract against the real Medplum (services/health-bridge/src/medplum.live.test.ts), run in a throwaway
+# container on the health network with the repository's build. Skipped when the bridge has not been built locally.
+live="$repo/services/health-bridge/dist/src/medplum.live.test.js"
+if [[ -f "$live" ]]; then
+  check "FHIR store contract against Medplum (Consent + Provenance once, revocation, AuditEvent exact match, nothing clinical)" \
+    "docker run --rm --network ${project}_health -v '$repo:/repo:ro' -v ${project}_health-medplum-client:/var/lib/civora-health:ro --user 10001:10001 \
+       -e MEDPLUM_LIVE_URL=http://medplum:8103 -e MEDPLUM_LIVE_CLIENT_FILE=/var/lib/civora-health/medplum-client.json \
+       --entrypoint node civora-health-bridge:dev --test /repo/services/health-bridge/dist/src/medplum.live.test.js"
+else
+  echo "  skip FHIR store contract against Medplum (build services/health-bridge first)"
+fi
+
+# T-48: the core cannot reach the health cluster; the health cluster cannot reach the core; the record source sees
+# nothing but the bridge.
+if [[ -n "$core" ]]; then
+  check "T-48: the core cannot reach pg-health, Medplum, the health Valkey, the record source or the bridge" \
+    "\"\${dc[@]}\" exec -T $core node -e '$PROBE' +keycloak:8080 $HEALTH_TARGETS"
+  check "T-48: the core has no health setting" "! \"\${dc[@]}\" exec -T $core env | grep -Eq '^(HEALTH_|MEDPLUM_)'"
+  check "T-48: the bridge cannot reach the core, its databases, Redis, the object store or OpenBao" \
+    "\"\${dc[@]}\" exec -T health-bridge node -e '$PROBE' +keycloak:8080 +medplum:8103 $CORE_TARGETS"
+else
+  outside="${project}_t48-outside"
+  docker network create "$outside" >/dev/null 2>&1 || true
+  check "T-48: a container off the health networks (the core's place) cannot reach pg-health, Medplum, Valkey, the source or the bridge" \
+    "docker run --rm --network $outside --entrypoint node civora-health-bridge:dev -e '$PROBE' $HEALTH_TARGETS"
+  docker network rm "$outside" >/dev/null 2>&1 || true
+fi
+# From the edge network (where Keycloak sits in the cell): the bridge's port, and nothing behind it.
+check "T-48: from the edge network only the bridge answers; pg-health, Medplum, Valkey and the source do not" \
+  "docker run --rm --network ${project}_health-edge --entrypoint node civora-health-bridge:dev -e '$PROBE' +health-bridge:3100 pg-health:5432 medplum:8103 health-valkey:6379 health-source-sim:3110"
+check "T-48: the record source cannot reach pg-health, Medplum or the health Valkey (its own segment)" \
+  "\"\${dc[@]}\" exec -T health-source-sim node -e '$PROBE' +health-bridge:3100 pg-health:5432 medplum:8103 health-valkey:6379"
+check "T-48: Medplum cannot reach the record source" \
+  "\"\${dc[@]}\" exec -T medplum node -e '$PROBE' +pg-health:5432 health-source-sim:3110"
+
+exit $fail

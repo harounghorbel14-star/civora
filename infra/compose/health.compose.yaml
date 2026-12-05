@@ -1,0 +1,193 @@
+# CIVORA health cluster, dev cell (Phase 7, ADR-007, ADR-028; founder decision P7-DEC2). Synthetic data only (P7-DEC1).
+# Included by compose.yaml (the whole dev cell); also runs on its own: infra/scripts/health-cluster-up.sh.
+#
+# Isolation from the CIVORA core (founder condition P7-C8, threat T-48), enforced by the networks below:
+#   health         internal: pg-health, health-valkey, Medplum, migrations, provisioning, the bridge.
+#   health-source  internal: the bridge and the SIMULATED record source only (the source sees nothing else).
+#   health-edge    the bridge and Keycloak (the bridge reads the realms' keys); the bridge's port is published here.
+# The core, its databases and its Redis are on none of them: they cannot resolve or reach pg-health, Medplum, the
+# health Valkey or the record source. infra/scripts/check-health-cluster.sh proves it (T-48 probe).
+# Medplum and pg-health publish no port. Every published port binds to 127.0.0.1.
+name: civora-health
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+
+services:
+  pg-health:            # T0 zone (ADR-003): the bridge's metadata (links, consents, access log) and Medplum's own database
+    image: postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+    restart: unless-stopped
+    environment:
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_USER: civora_health
+      POSTGRES_PASSWORD: ${PG_HEALTH_PASSWORD:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+      POSTGRES_DB: civora_health
+      PG_HEALTH_APP_PASSWORD: ${PG_HEALTH_APP_PASSWORD:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+      MEDPLUM_DB_PASSWORD: ${MEDPLUM_DB_PASSWORD:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+    volumes:
+      - pg-health:/var/lib/postgresql/data
+      - ./postgres/health-init.sh:/docker-entrypoint-initdb.d/10-health.sh:ro
+    networks: [health]
+    healthcheck:
+      # Over TCP: during first-start initialisation the server listens on its socket only, so this waits for the real start.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U civora_health -d civora_health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+
+  health-valkey:        # Medplum's cache and job queues; not the core's Redis
+    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    restart: unless-stopped
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$HEALTH_VALKEY_PASSWORD\" --appendonly yes"]
+    environment:
+      HEALTH_VALKEY_PASSWORD: ${HEALTH_VALKEY_PASSWORD:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+    volumes: ["health-valkey:/data"]
+    networks: [health]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$HEALTH_VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
+  medplum:              # FHIR store (ADR-007, P7-DEC2): Consent, AuditEvent and Provenance only, never clinical records
+    image: medplum/medplum-server:5.2.18@sha256:5061141d2a0f30b3ae7486608d21d500f1b873d352fed1720004d5d6fa085954
+    restart: unless-stopped
+    command: ["env"]    # settings from MEDPLUM_* variables (no config file in the image)
+    environment:
+      MEDPLUM_PORT: "8103"
+      MEDPLUM_BASE_URL: http://medplum:8103/
+      MEDPLUM_APP_BASE_URL: http://localhost:3000/
+      MEDPLUM_DATABASE_HOST: pg-health
+      MEDPLUM_DATABASE_PORT: "5432"
+      MEDPLUM_DATABASE_DBNAME: medplum
+      MEDPLUM_DATABASE_USERNAME: medplum
+      MEDPLUM_DATABASE_PASSWORD: ${MEDPLUM_DB_PASSWORD}
+      MEDPLUM_REDIS_HOST: health-valkey
+      MEDPLUM_REDIS_PORT: "6379"
+      MEDPLUM_REDIS_PASSWORD: ${HEALTH_VALKEY_PASSWORD}
+      MEDPLUM_BINARY_STORAGE: file:./binary/
+      MEDPLUM_SUPPORT_EMAIL: noreply@civora-cell.invalid
+      # P7-C1: no default credentials. The first-boot super admin gets a generated password and a generated client;
+      # self-registration and new projects are off. provision-medplum checks all three on the running server.
+      MEDPLUM_DEFAULT_SUPER_ADMIN_EMAIL: health-admin@civora-cell.invalid
+      MEDPLUM_DEFAULT_SUPER_ADMIN_PASSWORD: ${MEDPLUM_ADMIN_PASSWORD:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+      MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_ID: ${MEDPLUM_ADMIN_CLIENT_ID:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+      MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_SECRET: ${MEDPLUM_ADMIN_CLIENT_SECRET:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+      MEDPLUM_REGISTER_ENABLED: "false"
+      MEDPLUM_NEW_PROJECT_REGISTRATION_ENABLED: "false"
+    networks: [health]
+    healthcheck:      # the image has no shell
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8103/healthcheck').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+    depends_on:
+      pg-health: { condition: service_healthy }
+      health-valkey: { condition: service_healthy }
+    <<: *hardening
+
+  medplum-provision:    # one-shot: project, access policy, bridge client; checks P7-C1, P7-C2 and P7-C4 (exit 1 if any fails)
+    image: civora-health-bridge:dev
+    command: ["node", "dist/src/tools/provision-medplum.js"]
+    environment:
+      MEDPLUM_URL: http://medplum:8103
+      MEDPLUM_ADMIN_CLIENT_FILE: /run/secrets/medplum-admin-client
+      MEDPLUM_ADMIN_EMAIL: health-admin@civora-cell.invalid
+      MEDPLUM_CLIENT_OUT: /var/lib/civora-health/medplum-client.json
+    volumes:
+      - ./.generated/medplum-admin-client.json:/run/secrets/medplum-admin-client:ro
+      - health-medplum-client:/var/lib/civora-health
+    networks: [health]
+    depends_on:
+      medplum: { condition: service_healthy }
+    restart: "no"
+    read_only: true
+    <<: *hardening
+
+  health-migrate:       # one-shot: the bridge's schema, as the cluster owner
+    image: civora-health-bridge:dev
+    command: ["node", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "up", "--migrations-dir", "migrations", "--migration-file-language", "sql", "--migrations-table", "schema_migrations", "--check-order"]
+    environment:
+      DATABASE_URL: postgres://civora_health:${PG_HEALTH_PASSWORD}@pg-health:5432/civora_health
+    networks: [health]
+    depends_on:
+      pg-health: { condition: service_healthy }
+    restart: "no"
+    read_only: true
+    <<: *hardening
+
+  health-source-sim:    # the SIMULATED record source (ADR-028 class 4): synthetic records, its own segment, dev and test only
+    image: civora-health-bridge:dev
+    restart: unless-stopped
+    command: ["node", "dist/src/source/main.js"]
+    environment:
+      CIVORA_ENV: dev
+      PORT: "3110"
+      SOURCE_SECRET_FILE: /run/secrets/health-source
+    volumes:
+      - ./.generated/health-source.secret:/run/secrets/health-source:ro
+    networks: [health-source]
+    healthcheck:      # up, and refuses a request without the bridge's secret
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3110/fhir/R4/metadata').then(r=>process.exit(r.status===401?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    <<: *hardening
+
+  health-bridge:        # civora-health-bridge: consent, scoped access, the access log, emergency access (Phase 7)
+    image: civora-health-bridge:dev
+    restart: unless-stopped
+    environment:
+      CIVORA_ENV: dev
+      PORT: "3100"
+      HEALTH_DATABASE_URL: postgres://civora_health_app:${PG_HEALTH_APP_PASSWORD}@pg-health:5432/civora_health
+      # Tokens name the issuer as the browser sees it (localhost:8080); the keys are read inside the cell (health-edge).
+      OIDC_ISSUER_CITIZENS: http://localhost:8080/realms/civora-citizens
+      OIDC_JWKS_URL_CITIZENS: http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs
+      OIDC_ISSUER_STAFF: http://localhost:8080/realms/civora-staff
+      OIDC_JWKS_URL_STAFF: http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs
+      OIDC_AUDIENCE: civora-health
+      HEALTH_PUBLIC_URL: http://localhost:3100
+      HEALTH_SIGNING_KEY_FILE: /run/secrets/health-signing-key
+      HEALTH_FIELD_KEY_FILE: /run/secrets/health-field-key
+      SOURCE_URL: http://health-source-sim:3110
+      SOURCE_SECRET_FILE: /run/secrets/health-source
+      MEDPLUM_URL: http://medplum:8103
+      MEDPLUM_CLIENT_FILE: /var/lib/civora-health/medplum-client.json
+      # The synthetic supervising authority (open question Q7-6): the staff-realm tenant of the supervisor accounts.
+      SUPERVISOR_TENANT_ID: 7a1d0000-0000-4000-8000-000000000007
+      SYNTHETIC_LINKS: "on"
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - ./.generated/health-signing.pem:/run/secrets/health-signing-key:ro
+      - ./.generated/health-field.key:/run/secrets/health-field-key:ro
+      - ./.generated/health-source.secret:/run/secrets/health-source:ro
+      - health-medplum-client:/var/lib/civora-health:ro
+    networks: [health, health-source, health-edge]
+    tmpfs: ["/tmp"]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      health-migrate: { condition: service_completed_successfully }
+      medplum-provision: { condition: service_completed_successfully }
+      health-source-sim: { condition: service_healthy }
+    <<: *hardening
+
+networks:
+  health: { internal: true }
+  health-source: { internal: true }
+  health-edge: {}
+
+volumes:
+  pg-health: {}
+  health-valkey: {}
+  health-medplum-client: {}

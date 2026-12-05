@@ -1,0 +1,41 @@
+// CIVORA health (Phase 7, Tier T0). Evaluated only by the health-bridge, a separate deployable (ADR-001); the core
+// never loads this schema or these policies. Synthetic data only (decision P7-DEC1).
+//
+// A Practitioner is a clinician of a clinic, signed in through the staff realm; their licence is checked against the
+// register of the record source on every request (SIMULATED until an agreement exists, ADR-028). A Patient is a person
+// in the record source. A Grant is the patient's consent (health.access_grant); a BreakGlass is an emergency access
+// (health.break_glass_event). A HealthRecord stands for one FHIR resource type of one patient.
+entity Clinic;
+entity Patient;
+entity Practitioner = { clinic: Clinic, licenceActive: Bool, roles: Set<String> };
+entity Grant = { patient: Patient, practitioner: Practitioner, resourceTypes: Set<String>, purpose: String, active: Bool };
+entity BreakGlass = { patient: Patient, practitioner: Practitioner, resourceTypes: Set<String>, active: Bool };
+entity HealthRecord = { patient: Patient, resourceType: String };
+// A citizen signed in to the web app, and the patient their account is linked to (if any).
+entity Citizen = { patient?: Patient };
+// A member of the supervising authority (Q7-6: a synthetic role until the founder names the authority).
+entity Supervisor = { roles: Set<String> };
+entity BreakGlassEvent;
+
+type ReadContext = {
+  purpose: String,
+  grant?: Grant,
+  breakGlass?: BreakGlass,
+};
+
+type EmergencyContext = {
+  justificationGiven: Bool,
+};
+
+type CitizenContext = {
+  actingUnderMandate: Bool,
+};
+
+action "health:read", "health:write", "health:export"
+  appliesTo { principal: [Practitioner], resource: [HealthRecord], context: ReadContext };
+action "health:break-glass"
+  appliesTo { principal: [Practitioner], resource: [Patient], context: EmergencyContext };
+action "consent:manage", "accesslog:read"
+  appliesTo { principal: [Citizen], resource: [Patient], context: CitizenContext };
+action "breakglass:review"
+  appliesTo { principal: [Supervisor], resource: [BreakGlassEvent], context: CitizenContext };

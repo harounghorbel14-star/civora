@@ -8,6 +8,7 @@
  * 3. packages/* must not import services/* or apps/*.
  * 4. No source file may reference a non-synthetic Tunisian identifier pattern in test data
  *    (CIN outside 99xxxxxx or +216 numbers outside +2160xxxxxxx) — guards rule "no real personal data".
+ * 5. The health-bridge (Phase 7) imports nothing of the core or the apps, and they never name it or its database (P7-C8).
  * Exits 1 with a list of violations.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -60,9 +61,48 @@ for (const file of [...walk(join(root, 'packages')), ...walk(join(root, 'service
   if (phoneLike.test(text)) violations.push(`${relative(root, file)} contains a +216 number outside the synthetic range +2160xxxxxxx`);
 }
 
+// 5. Health cluster isolation (Phase 7, founder condition P7-C8, threat T-48). The health-bridge is its own deployable:
+//    it imports no code of the core or the apps, only an allow-list of packages; nothing else imports it; the core and
+//    the apps name neither the health database nor the health schema (they reach health only through the bridge's API).
+const bridgeDir = join(root, 'services', 'health-bridge');
+let bridgeFiles = [];
+try { bridgeFiles = walk(join(bridgeDir, 'src')); } catch { /* no bridge in this tree */ }
+const BRIDGE_PACKAGES = new Set(['@civora/policies', 'jose', 'pg', 'node-pg-migrate']);
+for (const file of bridgeFiles) {
+  for (const spec of importsOf(file)) {
+    if (spec.startsWith('node:')) continue;
+    if (spec.startsWith('.')) {
+      const target = resolve(file, '..', spec);
+      if (!target.startsWith(bridgeDir + sep)) violations.push(`${relative(root, file)} imports ${spec} (outside the health-bridge, P7-C8)`);
+      continue;
+    }
+    const pkgName = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+    if (!BRIDGE_PACKAGES.has(pkgName)) violations.push(`${relative(root, file)} imports ${spec} (not on the health-bridge allow-list, P7-C8)`);
+  }
+}
+if (bridgeFiles.length) {
+  const deps = JSON.parse(readFileSync(join(bridgeDir, 'package.json'), 'utf8')).dependencies ?? {};
+  for (const d of Object.keys(deps)) if (!BRIDGE_PACKAGES.has(d)) violations.push(`services/health-bridge/package.json depends on ${d} (not on the allow-list, P7-C8)`);
+}
+const healthNames = /@civora\/health-bridge|services\/health-bridge|HEALTH_DATABASE_URL|civora_health_app|\bpg-health\b|\bhealth\.(access_log|access_grant|break_glass_event|patient_link)\b/;
+for (const dir of [join(root, 'services'), join(root, 'apps')]) {
+  for (const file of walk(dir)) {
+    if (file.startsWith(bridgeDir + sep)) continue;
+    if (healthNames.test(readFileSync(file, 'utf8'))) violations.push(`${relative(root, file)} names the health-bridge or its database (only its HTTP API may be used, P7-C8)`);
+  }
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name, 'package.json');
+    if (join(dir, name) === bridgeDir) continue;
+    try {
+      const j = JSON.parse(readFileSync(p, 'utf8'));
+      if ({ ...j.dependencies, ...j.devDependencies }['@civora/health-bridge']) violations.push(`${relative(root, p)} depends on @civora/health-bridge (P7-C8)`);
+    } catch { /* no package.json */ }
+  }
+}
+
 if (violations.length) {
   console.error(`Module-boundary check failed (${violations.length}):\n- ` + violations.join('\n- '));
   process.exit(1);
 }
 const modules = readdirSync(modulesDir).length;
-console.log(`Module-boundary check passed (${modules} bounded contexts, packages isolated, no non-synthetic identifiers).`);
+console.log(`Module-boundary check passed (${modules} bounded contexts, packages isolated, health-bridge isolated from the core (P7-C8), no non-synthetic identifiers).`);

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { loadConfig, type WebConfig } from '@/lib/config';
 import { deviceCookie, sessionCookie, validDeviceId } from '@/lib/cookies';
-import { type BrowserContext, coreCall, SignedOut, type CoreResult } from '@/lib/core';
+import { type BrowserContext, coreCall, NoCore, SignedOut, type CoreResult } from '@/lib/core';
 import { type Lang } from '@/lib/locales';
 import { sessionStore, type MemorySessionStore, type Session } from '@/lib/session';
 
@@ -41,6 +41,7 @@ export async function core<T = unknown>(session: Session, path: string, returnTo
     return await coreCall<T>(config(), store(), session, path, { ...init, correlationId: await correlationId(), browser: await browserContext() });
   } catch (e) {
     if (e instanceof SignedOut) redirect(loginUrl(returnTo));
+    if (e instanceof NoCore) notFound(); // the clinic app (Phase 7) has no core
     throw e;
   }
 }

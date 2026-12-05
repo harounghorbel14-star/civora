@@ -55,6 +55,8 @@ def main():
                     "their vendor attestation roots must be in Keycloak's truststore (conf/truststores)")
     ap.add_argument("--web-client-jwks", help="JSON key set with the web app's public key(s) for its client assertions "
                     "(private_key_jwt); set on the realm's web app client: civora-web (citizens) or civora-staff-web (staff); a deployment setting, not in Git")
+    ap.add_argument("--health-client-jwks", help="JSON key set pinned on the realm's health client (Phase 7: civora-health-web "
+                    "for the citizen web app, civora-clinic for the clinic app); a deployment setting, never in Git")
     ap.add_argument("--pairwise-out", help="write the relying parties' pairwise sectors and salts (JSON, mode 0600) for the core's "
                     "mirror of pairwise ids (P3-DB6); a deployment secret, never in Git")
     ap.add_argument("--sms-sender", choices=["simulated"], help="SMS sender for the SMS sign-in step (extension civora-keycloak-sms, doc "
@@ -101,15 +103,22 @@ def main():
             if m.get("protocolMapper") == "oidc-sha256-pairwise-sub-mapper" and not (m.get("config") or {}).get("pairwiseSubAlgorithmSalt"):
                 call(a.server, token, "PUT", f"/admin/realms/{realm}/clients/{c['id']}/protocol-mappers/models/{m['id']}", m)
                 print(f"  policy: client {c['clientId']}: pairwise salt generated")
-    if a.web_client_jwks:
-        keys = json.load(open(a.web_client_jwks))
+    pins = []
+    if a.web_client_jwks:  # the web app's client in this realm
+        pins.append(("--web-client-jwks", a.web_client_jwks, "civora-staff-web" if a.profile == "staff" else "civora-web"))
+    if a.health_client_jwks:  # Phase 7: the health client of this realm (tokens for the health bridge only, P7-C8)
+        pins.append(("--health-client-jwks", a.health_client_jwks, "civora-clinic" if a.profile == "staff" else "civora-health-web"))
+    for opt, path, client_id in pins:
+        keys = json.load(open(path))
         if not isinstance(keys, dict) or not keys.get("keys") or any("d" in k or k.get("kty") not in ("EC", "OKP", "RSA") for k in keys["keys"]):
-            sys.exit("--web-client-jwks: a JSON key set of public keys")
-        web_client = "civora-staff-web" if a.profile == "staff" else "civora-web"  # the web app's client in this realm
-        for c in call(a.server, token, "GET", f"/admin/realms/{realm}/clients?clientId={web_client}"):
+            sys.exit(f"{opt}: a JSON key set of public keys")
+        found = call(a.server, token, "GET", f"/admin/realms/{realm}/clients?clientId={client_id}")
+        if not found:
+            sys.exit(f"{opt}: no client {client_id} in realm {realm}")
+        for c in found:
             c.setdefault("attributes", {}).update({"use.jwks.url": "false", "use.jwks.string": "true", "jwks.string": json.dumps(keys)})
             call(a.server, token, "PUT", f"/admin/realms/{realm}/clients/{c['id']}", c)
-            print(f"  policy: {web_client}: {len(keys['keys'])} public key(s) for its client assertions")
+            print(f"  policy: {client_id}: {len(keys['keys'])} public key(s) for its client assertions")
     if a.pairwise_out:
         from urllib.parse import urlparse
         sectors = []

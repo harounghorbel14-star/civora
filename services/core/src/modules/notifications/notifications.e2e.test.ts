@@ -307,6 +307,18 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     const items = (await inbox(t.citizen!)).items.filter((i) => i.about.id === booked.body.id);
     assert.deepEqual(items.map((i) => [i.title, i.about.kind]), [['Votre rendez-vous est annulé', 'appointment'], ['Votre rendez-vous est réservé', 'appointment']]);
     assert.ok(!mails.some((m) => m.to.startsWith('sms.') && m.text.includes(ref) && m.text.includes('réservé')), 'no SMS for one\'s own booking');
+
+    // P7-F4: the office now takes remote appointments; the message says so and does not send the applicant there.
+    const remote = await call(`/v1/workspace/offices/${office}/calendar`, t.supervisor,
+      { method: 'PUT', body: { name: OFFICE_NAME, hours: EVERY_DAY, slotMinutes: 30, capacity: 2, horizonDays: 14, mode: 'remote' } });
+    assert.equal(remote.status, 200);
+    const tslot = ((await call(`/v1/offices/${office}/slots?days=14`, t.citizen)).body.slots as { id: string }[])[1]!;
+    const tele = await call('/v1/appointments', t.citizen, { method: 'POST', body: { slotId: tslot.id } });
+    assert.deepEqual([tele.status, tele.body.mode], [201, 'remote']);
+    const tref = tele.body.reference as string;
+    const teleMail = await until(() => mails.find((m) => m.to === 'citizen.fr@example.invalid' && m.subject === `Votre rendez-vous à distance ${tref} est réservé`));
+    assert.match(teleMail.value.text, new RegExp(`^Votre rendez-vous à distance ${tref} avec Bureau nord \\(synthétique\\) est le .+ Le bureau vous indiquera comment le rejoindre ; inutile de vous déplacer\\.`));
+    assert.ok(!/https?:\/\//.test(teleMail.value.text), 'no link to join in CIVORA');
   });
 
   it('a case past its deadline: an alert for the office\'s supervisors in the Workspace, nobody else', async () => {

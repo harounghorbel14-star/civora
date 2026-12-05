@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type AppointmentAction, type EntityJson, type FiguresAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
+import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -205,5 +205,39 @@ describe('Cedar policies (ADR-006)', () => {
     assert.equal(guarded.figuresDecision({ action: 'figures:view', staff: staff.otherTenant, office }).allowed, false, 'FWD1 holds');
     const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWD1-figures-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
     assert.equal(weak.figuresDecision({ action: 'figures:view', staff: staff.otherTenant, office }).allowed, true, 'the control flips without FWD1');
+  });
+
+  it('health rules (Phase 7, P7-T2, P7-C4): 32 decisions on consent, resource type, emergency dataset, licence, role, write, export and mandate', () => {
+    const h = HealthPolicyEngine.load();
+    const t = json('cases/health.json');
+    const rows: { id: string; expect: string; got: string; errors: string[] }[] = [];
+    for (const c of t.reads) {
+      const d = h.readDecision({ action: c.a as HealthReadAction, practitioner: t.practitioners[c.pr], patient: c.patient, resourceType: c.type, purpose: c.purpose,
+        grant: c.grant ? t.grants[c.grant] : undefined, breakGlass: c.breakGlass ? t.breakGlass[c.breakGlass] : undefined });
+      rows.push({ id: c.id, expect: c.expect, got: d.allowed ? 'allow' : 'deny', errors: d.errors });
+    }
+    for (const c of t.breakGlassOpen) {
+      const d = h.breakGlassDecision({ practitioner: t.practitioners[c.pr], patient: c.patient, justificationGiven: c.justified });
+      rows.push({ id: c.id, expect: c.expect, got: d.allowed ? 'allow' : 'deny', errors: d.errors });
+    }
+    for (const c of t.citizens) {
+      const d = h.citizenDecision({ action: c.a, citizen: c.citizen, linkedPatient: c.linked, patient: c.patient, actingUnderMandate: c.mandate });
+      rows.push({ id: c.id, expect: c.expect, got: d.allowed ? 'allow' : 'deny', errors: d.errors });
+    }
+    for (const c of t.reviews) {
+      const d = h.reviewDecision({ supervisor: c.supervisor, roles: c.roles });
+      rows.push({ id: c.id, expect: c.expect, got: d.allowed ? 'allow' : 'deny', errors: d.errors });
+    }
+    assert.equal(rows.length, 32);
+    for (const r of rows) {
+      assert.equal(r.got, r.expect, r.id);
+      assert.deepEqual(r.errors, [], `${r.id}: evaluation errors`);
+    }
+  });
+
+  it('health rules are not part of the core\'s policy set (the core never evaluates or holds them)', () => {
+    const d = engine.decide({ principal: { type: 'Practitioner', id: 'x' }, action: 'health:read', resource: { type: 'HealthRecord', id: 'r' }, context: {}, entities: [] });
+    assert.equal(d.allowed, false);
+    assert.ok(d.errors.length > 0, 'the core\'s schema does not know the health types');
   });
 });

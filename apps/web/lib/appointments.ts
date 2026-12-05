@@ -13,13 +13,20 @@ export const APPOINTMENT_STATES = ['booked', 'cancelled', 'attended', 'no-show']
 /** The message key of an appointment's state; an unknown one shows as booked rather than as raw text. */
 export const apptStateKey = (s: string): string => `appt.state.${(APPOINTMENT_STATES as readonly string[]).includes(s) ? s : 'booked'}`;
 
-export interface Office { officeId: string; tenantId: string; name: Label; timeZone: string; slotMinutes: number; horizonDays: number; minNoticeMinutes: number; maxPerPerson: number; active: boolean }
+/**
+ * P7-F4: in person at the office, or remote (a teleconsultation). Scheduling only: CIVORA holds no video link and no
+ * clinical content. Anything but "remote" reads as in person, the Phase 6 default.
+ */
+export type AppointmentMode = 'in-person' | 'remote';
+export const modeOf = (v: unknown): AppointmentMode => (v === 'remote' ? 'remote' : 'in-person');
+
+export interface Office { officeId: string; tenantId: string; name: Label; timeZone: string; slotMinutes: number; horizonDays: number; minNoticeMinutes: number; maxPerPerson: number; active: boolean; mode?: string }
 export function officesOf(body: unknown): Office[] {
   return Array.isArray(body) ? (body as Office[]).filter((o) => o && typeof o.officeId === 'string' && UUID.test(o.officeId) && typeof o.timeZone === 'string' && o.active === true) : [];
 }
 
 export interface Slot { id: string; startsAt: string; endsAt: string; available: number }
-export interface Slots { officeId: string; timeZone: string; from: string; days: number; slots: Slot[] }
+export interface Slots { officeId: string; timeZone: string; mode?: string; from: string; days: number; slots: Slot[] }
 export function slotsOf(body: unknown): Slots | null {
   const s = body as Slots | null;
   return s && typeof s.timeZone === 'string' && DAY.test(s.from ?? '') && Array.isArray(s.slots)
@@ -30,14 +37,14 @@ export function slotsOf(body: unknown): Slots | null {
 export interface ApptEvent { seq: number; at: string; kind: string; by: string; reason: string | null }
 export interface Appointment {
   id: string; reference: string; officeId: string; office: Label | null; timeZone: string | null; caseId: string | null;
-  startsAt: string; endsAt: string; state: string; version: number; canChange: boolean; history: ApptEvent[];
+  startsAt: string; endsAt: string; state: string; mode?: string; version: number; canChange: boolean; history: ApptEvent[];
 }
 export function appointmentOf(body: unknown): Appointment | null {
   const a = body as Appointment | null;
   return a && typeof a.id === 'string' && UUID.test(a.id) && typeof a.startsAt === 'string' && Number.isInteger(a.version) && Array.isArray(a.history) ? a : null;
 }
 
-export interface MyAppointment { id: string; reference: string; officeId: string; caseId: string | null; startsAt: string; endsAt: string; state: string; version: number }
+export interface MyAppointment { id: string; reference: string; officeId: string; caseId: string | null; startsAt: string; endsAt: string; state: string; mode?: string; version: number }
 export function myAppointmentsOf(body: unknown): MyAppointment[] | null {
   return Array.isArray(body) ? (body as MyAppointment[]).filter((a) => a && typeof a.id === 'string' && UUID.test(a.id) && typeof a.startsAt === 'string') : null;
 }
