@@ -57,5 +57,6 @@ Phase 7 may reuse what Phase 6 built, through its public interfaces only:
 - **notifications**, for the break-glass notices to the patient and the supervisor;
 - the **Workspace** sign-in pattern, for the clinic demo app.
 
-None of the items in §3 blocks building Phase 7. The start of Phase 7 and its own dependency check are in
-[phase-7/00](../phase-7/00-phase-7-start-and-specification-audit.md).
+None of the items in §3 blocks building Phase 7. Phase 7 has its own pull request,
+[PR #37](https://github.com/harounghorbel14-star/civora/pull/37) (decision P7-DEC3): its start record, dependency
+check and decisions are in `docs/phase-7/00` there.

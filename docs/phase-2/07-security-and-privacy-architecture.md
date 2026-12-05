@@ -67,7 +67,7 @@ flowchart LR
 | Minimisation checklist per feature | Pull-request template section; blocking review by the DPO (or counsel until appointed) for T0/T1 |
 | No personal data in logs, metrics or traces | Logger writes fixed fields only (timestamp, level, service, context, message); request bodies and headers are never logged. Error responses echo neither the query string, nor headers, nor the body: only the path, as RFC 9457 `instance`; personal identifiers are never allowed in paths ([10](10-api-architecture-and-standards.md)). **Tested:** canary values in query, path, headers, cookies and bodies never reach a log line ([17](17-technical-validation-strategy.md) R27). Traces are tested in the same way (R21). Phase 3 extends the test to every module |
 | Synthetic data outside pilot and production | Reserved identifier ranges; CI fitness check; pilot and production refuse the synthetic pack; demo banner flag `platform.synthetic-banner` |
-| DPIA for every T0/T1 module before pilot | Template planned for Phase 3, written in Phase 7 ([phase-7/02](../phase-7/02-dpia-template.md), 5 Dec 2026); shared with the tenant and, where required, the INPDP |
+| DPIA for every T0/T1 module before pilot | Template in Phase 3; shared with the tenant and, where required, the INPDP |
 | Records of processing | Generated from schema annotations ([05](05-data-architecture-and-governance.md) §5.3) |
 | Data-subject rights | Self-service + officer workflow with deadline tracking (Phase 6/13) |
 | Citizen Data Charter | No dark patterns, no advertising, no data monetisation (Phase 1 [charter review pack](../phase-1/validation/charter-review-pack.md)) |
