@@ -7,7 +7,7 @@
 | Criteria | The six of [ADR-007](../phase-2/adr/ADR-007-fhir-server-choice-deferred.md): FHIR R4 conformance; consent and access-grant support; bridge mode (short-lived cache); operation on Tunisian hosting; licence; the language exception |
 | Method | Both servers run side by side on one machine, each on PostgreSQL 16. The same checks run against both, **on synthetic records only**. Script: [`infra/tests/fhir-server-evaluation/run.sh`](../../infra/tests/fhir-server-evaluation/run.sh). It re-measures and fails if a result differs from this record |
 | Versions | Medplum server **5.2.18** (image `medplum/medplum-server:5.2.18`, Node.js 24). HAPI FHIR JPA server **9.0.0** (image `hapiproject/hapi:v9.0.0-1`, Java 21). PostgreSQL 16, Valkey 9.1.3 |
-| Recommendation | **Medplum**, under the conditions in §4. Proposed as an amendment to ADR-007; it needs the founder's approval (decision **P7-DEC2**, pending) |
+| Recommendation | **Medplum**, under the conditions in §4. **Approved by the founder on 5 Dec 2026 (decision P7-DEC2)**, with the founder's conditions P7-C1 to P7-C8 ([ADR-007](../phase-2/adr/ADR-007-fhir-server-choice-deferred.md), amendment; [00 §7](00-phase-7-start-and-specification-audit.md)). §4 below is the proposal as written before the decision |
 | Not claimed | No server is connected to a real health system. No real data was used. This is not a conformance certificate: the official HL7 validator runs in week 9 (P7-T1) |
 
 ## 1. Results

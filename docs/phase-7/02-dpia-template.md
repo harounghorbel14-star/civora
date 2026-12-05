@@ -178,7 +178,7 @@ named in Art. 14) is for counsel to confirm.
 
 | Risk | Measure | Evidence planned | Status |
 |---|---|---|---|
-| DR-1 | Cedar decides every request from the grant (class, period, clinic); the FHIR store adds a per-client policy (ADR-007 amendment, condition 4) | Authorisation matrix tests (P7-T2), weeks 2–3 | Planned |
+| DR-1 | Cedar decides every request from the grant (class, period, clinic); the FHIR store adds a per-client policy (P7-C4) | Authorisation matrix tests (P7-T2), weeks 2–3 | Planned |
 | DR-2 | Justification required; emergency dataset only; time limit; immediate notice to patient and supervisor; review within 72 h | Break-glass audits (P7-T3), week 6 | Planned |
 | DR-3 | Separate deployable, cluster, keys, network; no core credentials | Test that the core cannot reach the health cluster (week 1); test that no clinical data is in the core's databases, logs or caches (week 4) | Planned |
 | DR-4 | The patient's identity is linked to the source record only through a verified identity link (Phase 3); the clinic sees the patient's name and date of birth to confirm | Tests with near-identical synthetic patients, week 4 | Planned |
@@ -188,7 +188,7 @@ named in Art. 14) is for counsel to confirm.
 | DR-8 | Scheduled deletion of the cache; retention of logs set when Q7-9 is answered | Deletion test, week 4 | Planned |
 | DR-9 | No export route (P7-SEC3); rate limits and anomaly rules on reads (P7-SEC4) | Tests, weeks 5–6 | Planned |
 | DR-10 | "Prototype, synthetic data, not a health service" on every screen (P7-RISK) | Chromium journeys check the banner, week 7 | Planned |
-| DR-11 | Default administrator replaced before the store is reachable; only the bridge can reach it | Tests, week 1 (ADR-007 amendment, conditions 2 and 3) | Planned |
+| DR-11 | Default administrator replaced before the store is reachable; only the bridge can reach it | Tests, week 1 (P7-C1, P7-C8) | Planned |
 
 ## B7. Rights
 

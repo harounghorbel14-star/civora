@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Started | **5 December 2026**, decision **P7-DEC0**: the founder's instruction "Look if you finished start phase 7". Phase 6's build is finished but **not accepted**; its open items are carried over ([phase-6/11](../phase-6/11-phase-6-close-out.md)) |
+| Started | **5 December 2026**, decision **P7-DEC0**: the founder's instruction "Look if you finished start phase 7". Phase 6's build is finished but **not accepted**; its open items are carried over in the Phase 6 close-out record `docs/phase-6/11`, which is in [PR #36](https://github.com/harounghorbel14-star/civora/pull/36) and not yet on `main` |
 | What "started" covers | This record: the specification word for word, the dependency check, inherited constraints, open questions and the plan. One dependency, a legal opinion on health, is not met. **Decision P7-DEC1 (5 Dec 2026): build on synthetic data now; the legal opinion gates acceptance and any real data** (§2.2) |
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 7 keeps its full original scope, deliverables and acceptance criteria (P1-D4). It is a synthetic-data prototype **by its original definition** ([roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §1, rule 3) |
 | Data | **Synthetic only** (ADR-025). No real patient, doctor, clinic, prescription or health record is used. No real health system is connected. Phase 0 §7 says it plainly for J6: "Prototype now: synthetic FHIR data only. Requires authorisation: MoH, INPDP and the clinic agreement" |
 | Labelling | Everything Phase 7 shows says it is a prototype on synthetic data and not a health service (P7-RISK) |
-| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): Medplum recommended; the amendment to ADR-007 awaits decision **P7-DEC2**. [02](02-dpia-template.md) DPIA template (P7-D7), first version, pre-filled for the prototype |
+| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): **Medplum, approved by the founder (decision P7-DEC2, 5 Dec 2026) under conditions P7-C1 to P7-C8** (§7). [02](02-dpia-template.md) DPIA template (P7-D7), first version, pre-filled for the prototype |
 
 ## 1. Original Phase 7 specification (Phase 0 §19, word for word)
 
@@ -131,7 +131,7 @@ Under either option, this documentation work was possible from the start, becaus
 | # | Question | Owner | Until answered |
 |---|---|---|---|
 | Q7-1 | The legal opinion on health: INPDP filings for consent-based health access (Q1(d)); medical secrecy for a technical intermediary that never views clinical content (Q9) | Founder, counsel | Decision P7-DEC1 (§2.2): build on synthetic data; until the opinion, no real data and Phase 7 is not accepted |
-| Q7-2 | The FHIR server (ADR-007): Medplum or HAPI FHIR | Engineering proposes, founder approves | Evaluated in week 0, both servers run on synthetic records ([01](01-fhir-server-evaluation.md)). Proposed: Medplum, under eight conditions, as an amendment to ADR-007. Awaits decision P7-DEC2. Until then, week 1 builds what does not depend on the choice (cluster, network segment, T-48 test) |
+| Q7-2 | The FHIR server (ADR-007): Medplum or HAPI FHIR | Engineering proposes, founder approves | Evaluated in week 0, both servers run on synthetic records ([01](01-fhir-server-evaluation.md)). **Answered 5 Dec 2026: Medplum, decision P7-DEC2** (§7), recorded as an amendment to ADR-007 |
 | Q7-3 | Which authorised health record source(s), and which clinic | Founder (Ministry of Health, clinic agreements) | A simulated source and a synthetic demo clinic. No real system is named as connected |
 | Q7-4 | How a doctor's licence is checked (J6 step 3), and against which official register | Founder | A synthetic register inside the simulated adapter, marked as such |
 | Q7-5 | What the emergency dataset contains (P7-F3) | Founder, a clinician adviser, later the Ministry | A minimal proposal (for example allergies, current medications and active conditions), marked illustrative and open to clinical review. Not presented as a clinical standard |
@@ -167,3 +167,29 @@ Weeks 1 to 10 go ahead under decision P7-DEC1, option (a) (§2.2). Week 0 never 
 - No export of health data (P7-SEC3).
 - No authorisation, legal opinion or approval is claimed that has not been received.
 - Acceptance of Phase 7 is the founder's decision, and it also waits for the legal opinion (Q7-1).
+
+## 7. Founder decisions for Phase 7 (register)
+
+| ID | Date | Decision | Effect |
+|---|---|---|---|
+| **P7-DEC0** | 5 Dec 2026 | Start Phase 7 ("Look if you finished start phase 7") | This record |
+| **P7-DEC1** | 5 Dec 2026 | Build on synthetic data now; the legal opinion on health gates acceptance and any real data (§2.2, option (a)) | Weeks 1–10 go ahead; Phase 7 cannot be accepted until counsel answers Q1(d) and Q9 |
+| **P7-DEC2** | 5 Dec 2026 | "Approve Medplum as CIVORA's Phase 7 FHIR server, subject to all eight conditions listed in the evaluation" | [ADR-007](../phase-2/adr/ADR-007-fhir-server-choice-deferred.md), amendment approved. Conditions P7-C1 to P7-C8 below are implementation and acceptance requirements |
+| **P7-DEC3** | 5 Dec 2026 | "Create a new branch and a dedicated Phase 7 PR. Keep PR #36 focused on Phase 6." | Phase 7 moved from PR #36 to its own branch and pull request, commits copied with their origin recorded; PR #36 keeps Phase 6 only |
+
+**Conditions of P7-DEC2, in the founder's words.** Each must have its evidence in the acceptance checklist.
+
+| # | Condition | Where it is built and tested |
+|---|---|---|
+| P7-C1 | Secure administrator setup; no default credentials. | Week 1: the store's administrator from the cell's secrets; a test that the default password is refused |
+| P7-C2 | Mandatory terminology validation. | Week 1: the project feature on at provisioning; a test that a wrong code is refused |
+| P7-C3 | Do not rely on $summary alone for medication completeness. | Week 6: the emergency dataset built from explicit searches; a test with a `MedicationStatement` |
+| P7-C4 | Fine-grained authorization by patient and resource type. | Weeks 2–3: Cedar on every request; the store's per-client policy; the authorisation matrix (P7-T2) |
+| P7-C5 | Independent, tamper-resistant audit logging. | Week 5: the bridge's hash-chained access log, outside the FHIR store; tamper detection tested |
+| P7-C6 | Patient-isolation tests. | Weeks 2–4: at the bridge and at the store |
+| P7-C7 | Independent security review before any real health data. | A gate before real data, not before acceptance of the prototype. External reviewer. Recorded in the close-out |
+| P7-C8 | Strict Health Cluster isolation from the CIVORA Core. | Week 1: separate database cluster and network; a test that the core has no route or credentials (T-48); week 4: no clinical data in the core (P7-AC3) |
+
+The evaluation's conditions E7 (image pinned by digest, provenance checked) and E8 (plain FHIR REST) are kept as
+engineering conditions ([ADR-007](../phase-2/adr/ADR-007-fhir-server-choice-deferred.md), amendment).
+
