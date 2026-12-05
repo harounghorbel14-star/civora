@@ -55,13 +55,14 @@ Internal steps that keep the public status do not send anything: assignment, a s
 
 **Addresses and numbers are not copied.** The dispatcher asks the identity module for the person's e-mail address, language and phone number when it sends.
 - A number is used only if Keycloak marks it verified (`phone_number_verified`). Otherwise the SMS is `skipped` ("no verified phone number").
-- A person with no address gets `skipped` too.
+- An e-mail to a person with no address is `skipped` too ("no e-mail address"), and so is any message to a person with no citizen account.
 - The language is the person's Keycloak locale (`ar`, `fr` or `en`), and Arabic when it is none of these.
 
 **Retries.**
 - A send that fails for a reason that may pass is retried after 30 s, then 60 s, 120 s and so on, up to 6 attempts. After that the message is `failed`.
 - A failure that cannot pass is `failed` at once. Examples: an address that is not synthetic, or an SMS that is too long.
 - The error is recorded with the message, without the address.
+- A message the provider accepted is never retried. If recording it as sent fails, the record is tried once more; if that fails too, the failure is logged (`sent-not-recorded`). The message stays claimed until its 60 s lease ends, and only then can it be claimed and sent again. Delivery is therefore at least once: a person gets a message twice only if the database fails between the send and its record. (Until the review of PR #35, a failed record put the message back to be retried: [10 §2](10-security-review-readiness-and-acceptance.md), CR-5.)
 
 **The overdue alert names the deadline's last day.** A deadline is local midnight at the end of its last day ([04 §2](04-deadlines-and-escalation.md)). The alert gives the date of the instant before it ("8 December", not "9 December").
 

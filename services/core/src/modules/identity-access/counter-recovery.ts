@@ -22,7 +22,9 @@ export interface CounterRecoveryDeps {
   messaging: MessagingChannel | null;
   digestKey: Buffer;
   record(a: { tenantId: string; agentPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean }):
-    Promise<{ outcome: CounterOutcome; subject: string | null }>;
+    Promise<{ outcome: CounterOutcome; subject: string | null; attempt: string }>;
+  /** The reset found no account after a recovered attempt: the attempt is recorded so and stops counting to the limit. */
+  unavailable(attempt: string, agentPersonId: string): Promise<boolean>;
   log(entry: Record<string, unknown>): void;
 }
 
@@ -101,7 +103,11 @@ export class CounterRecovery {
     }
     const contact = await this.deps.reset.reset(r.subject);
     this.deps.log({ event: 'counter-recovery', agent: agent.personId, tenant: agent.tenantId, outcome: contact ? 'recovered' : 'account-unavailable', correlationId });
-    if (!contact) return { outcome: 'not-matched' };
+    if (!contact) {
+      // The audit record must not say "recovered" for an account that could not be reset (review of PR #35, CR-4).
+      await this.deps.unavailable(r.attempt, agent.personId);
+      return { outcome: 'not-matched' };
+    }
     if (this.deps.messaging) {
       const lang = contact.locale && NOTICE[contact.locale.split('-')[0]!] ? contact.locale.split('-')[0]! : 'ar';
       const t = NOTICE[lang]!;

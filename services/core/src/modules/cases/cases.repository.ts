@@ -261,7 +261,9 @@ export class CasesRepository {
   dashboard(caller: Caller, x: { offices: string[]; workloadOffices: string[]; from: Date; now: Date }): Promise<DashboardRows> {
     return this.as(caller, async (c) => {
       const p = [x.offices, x.from, x.now];
-      const lastActor = `(select e.actor_kind from cases.case_event e where e.case_id = c.id order by e.seq desc limit 1)`;
+      // Who took the closing step: the last event that is not the system's. A step that ends a wait for the applicant
+      // (a withdrawal included) is followed by the system's deadline move (sla-extended); review of PR #35, CR-1.
+      const lastActor = `(select e.actor_kind from cases.case_event e where e.case_id = c.id and e.actor_kind <> 'system' order by e.seq desc limit 1)`;
       const open = await c.query(
         `select c.office_id as "officeId", c.case_type as "caseType", c.state, count(*)::int as n,
                 count(*) filter (where c.assignee is null)::int as unassigned,
