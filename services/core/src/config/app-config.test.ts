@@ -19,6 +19,13 @@ describe('loadAppConfig', () => {
   });
   it('defaults to the TN pack in dev with no database', () => {
     const cfg = loadAppConfig({});
-    assert.deepEqual([cfg.countryPack, cfg.environment, cfg.databaseUrl], ['tn', 'dev', null]);
+    assert.deepEqual([cfg.countryPack, cfg.environment, cfg.databaseUrl, cfg.countryPacksDir], ['tn', 'dev', null, null]);
+  });
+  it('reads packs from another directory in dev and test only (the image\'s own packs elsewhere)', () => {
+    assert.equal(loadAppConfig({ CIVORA_ENV: 'test', COUNTRY_PACKS_DIR: '/tmp/packs' }).countryPacksDir, '/tmp/packs');
+    assert.equal(loadAppConfig({ COUNTRY_PACKS_DIR: ' ' }).countryPacksDir, null);
+    for (const env of ['staging', 'pilot', 'prod']) {
+      assert.throws(() => loadAppConfig({ CIVORA_ENV: env, COUNTRY_PACKS_DIR: '/tmp/packs' }), /dev and test only/);
+    }
   });
 });

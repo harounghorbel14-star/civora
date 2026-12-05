@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://civora.invalid/schemas/case-type.schema.json",
+  "title": "CIVORA case type (P6-D3, P6-A2): a workflow as data in the country pack",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "version", "status", "provenance", "title", "catalogueService", "intake", "documents", "states", "initial", "transitions", "reasonCodes", "sla", "retention"],
+  "$defs": {
+    "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" },
+    "label": {
+      "type": "object", "additionalProperties": false, "required": ["ar", "fr", "en"],
+      "properties": {
+        "ar": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fr": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "en": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "actor": { "enum": ["applicant", "officer", "supervisor"] }
+  },
+  "properties": {
+    "code": { "type": "string", "pattern": "^CT-[A-Z]{2}-[A-Z0-9]+(-[A-Z0-9]+){1,5}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "status": { "enum": ["synthetic-development-only", "pilot-approved", "production-approved"] },
+    "provenance": { "type": "string", "minLength": 20, "maxLength": 600, "description": "Where the requirements come from. A synthetic example says so." },
+    "title": { "$ref": "#/$defs/label" },
+    "catalogueService": { "type": ["string", "null"], "pattern": "^[A-Z]{2}-[A-Z]{3}-[0-9]{3}$", "description": "The catalogue service this case type handles, or null when none exists yet" },
+    "intake": {
+      "type": "object", "required": ["type", "properties", "additionalProperties"],
+      "properties": {
+        "type": { "const": "object" },
+        "additionalProperties": { "const": false },
+        "properties": { "type": "object", "minProperties": 1, "maxProperties": 40 }
+      },
+      "description": "JSON Schema (2020-12) of the intake form: an object, closed to undeclared fields"
+    },
+    "documents": {
+      "type": "array", "maxItems": 20,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "label", "required"],
+        "properties": { "code": { "$ref": "#/$defs/code" }, "label": { "$ref": "#/$defs/label" }, "required": { "type": "boolean" } }
+      }
+    },
+    "states": {
+      "type": "array", "minItems": 2, "maxItems": 30,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "label", "kind", "publicStatus"],
+        "properties": {
+          "code": { "$ref": "#/$defs/code" },
+          "label": { "$ref": "#/$defs/label" },
+          "kind": { "enum": ["open", "waiting-applicant", "final"], "description": "waiting-applicant: the institution's clock stops (F4, F5)" },
+          "publicStatus": { "enum": ["received", "in-analysis", "information-requested", "decided"], "description": "What the citizen's status view shows" }
+        }
+      }
+    },
+    "initial": { "$ref": "#/$defs/code" },
+    "transitions": {
+      "type": "array", "minItems": 1, "maxItems": 60,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "label", "from", "to", "actor"],
+        "properties": {
+          "code": { "$ref": "#/$defs/code" },
+          "label": { "$ref": "#/$defs/label" },
+          "from": { "type": "array", "items": { "$ref": "#/$defs/code" }, "minItems": 1, "uniqueItems": true },
+          "to": { "$ref": "#/$defs/code" },
+          "actor": { "$ref": "#/$defs/actor" },
+          "reason": { "enum": ["correction", "rejection"], "description": "The transition requires a reason code of this kind (F5, F6)" }
+        }
+      }
+    },
+    "reasonCodes": {
+      "type": "array", "maxItems": 40,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "kind", "label"],
+        "properties": { "code": { "$ref": "#/$defs/code" }, "kind": { "enum": ["correction", "rejection"] }, "label": { "$ref": "#/$defs/label" } }
+      }
+    },
+    "sla": {
+      "type": "object", "additionalProperties": false, "required": ["deadline", "unit", "basis", "rulePack"],
+      "properties": {
+        "deadline": { "type": ["integer", "null"], "minimum": 1, "maximum": 365, "description": "null when no verified value exists (ADR-017)" },
+        "unit": { "enum": ["working-days", "calendar-days", null] },
+        "basis": { "enum": ["illustrative-synthetic", "institution-confirmed", "legal-text", null], "description": "Where the deadline comes from. An illustrative value is allowed only in a synthetic-development-only case type" },
+        "rulePack": { "type": ["string", "null"], "pattern": "^RP-[A-Z0-9-]+$", "description": "A rule pack whose ceiling the deadline may not exceed" }
+      }
+    },
+    "retention": { "type": ["object", "null"], "description": "null until set by the institution and counsel (Q6-5): nothing is deleted automatically" },
+    "form": {
+      "type": "object", "additionalProperties": false, "required": ["fields"],
+      "description": "How the intake form is shown to the applicant: labels, hints and option names in ar, fr and en. Presentation only: it does not change what the intake accepts. When present the loader checks that it names every intake field and every option of an enumerated field, and nothing else",
+      "properties": {
+        "fields": {
+          "type": "object", "minProperties": 1, "maxProperties": 40, "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,39}$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["label"],
+            "properties": {
+              "label": { "$ref": "#/$defs/label" },
+              "hint": { "$ref": "#/$defs/label" },
+              "options": { "type": "object", "minProperties": 1, "maxProperties": 40, "additionalProperties": { "$ref": "#/$defs/label" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

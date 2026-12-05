@@ -13,6 +13,13 @@ export function proxy(request: NextRequest): NextResponse {
       return new NextResponse(null, { status: 403 });
     }
   }
+  // Case documents carry their own policy (default-src 'none'; sandbox), set by their route handler: the pages' policy
+  // set below would replace it on the response, and a PDF opened in the browser would no longer be sandboxed.
+  if (request.nextUrl.pathname.startsWith('/case-documents/')) {
+    const headers = new Headers(request.headers);
+    if (!headers.get('x-request-id')) headers.set('x-request-id', crypto.randomUUID());
+    return NextResponse.next({ request: { headers } });
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const dev = process.env.NODE_ENV === 'development';
   const issuer = process.env.OIDC_ISSUER ? new URL(process.env.OIDC_ISSUER).origin : '';

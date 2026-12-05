@@ -1,0 +1,50 @@
+/**
+ * The document title of every page (WCAG 2.2 SC 2.4.2, Page Titled): the page's own heading, then the app's name.
+ * Chosen from the path by its longest known prefix, so a case or a procedure page carries the title of its section.
+ */
+const TITLES: [prefix: string, key: string][] = [
+  ['appointments/new', 'appt.new.title'],
+  ['appointments', 'appt.title'],
+  ['requests/new', 'req.new.title'],
+  ['requests', 'req.title'],
+  ['notifications', 'inbox.title'],
+  ['profile', 'profile.title'],
+  ['security', 'security.title'],
+  ['identity', 'identity.title'],
+  ['mandates', 'mandates.title'],
+  ['wallet', 'wallet.title'],
+  ['status', 'status.title'],
+  ['services/search', 'services.search.title'],
+  ['services/report', 'services.report.title'],
+  ['recover/phone', 'recover.phone.title'],
+  ['recover', 'recover.title'],
+  ['verifier/requests', 'verifier.request.title'],
+  ['verifier', 'verifier.title'],
+  ['editor/new', 'editor.newService.title'],
+  ['editor/sources', 'editor.sources.title'],
+  ['editor/reports', 'editor.reports.title'],
+  ['editor', 'editor.title'],
+  ['workspace/dashboard', 'ws.dash.title'],
+  ['workspace/alerts', 'ws.alerts.title'],
+  ['workspace/recovery', 'ws.recovery.title'],
+  ['workspace/appointments', 'ws.appt.title'],
+  ['workspace', 'ws.queue.title'],
+];
+
+/** The message key of the page's title for a path such as `/fr/requests/<id>`; `home.title` for the home page, null if unknown. */
+export function titleKeyOf(path: string): string | null {
+  const rest = path.split('?')[0].split('/').filter(Boolean).slice(1).join('/');
+  if (rest === '') return 'home.title';
+  let best: [string, string] | undefined;
+  for (const entry of TITLES) {
+    if ((rest === entry[0] || rest.startsWith(`${entry[0]}/`)) && (!best || entry[0].length > best[0].length)) best = entry;
+  }
+  return best ? best[1] : null;
+}
+
+/** "Page — App"; the app's name alone when the page is unknown. */
+export function pageTitle(t: { t: (key: string) => string }, path: string): string {
+  const key = titleKeyOf(path);
+  const app = t.t('app.name');
+  return key ? `${t.t(key)} — ${app}` : app;
+}

@@ -29,8 +29,10 @@ export interface WebConfig {
    * `citizen` (default): the citizen web app. `verifier`: the same backend-for-frontend deployed for an institution's
    * staff (staff realm, its own client) with the verifier pages (P4-D3; doc phase-4/09). `editor`: deployed for the
    * cell operator's staff (staff realm) with the editors' screens of the services directory (P5-D2; doc phase-5/07).
+   * `workspace`: deployed for an institution's officers and supervisors (staff realm) with the Workspace: queues, cases,
+   * dashboards and alerts (P6-D1; doc phase-6/07).
    */
-  appMode: 'citizen' | 'verifier' | 'editor';
+  appMode: 'citizen' | 'verifier' | 'editor' | 'workspace';
   /** The institution's registered verifier (VERIFIER_CLIENT_ID); required in verifier mode. */
   verifierClientId: string | null;
   /** Issuers whose credentials citizens can add to their wallet from this app (WALLET_ISSUERS, slugs, comma separated). */
@@ -89,7 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 'verifierClientId' | 'walletIssuers'> {
   const mode = env.APP_MODE ?? 'citizen';
-  if (mode !== 'citizen' && mode !== 'verifier' && mode !== 'editor') throw new Error('APP_MODE: citizen, verifier or editor');
+  if (mode !== 'citizen' && mode !== 'verifier' && mode !== 'editor' && mode !== 'workspace') throw new Error('APP_MODE: citizen, verifier, editor or workspace');
   const verifierClientId = (env.VERIFIER_CLIENT_ID ?? '').trim() || null;
   if (mode === 'verifier' && !verifierClientId) throw new Error('VERIFIER_CLIENT_ID is required when APP_MODE=verifier');
   if (verifierClientId && !/^[a-z0-9][a-z0-9.-]{2,252}$/.test(verifierClientId)) throw new Error('VERIFIER_CLIENT_ID: a registered verifier client identifier');

@@ -17,7 +17,7 @@ export const COUNTRY_PACK = Symbol('COUNTRY_PACK');
       provide: COUNTRY_PACK,
       inject: [APP_CONFIG],
       useFactory: (cfg: AppConfig): LoadedPack => {
-        const loaded = loadCountryPack(cfg.countryPack);
+        const loaded = cfg.countryPacksDir ? loadCountryPack(cfg.countryPack, cfg.countryPacksDir) : loadCountryPack(cfg.countryPack);
         if ((cfg.environment === 'pilot' || cfg.environment === 'prod') && loaded.pack.status === 'synthetic-development-only') {
           throw new Error(`country pack ${loaded.pack.packId}@${loaded.pack.version} is synthetic-development-only and cannot run in ${cfg.environment}`);
         }

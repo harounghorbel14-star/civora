@@ -1,0 +1,50 @@
+{
+  "description": "Phase 6 Workspace rules (P6-SEC2, P6-SEC3): offices, jurisdictions, assignment. Synthetic identifiers.",
+  "offices": {
+    "tunisNord": { "id": "office-tn-nord", "tenant": "inst-a", "jurisdictions": ["J-NORD"] },
+    "tunisSud": { "id": "office-tn-sud", "tenant": "inst-a", "jurisdictions": ["J-SUD"] },
+    "otherInst": { "id": "office-b", "tenant": "inst-b", "jurisdictions": ["J-NORD"] }
+  },
+  "staff": {
+    "officerNord": { "id": "s-officer-nord", "tenant": "inst-a", "memberOf": ["office-tn-nord"], "supervises": [], "actors": ["officer"] },
+    "officerNord2": { "id": "s-officer-nord-2", "tenant": "inst-a", "memberOf": ["office-tn-nord"], "supervises": [], "actors": ["officer"] },
+    "officerSud": { "id": "s-officer-sud", "tenant": "inst-a", "memberOf": ["office-tn-sud"], "supervises": [], "actors": ["officer"] },
+    "supNord": { "id": "s-sup-nord", "tenant": "inst-a", "memberOf": ["office-tn-nord"], "supervises": ["office-tn-nord"], "actors": ["supervisor"] },
+    "supSud": { "id": "s-sup-sud", "tenant": "inst-a", "memberOf": ["office-tn-sud"], "supervises": ["office-tn-sud"], "actors": ["officer", "supervisor"] },
+    "noRole": { "id": "s-norole", "tenant": "inst-a", "memberOf": ["office-tn-nord"], "supervises": [], "actors": [] },
+    "officerB": { "id": "s-officer-b", "tenant": "inst-b", "memberOf": ["office-b"], "supervises": ["office-b"], "actors": ["officer", "supervisor"] },
+    "forgedB": { "id": "s-forged-b", "tenant": "inst-b", "memberOf": ["office-tn-nord"], "supervises": ["office-tn-nord"], "actors": ["officer", "supervisor"] }
+  },
+  "cases": {
+    "unassigned": { "id": "case-1", "tenant": "inst-a", "office": "office-tn-nord", "jurisdiction": "J-NORD", "assignee": null },
+    "assignedNord": { "id": "case-2", "tenant": "inst-a", "office": "office-tn-nord", "jurisdiction": "J-NORD", "assignee": "s-officer-nord" },
+    "misrouted": { "id": "case-3", "tenant": "inst-a", "office": "office-tn-nord", "jurisdiction": "J-SUD", "assignee": "s-officer-nord" },
+    "unknownOffice": { "id": "case-4", "tenant": "inst-a", "office": "office-ghost", "jurisdiction": "J-NORD", "assignee": "s-officer-nord" }
+  },
+  "decisions": [
+    { "id": "WS-01", "s": "officerNord", "a": "servicecase:view", "c": "unassigned", "expect": "allow" },
+    { "id": "WS-02", "s": "officerSud", "a": "servicecase:view", "c": "unassigned", "expect": "deny", "why": "another office" },
+    { "id": "WS-03", "s": "officerB", "a": "servicecase:view", "c": "unassigned", "expect": "deny", "why": "another institution" },
+    { "id": "WS-04", "s": "forgedB", "a": "servicecase:view", "c": "unassigned", "expect": "deny", "why": "membership of another tenant's office cannot cross tenants" },
+    { "id": "WS-05", "s": "officerNord", "a": "servicecase:claim", "c": "unassigned", "expect": "allow" },
+    { "id": "WS-06", "s": "officerNord", "a": "servicecase:claim", "c": "assignedNord", "expect": "deny", "why": "already assigned" },
+    { "id": "WS-07", "s": "noRole", "a": "servicecase:claim", "c": "unassigned", "expect": "deny", "why": "no case role" },
+    { "id": "WS-08", "s": "officerNord", "a": "servicecase:act", "c": "unassigned", "expect": "deny", "why": "claim first" },
+    { "id": "WS-09", "s": "officerNord", "a": "servicecase:act", "c": "assignedNord", "expect": "allow" },
+    { "id": "WS-10", "s": "officerNord2", "a": "servicecase:act", "c": "assignedNord", "expect": "deny", "why": "assigned to a colleague" },
+    { "id": "WS-11", "s": "supNord", "a": "servicecase:act", "c": "assignedNord", "expect": "deny", "why": "a supervisor without the officer role does not process" },
+    { "id": "WS-12", "s": "supNord", "a": "servicecase:validate", "c": "assignedNord", "expect": "allow" },
+    { "id": "WS-13", "s": "supSud", "a": "servicecase:validate", "c": "assignedNord", "expect": "deny", "why": "supervises another office" },
+    { "id": "WS-14", "s": "officerNord", "a": "servicecase:validate", "c": "assignedNord", "expect": "deny", "why": "not a supervisor" },
+    { "id": "WS-15", "s": "supNord", "a": "servicecase:assign", "c": "unassigned", "assigneeIsMember": true, "expect": "allow" },
+    { "id": "WS-16", "s": "supNord", "a": "servicecase:assign", "c": "unassigned", "assigneeIsMember": false, "expect": "deny", "why": "the assignee is not in the office" },
+    { "id": "WS-17", "s": "supSud", "a": "servicecase:assign", "c": "unassigned", "assigneeIsMember": true, "expect": "deny", "why": "another office" },
+    { "id": "WS-18", "s": "officerNord", "a": "servicecase:assign", "c": "unassigned", "assigneeIsMember": true, "expect": "deny", "why": "officers claim, supervisors assign" },
+    { "id": "WS-19", "s": "officerNord", "a": "servicecase:act", "c": "misrouted", "expect": "deny", "why": "the office does not serve the case's jurisdiction" },
+    { "id": "WS-20", "s": "officerNord", "a": "servicecase:view", "c": "misrouted", "expect": "allow", "why": "it can be seen, to be sent on" },
+    { "id": "WS-21", "s": "supNord", "a": "servicecase:validate", "c": "misrouted", "expect": "deny" },
+    { "id": "WS-22", "s": "officerNord", "a": "servicecase:act", "c": "unknownOffice", "expect": "deny", "why": "an office nobody described" },
+    { "id": "WS-23", "s": "officerB", "a": "servicecase:assign", "c": "unassigned", "assigneeIsMember": true, "expect": "deny" },
+    { "id": "WS-24", "s": "forgedB", "a": "servicecase:act", "c": "assignedNord", "expect": "deny" }
+  ]
+}

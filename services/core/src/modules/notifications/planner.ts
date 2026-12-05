@@ -1,0 +1,95 @@
+import type { OutboxEvent } from '../../common/outbox';
+
+export type Channel = 'in-app' | 'email' | 'sms';
+
+/** A message as notifications.record_messages takes it (migration 1766275200000). */
+export interface PlannedMessage {
+  tenant_id: string | null;
+  person_id: string | null;
+  office_id: string | null;
+  source: string;
+  source_event_id: number;
+  event_type: string;
+  subject_kind: 'case' | 'appointment';
+  subject_id: string;
+  template_key: string;
+  params: Record<string, unknown>;
+  channel: Channel;
+  state: 'sent' | 'pending' | 'skipped';
+  occurred_at: string;
+  last_error: string | null;
+}
+
+/**
+ * Which changes a citizen hears about, and how (P6-F8). Every one goes to the in-app inbox (what a phone app would
+ * push) and by e-mail; those that need the citizen to act, or that the office made for them, also by SMS.
+ * - A case's public status: received, being examined, information needed (SMS), decided (SMS). Internal steps that
+ *   keep the public status (assignment, a second review) send nothing.
+ * - A document of the case not accepted.
+ * - An appointment booked, moved or cancelled; by SMS too when the office moved or cancelled it.
+ * - A case past its deadline: to the office's supervisors, in the Workspace only.
+ */
+const CASE_STATUS: Record<string, { key: string; sms: boolean }> = {
+  received: { key: 'case.received', sms: false },
+  'in-analysis': { key: 'case.in-analysis', sms: false },
+  'information-requested': { key: 'case.information-requested', sms: true },
+  decided: { key: 'case.decided', sms: true },
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+const uuid = (v: unknown): string | null => (typeof v === 'string' && UUID.test(v) ? v : null);
+
+export interface PlanOptions {
+  /** Which channels this cell can send on. A message on a missing channel is recorded as skipped, so the gap shows. */
+  email: boolean;
+  sms: boolean;
+  /** The cell's time zone, for the dates in the case messages. */
+  timeZone: string;
+}
+
+export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
+  const p = e.payload;
+  const base = {
+    source: e.source, source_event_id: e.id, event_type: e.type, occurred_at: e.occurredAt.toISOString(),
+    tenant_id: uuid(p.tenantId), subject_id: e.aggregateId, last_error: null,
+  };
+  const toPerson = (personId: string | null, kind: 'case' | 'appointment', key: string, params: Record<string, unknown>, sms: boolean): PlannedMessage[] => {
+    if (!personId) return [];
+    const m = { ...base, person_id: personId, office_id: null, subject_kind: kind, template_key: key, params };
+    const out: PlannedMessage[] = [{ ...m, channel: 'in-app', state: 'sent' }];
+    out.push(o.email ? { ...m, channel: 'email', state: 'pending' } : { ...m, channel: 'email', state: 'skipped', last_error: 'no e-mail channel in this cell' });
+    if (sms) out.push(o.sms ? { ...m, channel: 'sms', state: 'pending' } : { ...m, channel: 'sms', state: 'skipped', last_error: 'no SMS channel in this cell' });
+    return out;
+  };
+
+  if (e.source === 'cases') {
+    const params = { reference: str(p.reference), at: e.occurredAt.toISOString(), timeZone: o.timeZone };
+    const applicant = uuid(p.applicantId);
+    if (e.type === 'case.opened' || e.type === 'case.transitioned') {
+      const status = str(p.publicStatus);
+      if (!status || status === p.previousPublicStatus) return [];
+      const s = CASE_STATUS[status];
+      return s ? toPerson(applicant, 'case', s.key, params, s.sms) : [];
+    }
+    if (e.type === 'case.document-refused') return toPerson(applicant, 'case', 'case.document-refused', params, false);
+    if (e.type === 'case.sla-escalated') {
+      const office = uuid(p.officeId);
+      if (!office || !base.tenant_id) return [];
+      // A deadline is local midnight at the end of its last day (doc phase-6/04 §2): the message names that last day.
+      const due = str(p.dueAt) ? Date.parse(str(p.dueAt)!) : Number.NaN;
+      const lastDay = Number.isNaN(due) ? null : new Date(due - 1).toISOString();
+      return [{ ...base, person_id: null, office_id: office, subject_kind: 'case', template_key: 'case.overdue', channel: 'in-app', state: 'sent',
+        params: { reference: str(p.reference), at: lastDay, timeZone: o.timeZone } }];
+    }
+    return [];
+  }
+
+  if (e.source === 'appointments') {
+    const kind = e.type.replace(/^appointment\./, '');
+    if (!['booked', 'rescheduled', 'cancelled'].includes(kind)) return [];
+    const params = { reference: str(p.reference), office: p.office ?? null, at: str(p.startsAt), timeZone: str(p.timeZone) ?? o.timeZone };
+    return toPerson(uuid(p.personId), 'appointment', `appointment.${kind}`, params, kind !== 'booked' && p.actorKind === 'staff');
+  }
+  return [];
+}

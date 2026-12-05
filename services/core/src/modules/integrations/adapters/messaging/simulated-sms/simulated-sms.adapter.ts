@@ -28,8 +28,8 @@ export class SimulatedSmsChannel implements MessagingChannel {
     const started = Date.now();
     let outcome: 'ok' | 'rejected' | 'unavailable' = 'ok';
     try {
-      if (!SYNTHETIC_PHONE.test(m.to)) { outcome = 'rejected'; throw new MessageNotSent('only synthetic numbers (+2160xxxxxxx) in simulated mode'); }
-      if (m.text.length > MAX_TEXT) { outcome = 'rejected'; throw new MessageNotSent('an SMS holds at most 320 characters'); }
+      if (!SYNTHETIC_PHONE.test(m.to)) { outcome = 'rejected'; throw new MessageNotSent('only synthetic numbers (+2160xxxxxxx) in simulated mode', true); }
+      if (m.text.length > MAX_TEXT) { outcome = 'rejected'; throw new MessageNotSent('an SMS holds at most 320 characters', true); }
       await this.carrier.send({ ...m, to: simulatedSmsMailbox(m.to), subject: 'SMS', purpose: `${m.purpose} (simulated SMS)` });
     } catch (e) {
       if (outcome === 'ok') outcome = 'unavailable';
@@ -53,7 +53,7 @@ export class RoutingMessagingChannel implements MessagingChannel {
 
   send(m: OutboundMessage): Promise<void> {
     if (m.to.startsWith('+')) {
-      if (!this.sms) return Promise.reject(new MessageNotSent('no SMS channel in this cell'));
+      if (!this.sms) return Promise.reject(new MessageNotSent('no SMS channel in this cell', true));
       return this.sms.send(m);
     }
     return this.email.send(m);

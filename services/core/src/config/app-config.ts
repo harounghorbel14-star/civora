@@ -5,6 +5,12 @@ export interface AppConfig {
   port: number;
   version: string;
   countryPack: string;
+  /**
+   * Where the country packs are read from: the packages' own directory by default (the packs built into the signed
+   * image). Another directory only in dev and test (a pack under review, an acceptance test), until packs are signed
+   * (ADR-017): the manifest proves integrity, not origin.
+   */
+  countryPacksDir: string | null;
   databaseUrl: string | null;
   environment: 'dev' | 'staging' | 'pilot' | 'prod' | 'test';
 }
@@ -28,9 +34,17 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port,
     version: env.APP_VERSION ?? '0.1.0-dev',
     countryPack: env.COUNTRY_PACK ?? 'tn',
+    countryPacksDir: countryPacksDir(env, environment),
     databaseUrl: readSecret(env, 'DATABASE_URL'),
     environment,
   };
+}
+
+function countryPacksDir(env: NodeJS.ProcessEnv, environment: AppConfig['environment']): string | null {
+  const dir = env.COUNTRY_PACKS_DIR?.trim();
+  if (!dir) return null;
+  if (environment !== 'dev' && environment !== 'test') throw new Error(`COUNTRY_PACKS_DIR is for dev and test only (here ${environment}): packs come from the image`);
+  return dir;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');

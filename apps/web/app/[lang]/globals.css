@@ -93,3 +93,15 @@ button.danger { background: var(--bad-t); border-color: var(--bad-t); }
 textarea#draft, pre[data-testid="draft-read"] { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: .9rem; }
 pre[data-testid="draft-read"] { overflow-x: auto; padding: .75rem; border: 1px solid var(--border, #ccc); border-radius: var(--radius); }
 .reports { list-style: none; padding: 0; }
+
+/* Workspace and requests (P6-D1, P6-D2): label and value lists, radio choices, late deadlines. */
+.summary { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .35rem 1rem; }
+.summary > div { display: contents; }
+.summary dt { font-weight: 600; }
+.summary dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .summary { grid-template-columns: 1fr; } .summary dd { margin-block-end: .5rem; } }
+label.choice { display: block; margin-block: .35rem; }
+[data-deadline="late"] { color: var(--bad-t); font-weight: 600; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.figures table { inline-size: 100%; }
+.unread { font-weight: 600; }

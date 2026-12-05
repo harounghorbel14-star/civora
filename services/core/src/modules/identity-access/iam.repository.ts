@@ -212,6 +212,11 @@ export class IamRepository {
       'select iam.record_staff_invitation($1, $2, $3, $4) as id', [subject, unitId, role, expiresAt])).rows[0]!.id);
   }
 
+  /** The role of a person in a unit of the caller's tenant (iam.unit_role checks the tenant), or null. */
+  unitRoleOf(staff: StaffContext, personId: string, unitId: string): Promise<string | null> {
+    return this.asStaff(staff, async (c) => (await c.query<{ role: string | null }>('select iam.unit_role($1, $2) as role', [personId, unitId])).rows[0]?.role ?? null);
+  }
+
   myMemberships(staff: StaffContext): Promise<{ unitId: string; kind: string; name: string; role: string }[]> {
     return this.asStaff(staff, async (c) => (await c.query(
       `select u.id as "unitId", u.kind, u.name, m.role from iam.membership m join iam.org_unit u on u.id = m.org_unit_id
@@ -307,6 +312,14 @@ export class IamRepository {
     const r = (await this.pool.query<{ outcome: RecoveryOutcome['outcome']; person_id: string | null; subject: string | null }>(
       'select * from iam.finish_recovery($1, $2, $3)', [id, digest, loa])).rows[0]!;
     return { outcome: r.outcome, personId: r.person_id, subject: r.subject };
+  }
+
+  /** Recovery at a counter (R2): the function compares, applies the limits and records the attempt (doc phase-6/08). */
+  async counterRecover(a: { tenantId: string; agentPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean }):
+    Promise<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }> {
+    const r = (await this.pool.query<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }>(
+      'select * from iam.counter_recover($1, $2, $3, $4, $5, $6)', [a.tenantId, a.agentPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch])).rows[0]!;
+    return { outcome: r.outcome, subject: r.subject };
   }
 
   /** Status-page challenges (P3-R2): no person; the functions decide whether a code may be sent and whether it is right. */

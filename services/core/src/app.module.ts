@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module';
 import { MetaModule } from './meta/meta.module';
 import { MetricsController } from './metrics/metrics.controller';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
+import { CasesApiModule } from './modules/cases/cases-api.module';
 import { CasesModule } from './modules/cases/cases.module';
 import { CatalogueModule } from './modules/catalogue/catalogue.module';
 import { ConsentAuditModule } from './modules/consent-audit/consent-audit.module';
@@ -28,6 +29,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     IdentityAccessModule,
     CatalogueModule,
     CasesModule,
+    CasesApiModule,
     AppointmentsModule,
     WalletModule,
     PaymentsModule,

@@ -25,7 +25,7 @@ export class PolicyEngine {
 
   /** Loads, validates (strict) and pre-parses the policies; throws if anything does not validate. */
   static load(dir: string = POLICY_DIR, overrides: { policies?: string; schema?: string } = {}): PolicyEngine {
-    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
     const schema = overrides.schema ?? readFileSync(join(dir, 'civora.cedarschema'), 'utf8');
     const v = cedar.validate({ schema, policies: { staticPolicies: policies }, validationSettings: { mode: 'strict' } });
     if (v.type !== 'success') throw new Error(`policies do not parse: ${JSON.stringify(v.errors).slice(0, 500)}`);
@@ -69,4 +69,80 @@ export class PolicyEngine {
       context: input.mandate ? { actingUnder: ref('Mandate', input.mandate.id) } : {}, entities,
     });
   }
+
+  /**
+   * May this staff member take `action` on this case (P6-SEC2)? The caller gives the facts as the database holds them
+   * now: the staff member's offices (memberships) and actor kinds, the case's office, jurisdiction and assignee.
+   */
+  serviceCaseDecision(input: { action: ServiceCaseAction; staff: StaffFacts; case: ServiceCaseFacts; offices: OfficeFacts[]; assigneeIsMember?: boolean }): Decision {
+    if (!SERVICE_CASE_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const s = input.staff;
+    const c = input.case;
+    // '-' is the tenant of an office the caller did not describe: it belongs to no institution, so FW1 denies.
+    const tenants = new Set([s.tenant, c.tenant, '-', ...input.offices.map((o) => o.tenant)]);
+    const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    const officeIds = new Set([c.office, ...s.memberOf, ...s.supervises]);
+    for (const id of officeIds) {
+      const o = input.offices.find((x) => x.id === id);
+      entities.push({ uid: { type: 'Office', id }, attrs: { tenant: ref('Tenant', o?.tenant ?? '-'), jurisdictions: o?.jurisdictions ?? [] }, parents: [] });
+    }
+    entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
+      tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
+    }, parents: [] });
+    if (c.assignee && c.assignee !== s.id) {
+      entities.push({ uid: { type: 'Officer', id: c.assignee }, attrs: { tenant: ref('Tenant', c.tenant), memberOf: [], supervises: [], actors: [] }, parents: [] });
+    }
+    entities.push({ uid: { type: 'ServiceCase', id: c.id }, attrs: {
+      tenant: ref('Tenant', c.tenant), office: ref('Office', c.office), jurisdiction: c.jurisdiction, ...(c.assignee ? { assignee: ref('Officer', c.assignee) } : {}),
+    }, parents: [] });
+    return this.decide({
+      principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type: 'ServiceCase', id: c.id },
+      context: { assigneeIsMember: input.assigneeIsMember ?? false }, entities,
+    });
+  }
+
+  /**
+   * May this staff member take `action` on an appointment or an office's calendar (Phase 6 week 5)? The caller gives
+   * the facts as the database holds them now: the staff member's offices and actor kinds; the resource's institution and
+   * office, and the institution the office belongs to.
+   */
+  appointmentDecision(input: { action: AppointmentAction; staff: StaffFacts; resource: { id: string; tenant: string; office: string; officeTenant: string } }): Decision {
+    if (!APPOINTMENT_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    return this.officeScoped(input.action, input.staff, input.action === 'calendar:configure' ? 'OfficeCalendar' : 'Appointment', input.resource);
+  }
+
+  /**
+   * May this staff member see an office's figures, or its work per officer (Phase 6 weeks 7-8, P6-F9)? The facts as
+   * the database holds them now: the staff member's offices and actor kinds; the office and its institution.
+   */
+  figuresDecision(input: { action: FiguresAction; staff: StaffFacts; office: { id: string; tenant: string } }): Decision {
+    if (!FIGURES_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const o = input.office;
+    return this.officeScoped(input.action, input.staff, 'OfficeFigures', { id: `figures-${o.id}`, tenant: o.tenant, office: o.id, officeTenant: o.tenant });
+  }
+
+  /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
+  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures', r: { id: string; tenant: string; office: string; officeTenant: string }): Decision {
+    const tenants = new Set([s.tenant, r.tenant, r.officeTenant, '-']);
+    const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    // Only the resource's office needs its facts; the caller's other offices matter by identity alone.
+    for (const id of new Set([r.office, ...s.memberOf, ...s.supervises])) {
+      entities.push({ uid: { type: 'Office', id }, attrs: { tenant: ref('Tenant', id === r.office ? r.officeTenant : '-'), jurisdictions: [] }, parents: [] });
+    }
+    entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
+      tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
+    }, parents: [] });
+    entities.push({ uid: { type, id: r.id }, attrs: { tenant: ref('Tenant', r.tenant), office: ref('Office', r.office) }, parents: [] });
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action, resource: { type, id: r.id }, context: { assigneeIsMember: false }, entities });
+  }
 }
+
+export const SERVICE_CASE_ACTIONS = ['servicecase:view', 'servicecase:act', 'servicecase:validate', 'servicecase:claim', 'servicecase:assign'] as const;
+export type ServiceCaseAction = typeof SERVICE_CASE_ACTIONS[number];
+export interface StaffFacts { id: string; tenant: string; memberOf: string[]; supervises: string[]; actors: string[] }
+export interface ServiceCaseFacts { id: string; tenant: string; office: string; jurisdiction: string; assignee: string | null }
+export interface OfficeFacts { id: string; tenant: string; jurisdictions: string[] }
+export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'calendar:configure'] as const;
+export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];
+export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
+export type FiguresAction = typeof FIGURES_ACTIONS[number];

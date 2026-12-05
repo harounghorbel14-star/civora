@@ -87,6 +87,23 @@
         ],
         "type": "object"
       },
+      "AssignDto": {
+        "properties": {
+          "assignee": {
+            "description": "The member of the office to assign the case to (supervisor); omitted: the caller claims it (officer)",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "description": "The case version the caller read: a changed case answers 409",
+            "example": 3,
+            "type": "number"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "AuthenticatorDto": {
         "properties": {
           "createdAt": {
@@ -138,6 +155,109 @@
         ],
         "type": "object"
       },
+      "BookDto": {
+        "properties": {
+          "caseId": {
+            "description": "One of the citizen's open cases handled at this office",
+            "type": "string"
+          },
+          "slotId": {
+            "description": "A slot from GET /v1/offices/{officeId}/slots",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slotId"
+        ],
+        "type": "object"
+      },
+      "CalendarDto": {
+        "properties": {
+          "active": {
+            "example": true,
+            "type": "boolean"
+          },
+          "capacity": {
+            "description": "Places per slot (counters), 1 to 100",
+            "example": 2,
+            "type": "number"
+          },
+          "closedDates": {
+            "description": "The office's own closures (YYYY-MM-DD); the country pack's public holidays are added",
+            "example": [
+              "2026-12-24"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expectedVersion": {
+            "description": "The calendar version the caller read (0 for a new calendar): a changed calendar answers 409",
+            "example": 1,
+            "type": "number"
+          },
+          "horizonDays": {
+            "description": "How many days ahead people can book, 1 to 90",
+            "example": 30,
+            "type": "number"
+          },
+          "hours": {
+            "description": "Opening hours by ISO day of the week (\"1\" Monday to \"7\" Sunday): at most four ranges a day, in order, in the cell's time zone",
+            "example": {
+              "1": [
+                [
+                  "08:30",
+                  "12:30"
+                ],
+                [
+                  "14:00",
+                  "16:00"
+                ]
+              ],
+              "2": [
+                [
+                  "08:30",
+                  "12:30"
+                ]
+              ]
+            },
+            "type": "object"
+          },
+          "maxPerPerson": {
+            "description": "Upcoming appointments one person may hold at the office, 1 to 5; default 1",
+            "example": 1,
+            "type": "number"
+          },
+          "minNoticeMinutes": {
+            "description": "Notice needed to book or move, 0 to 10080 minutes; default 0",
+            "example": 120,
+            "type": "number"
+          },
+          "name": {
+            "description": "The office's name in ar, fr and en",
+            "example": {
+              "ar": "مكتب اصطناعي",
+              "en": "Synthetic office",
+              "fr": "Bureau synthétique"
+            },
+            "type": "object"
+          },
+          "slotMinutes": {
+            "description": "Length of a slot, 5 to 240 minutes",
+            "example": 15,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "hours",
+          "slotMinutes",
+          "capacity",
+          "horizonDays"
+        ],
+        "type": "object"
+      },
       "Challenge": {
         "properties": {
           "challengeId": {
@@ -157,27 +277,26 @@
       },
       "ChangeDto": {
         "properties": {
-          "channel": {
+          "expectedVersion": {
+            "description": "The appointment version the caller read: a changed appointment answers 409",
+            "example": 1,
+            "type": "number"
+          },
+          "slotId": {
+            "description": "Move to this slot of the same office",
+            "type": "string"
+          },
+          "state": {
+            "description": "Staff, once the time has come",
             "enum": [
-              "email",
-              "phone"
+              "attended",
+              "no-show"
             ],
-            "type": "string"
-          },
-          "expiresAt": {
-            "description": "The code sent to the new address or number works until then",
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "channel",
-          "expiresAt"
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -332,6 +451,61 @@
         ],
         "type": "object"
       },
+      "CounterRecoveryBody": {
+        "properties": {
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The identity document checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The address the person gives; the new activation link goes there",
+            "example": "person@example.invalid",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "CounterRecoveryDto": {
+        "properties": {
+          "outcome": {
+            "description": "not-matched does not say whether an account exists",
+            "enum": [
+              "recovered",
+              "not-matched",
+              "limited"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CreateMandate": {
         "properties": {
           "expiresAt": {
@@ -464,6 +638,25 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DocumentUploadDto": {
+        "properties": {
+          "documentCode": {
+            "description": "A document of the case type (GET /v1/case-types, `documents`)",
+            "example": "id-card",
+            "type": "string"
+          },
+          "file": {
+            "description": "PDF, JPEG or PNG, at most 10 MB, recognised by content. Scanned for malware before anything is stored",
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentCode",
+          "file"
+        ],
         "type": "object"
       },
       "EnrolRequest": {
@@ -1149,57 +1342,89 @@
         ],
         "type": "object"
       },
-      "OfficeDto": {
+      "OfferingDto": {
         "properties": {
-          "address": {
-            "description": "{ ar, fr, en? }",
-            "type": "object"
-          },
-          "code": {
-            "description": "Lower case, digits and hyphens",
-            "example": "tunis-civil-status-1",
-            "type": "string"
-          },
-          "governorate": {
-            "example": "Tunis",
-            "type": "string"
-          },
-          "hours": {
-            "description": "Opening hours as the source states them: { ar, fr, en? }",
-            "type": "object"
+          "active": {
+            "example": true,
+            "type": "boolean"
           },
           "institution": {
-            "description": "{ ar, fr, en? }",
+            "description": "The institution's name in ar, fr and en",
+            "example": {
+              "ar": "بلدية اصطناعية",
+              "en": "Synthetic municipality",
+              "fr": "Commune synthétique"
+            },
             "type": "object"
+          }
+        },
+        "required": [
+          "institution",
+          "active"
+        ],
+        "type": "object"
+      },
+      "OfficeDto": {
+        "properties": {
+          "active": {
+            "example": true,
+            "type": "boolean"
           },
-          "last_verified_on": {
-            "format": "date",
-            "type": "string"
-          },
-          "latitude": {
-            "description": "With longitude, inside Tunisia",
-            "type": "number"
-          },
-          "longitude": {
-            "type": "number"
+          "jurisdictions": {
+            "description": "The jurisdictions it serves; within an institution, one active office per jurisdiction",
+            "example": [
+              "TN-11",
+              "TN-12"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "name": {
-            "description": "{ ar, fr, en? }",
+            "description": "The office's name in ar, fr and en",
+            "example": {
+              "ar": "مكتب اصطناعي",
+              "en": "Synthetic office",
+              "fr": "Bureau synthétique"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "jurisdictions",
+          "active"
+        ],
+        "type": "object"
+      },
+      "OpenCaseDto": {
+        "properties": {
+          "caseType": {
+            "example": "CT-TN-CIV-BIRTH-EXTRACT",
+            "type": "string"
+          },
+          "intake": {
+            "additionalProperties": true,
+            "description": "The intake form, valid against the case type's intake schema (GET /v1/case-types)",
             "type": "object"
           },
-          "source_id": {
-            "description": "The registered source that lists this office",
+          "jurisdiction": {
+            "description": "Where the applicant applies: the case goes to the institution's office for this jurisdiction (P6-F3)",
+            "example": "TN-11",
+            "type": "string"
+          },
+          "tenantId": {
+            "description": "The institution (tenant) that offers the case type (GET /v1/case-offerings)",
+            "example": "6f1c2c5e-3a43-4d8e-9c55-2b7f0d1e9a10",
             "type": "string"
           }
         },
         "required": [
-          "code",
-          "name",
-          "institution",
-          "governorate",
-          "address",
-          "source_id",
-          "last_verified_on"
+          "tenantId",
+          "caseType",
+          "jurisdiction",
+          "intake"
         ],
         "type": "object"
       },
@@ -1651,6 +1876,34 @@
         "required": [
           "uri",
           "idx"
+        ],
+        "type": "object"
+      },
+      "TransitionDto": {
+        "properties": {
+          "expectedVersion": {
+            "description": "The case version the caller read: a changed case answers 409",
+            "example": 2,
+            "type": "number"
+          },
+          "note": {
+            "description": "Staff only, internal: never shown to the applicant. 1 to 2000 characters",
+            "type": "string"
+          },
+          "reasonCode": {
+            "description": "Required by correction and rejection transitions (F5, F6)",
+            "example": "illegible-document",
+            "type": "string"
+          },
+          "transition": {
+            "description": "A transition of the case type, available from the current state to the caller",
+            "example": "request-correction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transition",
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -2309,6 +2562,396 @@
         ]
       }
     },
+    "/v1/appointment-offices": {
+      "get": {
+        "operationId": "AppointmentOfficesController_offices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenantId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Offices taking appointments, with opening hours, slot length, places per slot and booking rules (P6-D4). Public: no personal data",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/appointments": {
+      "post": {
+        "operationId": "AppointmentsController_book",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Book a place at an office, possibly for one of the caller's open cases there (citizens; P6-F7). 409 when the time is full",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}": {
+      "delete": {
+        "operationId": "AppointmentsController_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for staff",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "enum": [
+                "applicant-request",
+                "office-unavailable",
+                "duplicate",
+                "other"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel an appointment: the applicant, or the office's staff with a reason. The place is free again",
+        "tags": [
+          "appointments"
+        ]
+      },
+      "get": {
+        "operationId": "AppointmentsController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An appointment: the applicant, or staff of its office",
+        "tags": [
+          "appointments"
+        ]
+      },
+      "patch": {
+        "operationId": "AppointmentsController_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move an appointment to another time of the same office (the applicant or the office's staff), or record attendance (staff)",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/case-offerings": {
+      "get": {
+        "operationId": "CaseTypesController_offerings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Which institution (tenant) accepts which case type",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/case-offices": {
+      "get": {
+        "operationId": "CaseTypesController_offices",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenantId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Offices of the institutions and the jurisdictions each serves (P6-F3). Public: names and codes only",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/case-types": {
+      "get": {
+        "operationId": "CaseTypesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Case types of the country pack: intake schema, documents, states, transitions, reason codes, deadline (P6-D3, P6-F1)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases": {
+      "post": {
+        "operationId": "CasesController_open",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenCaseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A citizen opens a case with an institution (P6-D2); the intake is validated against the case type's schema (P6-F1)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}": {
+      "get": {
+        "operationId": "CasesController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A case: the applicant sees public statuses and reasons; the tenant's staff see state, intake and the audited history",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/documents": {
+      "post": {
+        "operationId": "CasesController_addDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentUploadDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The applicant adds a document the case type lists, while the case is submitted or waiting for them (P6-F2). Scanned for malware first, fail closed (P6-SEC4): 503 when the scan cannot run, 422 when the file is refused (recorded in the history, not stored), 415 when it is not a PDF, JPEG or PNG",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/documents/{documentId}": {
+      "get": {
+        "operationId": "CasesController_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A document of a case, decrypted and checked against its recorded SHA-256, as an attachment: the applicant, or staff who may see the case",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/cases/{id}/transitions": {
+      "post": {
+        "operationId": "CasesController_transition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One step of the workflow (P6-A2): checked by the engine and the database, recorded as a hash-chained event with an outbox entry (P6-SEC5, P6-A3)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/v1/catalogue/keys": {
       "get": {
         "operationId": "CatalogueController_keys",
@@ -2900,6 +3543,26 @@
         ]
       }
     },
+    "/v1/me/appointments": {
+      "get": {
+        "operationId": "AppointmentsController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's appointments, the next first (citizens)",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
     "/v1/me/authenticators": {
       "get": {
         "operationId": "listMyAuthenticators",
@@ -3006,6 +3669,26 @@
         "summary": "Remove one of your authenticators; refused if you could no longer sign in",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/v1/me/cases": {
+      "get": {
+        "operationId": "CasesController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The citizen's own cases, newest first (P6-API4)",
+        "tags": [
+          "cases"
         ]
       }
     },
@@ -3186,6 +3869,79 @@
         "summary": "Your roles in the branches and teams of your institution",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/me/notifications": {
+      "get": {
+        "operationId": "NotificationsController_mine",
+        "parameters": [
+          {
+            "description": "Language of the texts; default ar",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ar",
+                "fr",
+                "en"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "1 to 200; default 50",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's notifications, newest first, with whether the e-mail and SMS for each were sent (citizens)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark one of the caller's notifications as read (citizens)",
+        "tags": [
+          "notifications"
         ]
       }
     },
@@ -3406,6 +4162,53 @@
         "summary": "Offices (office locator), optionally by governorate",
         "tags": [
           "catalogue"
+        ]
+      }
+    },
+    "/v1/offices/{officeId}/slots": {
+      "get": {
+        "operationId": "AppointmentOfficesController_slots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "First local day, YYYY-MM-DD; default today in the cell's time zone",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "1 to 31; default 7",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bookable times of an office, with the places left (P6-API3, P6-F7)",
+        "tags": [
+          "appointments"
         ]
       }
     },
@@ -4551,6 +5354,367 @@
         "summary": "{id}:revoke — revoke one of your credentials (reason holder-request or lost-device); final",
         "tags": [
           "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/cases/{id}:assign": {
+      "post": {
+        "operationId": "WorkspaceCasesController_assign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/counter-recoveries": {
+      "post": {
+        "operationId": "recoverAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterRecoveryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterRecoveryDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role recovery-agent"
+          },
+          "503": {
+            "description": "Recovery at a counter is not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recover a citizen's account after checking an identity document in person (agents, recent sign-in)",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/v1/workspace/dashboard": {
+      "get": {
+        "operationId": "WorkspaceCasesController_dashboard",
+        "parameters": [
+          {
+            "description": "The period, 1 to 365 days back from now (default 30)",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Figures of the caller's offices over the last days: open cases by state, received, closed, processing time, deadlines met, reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/notifications": {
+      "get": {
+        "operationId": "NotificationsController_office",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ar",
+                "fr",
+                "en"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Alerts of the offices the caller supervises: cases past their deadline (supervisors)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/workspace/offerings/{caseType}": {
+      "put": {
+        "operationId": "OfferingsController_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferingDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Offer a case type of the pack in this tenant, or stop offering it (tenant administrator)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{officeId}/appointments": {
+      "get": {
+        "operationId": "WorkspaceAppointmentsController_day",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Local day, YYYY-MM-DD; default today",
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An office's appointments on a day, for its staff",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{officeId}/calendar": {
+      "put": {
+        "operationId": "WorkspaceAppointmentsController_setCalendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "officeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set an office's calendar: opening hours, slot length, places per slot, horizon, notice, closures (the institution's administrator or the office's supervisor; P6-DB5)",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/v1/workspace/offices/{unitId}": {
+      "put": {
+        "operationId": "OfferingsController_setOffice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unitId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfficeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Declare an organisation unit as an office and the jurisdictions it serves, or close it (tenant administrator, P6-F3)",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/queues": {
+      "get": {
+        "operationId": "WorkspaceCasesController_queue",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "enum": [
+                "officer",
+                "supervisor",
+                "applicant"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "overdue: past the deadline with the clock running (P6-F4)",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mine",
+                "unassigned",
+                "overdue",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "officeId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open cases of the caller's offices waiting in a queue, earliest deadline first; filter mine, unassigned, overdue or all (P6-F3, P6-F4)",
+        "tags": [
+          "cases"
         ]
       }
     }

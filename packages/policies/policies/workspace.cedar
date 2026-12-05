@@ -1,0 +1,93 @@
+// Government Workspace (Phase 6, P6-SEC2). Evaluated in process before every staff read or change of a case;
+// row-level security and the cases functions check the same facts again in the database (defence in depth).
+
+// W1: staff see the cases of the offices they belong to or supervise.
+@id("W1-view-own-offices")
+permit (principal is Officer, action == Action::"servicecase:view", resource is ServiceCase)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// W2: an officer takes a step only on a case assigned to them, in an office they belong to.
+@id("W2-act-when-assigned")
+permit (principal is Officer, action == Action::"servicecase:act", resource is ServiceCase)
+when {
+  principal.actors.contains("officer") &&
+  principal.memberOf.contains(resource.office) &&
+  resource has assignee && resource.assignee == principal
+};
+
+// W3: a supervisor validates (supervisor transitions) the cases of the offices they supervise.
+@id("W3-validate-supervised-offices")
+permit (principal is Officer, action == Action::"servicecase:validate", resource is ServiceCase)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// W4: an officer claims an unassigned case of their office.
+@id("W4-claim-unassigned")
+permit (principal is Officer, action == Action::"servicecase:claim", resource is ServiceCase)
+when {
+  principal.actors.contains("officer") &&
+  principal.memberOf.contains(resource.office) &&
+  !(resource has assignee)
+};
+
+// W5: a supervisor assigns a case of an office they supervise to a member of that office.
+@id("W5-assign-within-office")
+permit (principal is Officer, action == Action::"servicecase:assign", resource is ServiceCase)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) && context.assigneeIsMember };
+
+// FW1: nothing crosses institutions.
+@id("FW1-tenant-isolation")
+forbid (principal is Officer, action, resource is ServiceCase)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+// FW2: an office handles only the jurisdictions it serves: a misrouted case is not processed there.
+@id("FW2-jurisdiction")
+forbid (principal is Officer, action, resource is ServiceCase)
+when { !resource.office.jurisdictions.contains(resource.jurisdiction) }
+unless { action == Action::"servicecase:view" };
+
+// ---- Appointments (Phase 6 week 5). The database checks the same office again (appointments.staff_of). ----
+
+// WA1: staff see the appointments of the offices they belong to or supervise.
+@id("WA1-view-office-appointments")
+permit (principal is Officer, action == Action::"appointment:view", resource is Appointment)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// WA2: an officer of the office, or a supervisor of it, moves or cancels an appointment and records attendance.
+@id("WA2-manage-office-appointments")
+permit (principal is Officer, action == Action::"appointment:manage", resource is Appointment)
+when {
+  (principal.actors.contains("officer") && principal.memberOf.contains(resource.office)) ||
+  (principal.actors.contains("supervisor") && principal.supervises.contains(resource.office))
+};
+
+// WA3: a supervisor of the office sets its calendar. The institution's administrator also may; that is checked
+// outside Cedar, as for offices and offerings.
+@id("WA3-configure-supervised-calendar")
+permit (principal is Officer, action == Action::"calendar:configure", resource is OfficeCalendar)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// FWA1, FWA2: nothing crosses institutions.
+@id("FWA1-appointment-tenant-isolation")
+forbid (principal is Officer, action, resource is Appointment)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+@id("FWA2-calendar-tenant-isolation")
+forbid (principal is Officer, action, resource is OfficeCalendar)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+// ---- Office figures (Phase 6 weeks 7-8). The database shows the same offices' cases only (row-level security). ----
+
+// WD1: staff see the figures of the offices they belong to or supervise: the offices whose cases they see (W1).
+@id("WD1-view-office-figures")
+permit (principal is Officer, action == Action::"figures:view", resource is OfficeFigures)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// WD2: the work of each officer of an office is for the office's supervisors.
+@id("WD2-workload-for-supervisors")
+permit (principal is Officer, action == Action::"figures:workload", resource is OfficeFigures)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// FWD1: nothing crosses institutions.
+@id("FWD1-figures-tenant-isolation")
+forbid (principal is Officer, action, resource is OfficeFigures)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };

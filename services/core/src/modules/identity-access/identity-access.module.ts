@@ -8,7 +8,7 @@ import { IdentityGuard } from './identity.guard';
 import { IamRepository } from './iam.repository';
 import { MandatesController } from './mandates.controller';
 import { MeController } from './me.controller';
-import { KeycloakAccountDirectory, KeycloakAdmin, KeycloakCitizenDirectory, KeycloakContactDirectory, KeycloakRecoveryDirectory, KeycloakStaffDirectory, loadAdminConfig, loadInvitationConfig, loadProvisionerConfig } from './keycloak-admin';
+import { KeycloakAccountDirectory, KeycloakAdmin, KeycloakCitizenDirectory, KeycloakContactDirectory, KeycloakCounterDirectory, KeycloakRecoveryDirectory, KeycloakStaffDirectory, loadAdminConfig, loadInvitationConfig, loadProvisionerConfig } from './keycloak-admin';
 import { InvitationsController, type InvitationsDeps, MyMembershipsController, OrgUnitsController } from './org.controller';
 import { AccountSecurity, loadStepUpMaxAge } from './account-security';
 import { AuthenticatorsController, SessionsController } from './account-security.controller';
@@ -22,13 +22,15 @@ import { contextNotices, securityNotices, signInNotices } from './security-notic
 import { loadPollSeconds, SignInEventsService, SignInEventWatcher } from './signin-events';
 import { AdaptiveControls, loadAdaptiveConfig } from './adaptive-context';
 import { RecoveryController } from './recovery.controller';
+import { CounterRecovery } from './counter-recovery';
+import { CounterRecoveryController } from './counter-recovery.controller';
 import { ContactDetails, ContactRecovery, loadRecoveryLinkOrigin } from './contact-details';
 import { ContactDetailsController, ContactRecoveryController } from './contact-details.controller';
 import { StatusAccessController } from './status-access.controller';
 import { loadOidcConfig, TokenVerifier } from './token-verifier';
-import { PERSON_CONTACTS } from './tokens';
+import { IamStaffDirectory, type StaffDirectory } from './staff-directory';
 import { DirectoryPersonContacts, type PersonContacts } from './person-contacts';
-import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, POLICY_ENGINE, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
+import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, COUNTER_RECOVERY, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
 
 /**
  * Bounded context: identity-access (Phase 3: citizen and staff accounts, profile, mandates, organisation, identity links).
@@ -38,7 +40,7 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
   imports: [IntegrationsModule, CasesModule],
   controllers: [MeController, MandatesController, RegistrationsController, SessionsController, AuthenticatorsController, OrgUnitsController,
     MyMembershipsController, InvitationsController, IdentityLinksController, StatusAccessController, RecoveryController, ContactDetailsController,
-    ContactRecoveryController],
+    ContactRecoveryController, CounterRecoveryController],
   providers: [
     { provide: TOKEN_VERIFIER, useFactory: (): TokenVerifier => new TokenVerifier(loadOidcConfig()) },
     {
@@ -147,10 +149,10 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
     {
       // Customer status page: needs the case directory (cases module), e-mail (integrations module) and the database.
       provide: STATUS_ACCESS,
-      inject: [IAM_REPOSITORY, CASE_STATUS_DIRECTORY, MESSAGING],
-      useFactory: (repo: IamRepository | null, directory: CaseStatusDirectory | null, messaging: MessagingChannel | null): StatusAccess | null =>
+      inject: [IAM_REPOSITORY, CASE_STATUS_DIRECTORY, MESSAGING, PERSON_CONTACTS],
+      useFactory: (repo: IamRepository | null, directory: CaseStatusDirectory | null, messaging: MessagingChannel | null, contacts: PersonContacts | null): StatusAccess | null =>
         repo && directory && messaging ? new StatusAccess({
-          directory, messaging,
+          directory, messaging, contacts,
           challenges: { create: (...a) => repo.createStatusChallenge(...a), verify: (...a) => repo.verifyStatusChallenge(...a) },
           log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'status-access', ...entry }) + '\n'),
         }) : null,
@@ -167,6 +169,21 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
           eid, digestKey, messaging, directory: new KeycloakRecoveryDirectory(cfg),
           attempts: { start: (...a) => repo.startRecovery(...a), claim: (...a) => repo.claimRecovery(...a), finish: (...a) => repo.finishRecovery(...a) },
           log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'account-recovery', ...entry }) + '\n'),
+        });
+      },
+    },
+    {
+      // Recovery at a counter (R2, doc phase-6/08): the citizens provisioner, the digest key, e-mail for the notice.
+      provide: COUNTER_RECOVERY,
+      inject: [IAM_REPOSITORY, MESSAGING],
+      useFactory: (repo: IamRepository | null, messaging: MessagingChannel | null): CounterRecovery | null => {
+        const digestKey = loadIdentityDigestKey();
+        const cfg = loadProvisionerConfig();
+        if (!repo || !digestKey || !cfg) return null;
+        return new CounterRecovery({
+          directory: new KeycloakCounterDirectory(cfg), reset: new KeycloakRecoveryDirectory(cfg), messaging, digestKey,
+          record: (a) => repo.counterRecover(a),
+          log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'counter-recovery', ...entry }) + '\n'),
         });
       },
     },
@@ -217,13 +234,19 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
         return repo && cfg ? new DirectoryPersonContacts(repo, new KeycloakAccountDirectory(new KeycloakAdmin(cfg))) : null;
       },
     },
+    {
+      // A staff member's units and roles, for the case engine's office rules (public API; Phase 6, P6-SEC2).
+      provide: STAFF_DIRECTORY,
+      inject: [IAM_REPOSITORY],
+      useFactory: (repo: IamRepository | null): StaffDirectory | null => (repo ? new IamStaffDirectory(repo) : null),
+    },
     IdentityGuard,
     StepUpGuard,
   ],
   // Other modules (the wallet) put the guard on their routes (public-api.ts). Nest builds a guard in the module of the
   // controller that uses it, so the guard's own dependencies are exported with it; nothing else may use them there.
   // StepUpGuard and STEP_UP_MAX_AGE: other modules' controllers use RequireStepUp (guards are built in the controller's module).
-  exports: [IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS],
+  exports: [IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS, STAFF_DIRECTORY, POLICY_ENGINE],
 })
 export class IdentityAccessModule implements OnApplicationShutdown {
   constructor(@Inject(IAM_REPOSITORY) private readonly repo: IamRepository | null) {}

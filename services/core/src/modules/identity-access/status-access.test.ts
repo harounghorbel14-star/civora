@@ -90,4 +90,36 @@ describe('customer status page (P3-R2)', () => {
     assert.notDeepEqual(codeDigest('a', '123456'), codeDigest('b', '123456'));
     assert.equal(referenceDigest('X').length, 32);
   });
+  it('a case of the engine: the code goes to the applicant\'s e-mail, looked up after the answer; no contact, no code, same answer', async () => {
+    const sent: { to: string }[] = [];
+    const logs: string[] = [];
+    let lookups = 0;
+    const ENGINE = { reference: 'AB12-CD34-EF56', institution: 'بلدية اصطناعية', status: 'received' as const, since: '2026-12-03', contactEmail: '', contactPhone: '',
+      applicantPersonId: '11111111-1111-4111-8111-111111111111', institutionNames: { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' } };
+    const NOBODY = { ...ENGINE, reference: 'AB12-CD34-EF57', applicantPersonId: '22222222-2222-4222-8222-222222222222' };
+    const codes = new Map<string, Buffer>();
+    const svc = new StatusAccess({
+      directory: { find: async (r) => ({ [ENGINE.reference]: ENGINE, [NOBODY.reference]: NOBODY })[r] ?? null },
+      messaging: { registration: { port: 'MessagingChannel', provider: 'fake', registerEntry: 'M-02', integrationClass: 3 }, mode: 'simulated', send: async (m) => { sent.push(m); } },
+      contacts: { contactOf: async (id) => { lookups++; return id === ENGINE.applicantPersonId ? { email: 'applicant@synthetic.invalid' } : null; } },
+      challenges: { create: async (id, _ref, code, deliverable) => { codes.set(id, code); return deliverable; }, verify: async (id, _ref, code) => !!codes.get(id)?.equals(code) },
+      log: (e) => logs.push(JSON.stringify(e)),
+    });
+    const a = await svc.start(ENGINE.reference.toLowerCase(), 'fr', 'c1');
+    assert.equal(lookups, 0, 'the contact is not looked up before the answer');
+    await flush();
+    await flush();
+    assert.equal(lookups, 1);
+    assert.equal(sent.at(-1)!.to, 'applicant@synthetic.invalid');
+    const b = await svc.start(NOBODY.reference, 'fr', 'c2');
+    await flush();
+    await flush();
+    assert.deepEqual(Object.keys(a!).sort(), Object.keys(b!).sort());
+    assert.equal(sent.length, 1, 'no contact on file: no code');
+    assert.ok(logs.some((l) => l.includes('no contact on file')));
+    assert.equal(await svc.start(ENGINE.reference, 'fr', 'c3', 'sms').then(() => flush()).then(() => sent.length), 1, 'no phone for an engine case: SMS sends nothing');
+    const code = /\b(\d{6})\b/.exec((sent[0] as unknown as { text: string }).text)![1]!;
+    const shown = await svc.verify(a!.challengeId, ENGINE.reference, code);
+    assert.deepEqual(shown, { reference: ENGINE.reference, institution: ENGINE.institution, institutionNames: ENGINE.institutionNames, status: 'received', since: '2026-12-03' });
+  });
 });

@@ -14,7 +14,8 @@
     "openapi:check": "node dist/scripts/generate-openapi.js openapi/.generated.json && node -e \"const a=require('fs').readFileSync('openapi/core.openapi.json','utf8'),b=require('fs').readFileSync('openapi/.generated.json','utf8');if(a!==b){console.error('OpenAPI contract out of date: run pnpm openapi');process.exit(1)}\" && node scripts/validate-openapi.mjs openapi/core.openapi.json",
     "migrate": "node-pg-migrate up --migrations-dir migrations --migration-file-language sql --migrations-table schema_migrations --check-order",
     "migrate:down": "node-pg-migrate down 1 --migrations-dir migrations --migration-file-language sql --migrations-table schema_migrations --check-order",
-    "openapi:validate": "node scripts/validate-openapi.mjs openapi/core.openapi.json"
+    "openapi:validate": "node scripts/validate-openapi.mjs openapi/core.openapi.json",
+    "load:test": "node dist/src/tools/load-test.js"
   },
   "dependencies": {
     "@civora/country-packs": "workspace:*",

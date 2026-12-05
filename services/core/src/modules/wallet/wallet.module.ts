@@ -1,5 +1,4 @@
 import { Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { Pool } from 'pg';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { IdentityAccessModule, PERSON_CONTACTS, type PersonContacts } from '../identity-access/public-api';
 import { CatalogueModule, SERVICE_PAGES, type ServicePages } from '../catalogue/public-api';
@@ -16,6 +15,7 @@ import { Verification } from './verification';
 import { IssuerSigners, loadOfficerTenant, loadWalletConfig } from './wallet.config';
 import { WalletRepository } from './wallet.repository';
 import { ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } from './tokens';
+import { resilientPool } from '../../common/pg-pool';
 
 /**
  * Bounded context: wallet (Phase 4: verifiable credentials; docs phase-4/00..03).
@@ -32,7 +32,7 @@ import { ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } 
       provide: WALLET_REPOSITORY,
       inject: [APP_CONFIG],
       useFactory: (cfg: AppConfig): WalletRepository | null =>
-        cfg.databaseUrl ? new WalletRepository(new Pool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 })) : null,
+        cfg.databaseUrl ? new WalletRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'wallet')) : null,
     },
     {
       // The issuer endpoints: on only with WALLET_PUBLIC_URL and the HSM module configured (wallet.config.ts).

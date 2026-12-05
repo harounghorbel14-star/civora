@@ -308,6 +308,10 @@
         "description": "Public-sector officer (Government track)"
       },
       {
+        "name": "recovery-agent",
+        "description": "Recovers a citizen's account at a counter after checking an identity document in person (Phase 3 R2, doc phase-6/08). An institution's agents only, after a recent sign-in (checked by the core)"
+      },
+      {
         "name": "catalogue-editor",
         "description": "Services directory (Phase 5): writes drafts, registers sources and offices, decides readers' error reports. The cell operator's staff only (checked by the core)"
       },

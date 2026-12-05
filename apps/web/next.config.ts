@@ -6,7 +6,10 @@ const allowedOrigins = (process.env.SERVER_ACTION_ORIGINS ?? '').split(',').map(
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  experimental: { serverActions: { allowedOrigins, bodySizeLimit: '64kb' } },
+  // Server actions carry forms only (64 KB). A case document (at most 10 MB, P6-F2) goes to a route handler; the proxy
+  // reads a request body up to this size, so a 10 MB file with its multipart envelope must fit (a larger body is cut
+  // short, and the core refuses anything over 10 MB in any case).
+  experimental: { serverActions: { allowedOrigins, bodySizeLimit: '64kb' }, proxyClientMaxBodySize: '11mb' },
   async headers() {
     return [{
       source: '/:path*',

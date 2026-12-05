@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { dirOf, isLang, LANGS, LOCALES, type Lang } from '@/lib/locales';
 import { describeScopes, translator } from '@/lib/messages';
+import { pageTitle } from '@/lib/titles';
 import { formatDate } from '@civora/i18n';
 import { config, core, currentSession } from '@/server/context';
 import { signOut, stopActing } from './actions';
@@ -11,6 +13,14 @@ import './globals.css';
 const NATIVE: Record<Lang, string> = { ar: 'العربية', fr: 'Français', en: 'English' };
 
 export const dynamic = 'force-dynamic';
+
+/** Every page has a title (WCAG 2.2 SC 2.4.2): its section's heading and the app's name, in the page's language. */
+export async function generateMetadata({ params }: { params: Promise<{ lang: string }> }): Promise<Metadata> {
+  const { lang } = await params;
+  if (!isLang(lang)) return {};
+  const path = (await headers()).get('x-pathname') ?? `/${lang}`;
+  return { title: pageTitle(translator(lang), path) };
+}
 
 export default async function LangLayout({ children, params }: { children: ReactNode; params: Promise<{ lang: string }> }) {
   const { lang } = await params;
@@ -30,8 +40,10 @@ export default async function LangLayout({ children, params }: { children: React
     ? (session ? [['', 'nav.home'], ['verifier', 'nav.verifier']] : [['', 'nav.home']])
     : mode === 'editor'
       ? (session ? [['', 'nav.home'], ['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] : [['', 'nav.home']])
+    : mode === 'workspace'
+      ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['workspace/appointments', 'nav.officeAppointments'], ['workspace/recovery', 'nav.counterRecovery'], ['security', 'nav.security']] : [['', 'nav.home']])
     : session
-      ? [['', 'nav.home'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
+      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['appointments', 'nav.appointments'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ['status', 'nav.status'], ['services/search', 'nav.services']]
       : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}

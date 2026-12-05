@@ -1,0 +1,427 @@
+{
+  "code": "CT-TN-SYN-PUBLIC-EVENT",
+  "version": "0.1.0",
+  "status": "synthetic-development-only",
+  "provenance": "SYNTHETIC EXAMPLE for the acceptance test of configuration over code only (Phase 6 AC1, doc phase-6/08). It is not part of any country pack: the test writes it into a temporary copy of the pack. States, documents, reasons and deadline are illustrative; no official source, no institution.",
+  "title": {
+    "ar": "ترخيص في تنظيم حدث عمومي (مثال اصطناعي)",
+    "fr": "Autorisation d’un événement public (exemple synthétique)",
+    "en": "Authorisation of a public event (synthetic example)"
+  },
+  "catalogueService": null,
+  "intake": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "organiserName",
+      "eventName",
+      "kind",
+      "eventDate",
+      "venue",
+      "expectedAttendance",
+      "outdoor"
+    ],
+    "properties": {
+      "organiserName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "eventName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "kind": {
+        "enum": [
+          "cultural",
+          "sporting",
+          "community"
+        ]
+      },
+      "eventDate": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "maxLength": 10
+      },
+      "venue": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 200
+      },
+      "expectedAttendance": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000
+      },
+      "outdoor": {
+        "type": "boolean"
+      },
+      "amplifiedSound": {
+        "type": "boolean"
+      }
+    }
+  },
+  "documents": [
+    {
+      "code": "event-plan",
+      "label": {
+        "ar": "مخطط الحدث",
+        "fr": "Plan de l’événement",
+        "en": "Event plan"
+      },
+      "required": true
+    },
+    {
+      "code": "organiser-id",
+      "label": {
+        "ar": "وثيقة هوية المنظّم",
+        "fr": "Pièce d’identité de l’organisateur",
+        "en": "Organiser’s identity document"
+      },
+      "required": true
+    },
+    {
+      "code": "insurance-certificate",
+      "label": {
+        "ar": "شهادة تأمين",
+        "fr": "Attestation d’assurance",
+        "en": "Insurance certificate"
+      },
+      "required": false
+    }
+  ],
+  "states": [
+    {
+      "code": "submitted",
+      "label": {
+        "ar": "مودَع",
+        "fr": "Déposée",
+        "en": "Submitted"
+      },
+      "kind": "open",
+      "publicStatus": "received"
+    },
+    {
+      "code": "screening",
+      "label": {
+        "ar": "قيد الفرز",
+        "fr": "En vérification",
+        "en": "Being screened"
+      },
+      "kind": "open",
+      "publicStatus": "in-analysis"
+    },
+    {
+      "code": "correction-requested",
+      "label": {
+        "ar": "في انتظار تصحيح",
+        "fr": "Correction demandée",
+        "en": "Correction requested"
+      },
+      "kind": "waiting-applicant",
+      "publicStatus": "information-requested"
+    },
+    {
+      "code": "committee",
+      "label": {
+        "ar": "أمام اللجنة",
+        "fr": "Devant la commission",
+        "en": "Before the committee"
+      },
+      "kind": "open",
+      "publicStatus": "in-analysis"
+    },
+    {
+      "code": "granted",
+      "label": {
+        "ar": "مرخَّص",
+        "fr": "Autorisé",
+        "en": "Granted"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "refused",
+      "label": {
+        "ar": "مرفوض",
+        "fr": "Refusé",
+        "en": "Refused"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "withdrawn",
+      "label": {
+        "ar": "مسحوب",
+        "fr": "Retirée",
+        "en": "Withdrawn"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    }
+  ],
+  "initial": "submitted",
+  "transitions": [
+    {
+      "code": "start-screening",
+      "label": {
+        "ar": "بدء الفرز",
+        "fr": "Commencer la vérification",
+        "en": "Start screening"
+      },
+      "from": [
+        "submitted"
+      ],
+      "to": "screening",
+      "actor": "officer"
+    },
+    {
+      "code": "request-correction",
+      "label": {
+        "ar": "طلب تصحيح",
+        "fr": "Demander une correction",
+        "en": "Request a correction"
+      },
+      "from": [
+        "screening"
+      ],
+      "to": "correction-requested",
+      "actor": "officer",
+      "reason": "correction"
+    },
+    {
+      "code": "resubmit",
+      "label": {
+        "ar": "إعادة الإيداع",
+        "fr": "Renvoyer",
+        "en": "Resubmit"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "screening",
+      "actor": "applicant"
+    },
+    {
+      "code": "refer-to-committee",
+      "label": {
+        "ar": "الإحالة على اللجنة",
+        "fr": "Transmettre à la commission",
+        "en": "Refer to the committee"
+      },
+      "from": [
+        "screening"
+      ],
+      "to": "committee",
+      "actor": "officer"
+    },
+    {
+      "code": "grant",
+      "label": {
+        "ar": "منح الترخيص",
+        "fr": "Accorder",
+        "en": "Grant"
+      },
+      "from": [
+        "committee"
+      ],
+      "to": "granted",
+      "actor": "supervisor"
+    },
+    {
+      "code": "refuse",
+      "label": {
+        "ar": "الرفض",
+        "fr": "Refuser",
+        "en": "Refuse"
+      },
+      "from": [
+        "committee"
+      ],
+      "to": "refused",
+      "actor": "supervisor",
+      "reason": "rejection"
+    },
+    {
+      "code": "send-back",
+      "label": {
+        "ar": "الإرجاع للفرز",
+        "fr": "Renvoyer en vérification",
+        "en": "Send back to screening"
+      },
+      "from": [
+        "committee"
+      ],
+      "to": "screening",
+      "actor": "supervisor"
+    },
+    {
+      "code": "close-no-response",
+      "label": {
+        "ar": "غلق لعدم الرد",
+        "fr": "Clore faute de réponse",
+        "en": "Close: no response"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "refused",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "withdraw",
+      "label": {
+        "ar": "سحب الطلب",
+        "fr": "Retirer la demande",
+        "en": "Withdraw the request"
+      },
+      "from": [
+        "submitted",
+        "screening",
+        "correction-requested"
+      ],
+      "to": "withdrawn",
+      "actor": "applicant"
+    }
+  ],
+  "reasonCodes": [
+    {
+      "code": "incomplete-event-plan",
+      "kind": "correction",
+      "label": {
+        "ar": "مخطط الحدث ناقص",
+        "fr": "Plan de l’événement incomplet",
+        "en": "Event plan incomplete"
+      }
+    },
+    {
+      "code": "missing-organiser-id",
+      "kind": "correction",
+      "label": {
+        "ar": "هوية المنظّم ناقصة",
+        "fr": "Pièce d’identité de l’organisateur manquante",
+        "en": "Organiser’s identity document missing"
+      }
+    },
+    {
+      "code": "venue-unavailable",
+      "kind": "rejection",
+      "label": {
+        "ar": "الفضاء غير متاح",
+        "fr": "Lieu indisponible",
+        "en": "Venue not available"
+      }
+    },
+    {
+      "code": "safety-conditions-not-met",
+      "kind": "rejection",
+      "label": {
+        "ar": "شروط السلامة غير متوفرة",
+        "fr": "Conditions de sécurité non remplies",
+        "en": "Safety conditions not met"
+      }
+    },
+    {
+      "code": "no-response-to-correction",
+      "kind": "rejection",
+      "label": {
+        "ar": "لا ردّ على طلب التصحيح",
+        "fr": "Pas de réponse à la demande de correction",
+        "en": "No response to the correction request"
+      }
+    }
+  ],
+  "sla": {
+    "deadline": 10,
+    "unit": "calendar-days",
+    "basis": "illustrative-synthetic",
+    "rulePack": null
+  },
+  "retention": null,
+  "form": {
+    "fields": {
+      "organiserName": {
+        "label": {
+          "ar": "اسم المنظّم",
+          "fr": "Nom de l’organisateur",
+          "en": "Organiser’s name"
+        }
+      },
+      "eventName": {
+        "label": {
+          "ar": "اسم الحدث",
+          "fr": "Nom de l’événement",
+          "en": "Name of the event"
+        }
+      },
+      "kind": {
+        "label": {
+          "ar": "نوع الحدث",
+          "fr": "Type d’événement",
+          "en": "Kind of event"
+        },
+        "options": {
+          "cultural": {
+            "ar": "ثقافي",
+            "fr": "Culturel",
+            "en": "Cultural"
+          },
+          "sporting": {
+            "ar": "رياضي",
+            "fr": "Sportif",
+            "en": "Sporting"
+          },
+          "community": {
+            "ar": "جمعياتي",
+            "fr": "Associatif",
+            "en": "Community"
+          }
+        }
+      },
+      "eventDate": {
+        "label": {
+          "ar": "تاريخ الحدث",
+          "fr": "Date de l’événement",
+          "en": "Date of the event"
+        }
+      },
+      "venue": {
+        "label": {
+          "ar": "المكان",
+          "fr": "Lieu",
+          "en": "Venue"
+        },
+        "hint": {
+          "ar": "العنوان أو اسم الفضاء",
+          "fr": "Adresse ou nom du lieu",
+          "en": "Address or name of the place"
+        }
+      },
+      "expectedAttendance": {
+        "label": {
+          "ar": "عدد الحاضرين المتوقع",
+          "fr": "Nombre de participants attendus",
+          "en": "Expected attendance"
+        }
+      },
+      "outdoor": {
+        "label": {
+          "ar": "في الهواء الطلق",
+          "fr": "En plein air",
+          "en": "Outdoors"
+        }
+      },
+      "amplifiedSound": {
+        "label": {
+          "ar": "مضخّمات صوت",
+          "fr": "Sonorisation",
+          "en": "Amplified sound"
+        }
+      }
+    }
+  }
+}

@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
+import { type CaseType, CaseTypeDefinitionError, checkCaseType } from './case-types';
 
 export * from './calendar';
+export * from './case-types';
 
 export interface RulePack {
   id: string;
@@ -31,12 +33,16 @@ export interface CountryPack {
   dataProtection: { law: string; authority: string; authorityStatusNote?: string };
   identifiers: Record<string, { pattern: string; syntheticPattern: string; note?: string }>;
   rulePacks: string[];
+  /** Case types (P6-D3): workflows as data, one file per code under `case-types/`. */
+  caseTypes?: string[];
   featureFlags: Record<string, boolean | string | number>;
 }
 
 export interface LoadedPack {
   pack: CountryPack;
   rulePacks: Record<string, RulePack>;
+  /** Verified case types by code. A case records the pack digest it was opened under (ADR-017). */
+  caseTypes: Record<string, CaseType>;
   digest: string;
 }
 
@@ -112,5 +118,42 @@ export function loadCountryPack(packId: string, baseDir: string = DEFAULT_PACKS_
       throw new PackIntegrityError(`identifier ${name} has an invalid pattern`);
     }
   }
-  return { pack, rulePacks, digest };
+  const caseTypes = loadCaseTypes(packDir, pack, rulePacks, ajv);
+  return { pack, rulePacks, caseTypes, digest };
+}
+
+/**
+ * Case types (P6-D3, P6-A2): each listed code has its file, the file validates against the case-type schema, and the
+ * workflow is consistent (checkCaseType). A file that is not listed is refused, so no workflow is active unseen. A
+ * synthetic case type cannot sit in a pilot or production pack.
+ */
+function loadCaseTypes(packDir: string, pack: CountryPack, rulePacks: Record<string, RulePack>, ajv: Ajv2020): Record<string, CaseType> {
+  const listed = pack.caseTypes ?? [];
+  const dir = join(packDir, 'case-types');
+  const present = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)) : [];
+  const unlisted = present.filter((c) => !listed.includes(c));
+  if (unlisted.length) throw new PackIntegrityError(`case type file ${unlisted[0]}.json is not listed in the country pack`);
+  if (!listed.length) return {};
+  const validate = ajv.compile(JSON.parse(readFileSync(join(PACKAGE_ROOT, 'schema', 'case-type.schema.json'), 'utf8')));
+  const ceilings = Object.fromEntries(Object.entries(rulePacks).map(([id, rp]) => [id, { ceiling: rp.deadline.ceiling, unit: rp.deadline.unit }]));
+  const out: Record<string, CaseType> = {};
+  for (const code of listed) {
+    const file = join(dir, `${code}.json`);
+    if (!existsSync(file)) throw new PackIntegrityError(`case type ${code} referenced but missing`);
+    const ct = JSON.parse(readFileSync(file, 'utf8')) as CaseType;
+    if (!validate(ct)) throw new PackIntegrityError(`case type ${code} invalid: ${ajv.errorsText(validate.errors)}`);
+    if (ct.code !== code) throw new PackIntegrityError(`case type code mismatch: ${ct.code} vs ${code}`);
+    if (!code.startsWith(`CT-${pack.country.iso3166}-`)) throw new PackIntegrityError(`case type ${code} does not belong to ${pack.country.iso3166}`);
+    if (ct.status === 'synthetic-development-only' && pack.status !== 'synthetic-development-only') {
+      throw new PackIntegrityError(`case type ${code} is synthetic-development-only and cannot be part of a ${pack.status} pack`);
+    }
+    try {
+      checkCaseType(ct, ceilings);
+    } catch (e) {
+      if (e instanceof CaseTypeDefinitionError) throw new PackIntegrityError(`case type invalid: ${e.message}`);
+      throw e;
+    }
+    out[code] = Object.freeze(ct);
+  }
+  return out;
 }

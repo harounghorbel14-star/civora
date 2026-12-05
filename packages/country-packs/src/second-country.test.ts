@@ -32,6 +32,7 @@ function writeSyntheticPack(): string {
     hosting: { devStaging: 'any, synthetic data only', pilotProduction: 'in-country host (synthetic)', personalDataTransferAbroad: 'prohibited (synthetic)' },
     dataProtection: { law: 'Synthetic data protection act', authority: 'Synthetic authority', authorityStatusNote: 'synthetic' },
     rulePacks: ['RP-XX-SYN-01'],
+    caseTypes: [],
   };
   const rule = { ...rp, id: 'RP-XX-SYN-01', deadline: { ...rp.deadline, ceiling: 10 } };
   writeFileSync(join(dir, 'country-pack.json'), JSON.stringify(pack, null, 2));

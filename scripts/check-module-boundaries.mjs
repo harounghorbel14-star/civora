@@ -2,7 +2,8 @@
 /**
  * Architecture fitness function (ADR-001, docs/phase-2/18-coding-standards.md §4).
  * 1. A bounded context in services/core/src/modules/<m> may import another module only through
- *    ../<other>/public-api (never its internals).
+ *    ../<other>/public-api (never its internals). The application root (app.module.ts) wires the Nest modules of
+ *    each bounded context: it may import a module's *.module files (cases has two: the status directory and the case API).
  * 2. Platform code (src/common, health, meta, ...) must not import module internals.
  * 3. packages/* must not import services/* or apps/*.
  * 4. No source file may reference a non-synthetic Tunisian identifier pattern in test data
@@ -39,7 +40,7 @@ for (const file of walk(coreSrc)) {
     if (target[0] !== 'modules') continue;
     const targetModule = target[1];
     const isPublic = target.length === 3 && target[2] === 'public-api';
-    const isModuleFile = target.length === 3 && target[2] === `${targetModule}.module`;
+    const isModuleFile = target.length === 3 && /^[a-z][a-z0-9-]*\.module$/.test(target[2]);
     if (ownModule === targetModule) continue;
     if (isPublic) continue;
     if (!ownModule && rel[0] === 'app.module.ts' && isModuleFile) continue;
