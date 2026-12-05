@@ -232,7 +232,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   });
 
   it('J6 steps 2-3: the named clinician gets a scoped token; others are refused, and every refusal is logged', async () => {
-    const ask = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/clinic/access-requests', { token: t, body }));
+    const ask = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/health/access-requests', { token: t, body }));
     assert.equal((await ask(DR_LEILA, { patientCode: consent.patientCode })).body.code, 'no-consent');
     assert.equal((await ask(DR_SAMI, { patientCode: consent.patientCode })).body.code, 'licence');
     assert.equal((await ask(DR_KARIM, { patientCode: 'ZZZZZZZZZZ' })).body.code, 'unknown-patient');
@@ -291,7 +291,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
 
   it('isolates patients: nobody sees or changes another patient\'s consents, log or notices (P7-C6)', async () => {
     const t2 = await kc(P2);
-    assert.equal((await call('POST', `/v1/health/consents/${consent.id}/revoke`, { token: t2 })).status, 404);
+    assert.equal((await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: t2 })).status, 404);
     assert.equal((await call('GET', '/v1/health/consents', { token: t2 })).body.consents.length, 0);
     assert.equal((await call('GET', '/v1/health/access-log', { token: t2 })).body.entries.length, 0);
     const n1 = (await call('GET', '/v1/health/notices', { token: await kc(P1) })).body.notices[0];
@@ -302,6 +302,13 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     // Patients and clinicians cannot reach the supervising authority's views.
     assert.equal((await call('GET', '/v1/supervision/emergency-accesses', { token: t2 })).status, 403);
     assert.equal((await call('GET', '/v1/supervision/emergency-accesses', { token: await kc(DR_KARIM) })).status, 403);
+    // Patients and clinicians share the /v1/health prefix of the specification (P7-API1, API2); each route checks the realm.
+    const asPatient = await call('POST', '/v1/health/access-requests', { token: t2, body: { patientCode: consent.patientCode } });
+    assert.deepEqual([asPatient.status, asPatient.body.code], [403, 'staff-only']);
+    assert.equal((await call('POST', '/v1/health/emergency-access', { token: t2, body: { nationalId: '99000001', justification: 'x'.repeat(30) } })).body.code, 'staff-only');
+    const asClinician = await call('GET', '/v1/health/consents', { token: await kc(DR_KARIM) });
+    assert.deepEqual([asClinician.status, asClinician.body.code], [403, 'citizens-only']);
+    assert.equal((await call('GET', '/v1/health/access-log', { token: await kc(DR_KARIM) })).body.code, 'citizens-only');
   });
 
   it('P7-AC2: the patient\'s log shows every access and refusal, and the chain verifies', async () => {
@@ -326,7 +333,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   it('revocation takes effect at once, even while the FHIR store is down; a later read is refused and flagged', async () => {
     store.down = true;
     try {
-      const r = await call('POST', `/v1/health/consents/${consent.id}/revoke`, { token: await kc(P1) });
+      const r = await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: await kc(P1) });
       assert.equal(r.status, 200);
       assert.equal(r.body.status, 'revoked');
       assert.equal(r.body.patientCode, null);
@@ -340,16 +347,16 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(await bridge.syncRevocations(), 1);
     assert.equal(store.resources.get(`Consent/${consent.fhirConsentId}`)!.status, 'inactive');
     assert.equal(await bridge.syncRevocations(), 0);
-    assert.equal((await call('POST', `/v1/health/consents/${consent.id}/revoke`, { token: await kc(P1) })).status, 409);
+    assert.equal((await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: await kc(P1) })).status, 409);
     const anomalies = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.anomalies as { rule: string; practitionerId: string }[];
     assert.ok(anomalies.some((a) => a.rule === 'read-after-revocation' && a.practitionerId === 'PR-99000101'));
     // The code given to the clinic no longer works.
-    const again = await call('POST', '/v1/clinic/access-requests', { token: await kc(DR_KARIM), body: { patientCode: consent.patientCode } });
+    const again = await call('POST', '/v1/health/access-requests', { token: await kc(DR_KARIM), body: { patientCode: consent.patientCode } });
     assert.equal(again.body.code, 'no-consent');
   });
 
   it('J6 step 6: emergency access with a justification, the emergency dataset by explicit searches (P7-C3), notices', async () => {
-    const open = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/clinic/emergency-accesses', { token: t, body }));
+    const open = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/health/emergency-access', { token: t, body }));
     const justification = 'Unconscious patient in the emergency room; Asthma (synthetic) suspected, no relative present.';
     assert.equal((await open(DR_LEILA, { nationalId: '99000002', justification: 'urgent' })).body.code, 'justification-required');
     assert.equal((await open(DR_SAMI, { nationalId: '99000002', justification })).body.code, 'licence');
@@ -390,7 +397,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   it('a consent token cannot open the emergency dataset', async () => {
     const c = await call('POST', '/v1/health/consents', { token: await kc(P2), body: { practitionerId: 'PR-99000101', resourceTypes: ALL_TYPES, hours: 1 } });
     assert.equal(c.status, 201);
-    const tok = await call('POST', '/v1/clinic/access-requests', { token: await kc(DR_KARIM), body: { patientCode: c.body.patientCode } });
+    const tok = await call('POST', '/v1/health/access-requests', { token: await kc(DR_KARIM), body: { patientCode: c.body.patientCode } });
     assert.equal(tok.status, 201);
     const r = await call('GET', '/fhir/R4/Patient/sim-99000002/$emergency-dataset', { token: tok.body.access_token });
     assert.equal(r.body.issue[0].details.text, 'emergency-access-only');
@@ -423,10 +430,10 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   it('P7-SEC4: bursts of emergency accesses and of refusals raise anomalies for the supervising authority', async () => {
     const justification = 'Patient arrived unconscious after a road accident; no consent can be asked.';
     for (const nid of ['99000003', '99000005']) {
-      assert.equal((await call('POST', '/v1/clinic/emergency-accesses', { token: await kc(DR_LEILA), body: { nationalId: nid, justification } })).status, 201);
+      assert.equal((await call('POST', '/v1/health/emergency-access', { token: await kc(DR_LEILA), body: { nationalId: nid, justification } })).status, 201);
     }
     for (let i = 0; i < 5; i++) {
-      assert.equal((await call('POST', '/v1/clinic/access-requests', { token: await kc(DR_UNREGISTERED), body: { patientCode: 'QQQQQQQQQQ' } })).status, 403);
+      assert.equal((await call('POST', '/v1/health/access-requests', { token: await kc(DR_UNREGISTERED), body: { patientCode: 'QQQQQQQQQQ' } })).status, 403);
     }
     const a = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.anomalies as { rule: string; practitionerId: string }[];
     assert.ok(a.some((x) => x.rule === 'emergency-burst' && x.practitionerId === 'PR-99000102'));
@@ -438,16 +445,16 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const c = await call('POST', '/v1/health/consents', { token: await kc(P2), body: { practitionerId: 'PR-99000101', resourceTypes: ['AllergyIntolerance'], hours: 1 } });
     const body = { patientCode: c.body.patientCode };
     // The clinic client must use bound tokens.
-    assert.equal((await call('POST', '/v1/clinic/access-requests', { token: await kc(clinic), body })).body.code, 'dpop-binding-required');
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: await kc(clinic), body })).body.code, 'dpop-binding-required');
     const bound = await kc({ ...clinic, jkt: dpopKey.jkt });
-    assert.equal((await call('POST', '/v1/clinic/access-requests', { token: bound, scheme: 'DPoP', body })).body.code, 'dpop-proof-required');
-    assert.equal((await call('POST', '/v1/clinic/access-requests', { token: bound, scheme: 'Bearer', body })).body.code, 'dpop-scheme-required');
-    const p = await proof('POST', '/v1/clinic/access-requests', bound);
-    const ok = await call('POST', '/v1/clinic/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body });
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', body })).body.code, 'dpop-proof-required');
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'Bearer', body })).body.code, 'dpop-scheme-required');
+    const p = await proof('POST', '/v1/health/access-requests', bound);
+    const ok = await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body });
     assert.equal(ok.status, 201);
     assert.equal(ok.body.token_type, 'DPoP');
     // The same proof again is a replay.
-    assert.equal((await call('POST', '/v1/clinic/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body })).body.code, 'invalid-dpop-proof');
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body })).body.code, 'invalid-dpop-proof');
     const st = ok.body.access_token as string;
     const path = '/fhir/R4/AllergyIntolerance';
     assert.equal((await call('GET', `${path}?patient=sim-99000002`, { token: st })).status, 401);

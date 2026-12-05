@@ -13,7 +13,8 @@ import { SourceUnavailable } from './source/record-source';
 /**
  * The bridge's HTTP interface. Plain node:http (no framework): a small, reviewable surface for the Tier T0 zone.
  *   /v1/health/...       patients (citizens realm, audience civora-health), through the web app's BFF
- *   /v1/clinic/...       clinicians (staff realm, role clinician, a practitioner_id claim)
+ *   /v1/health/access-requests, /v1/health/emergency-access   clinicians (staff realm, role clinician, a
+ *                        practitioner_id claim); the paths of the specification (P7-API2)
  *   /v1/supervision/...  the supervising authority (staff realm, its own tenant, role health-supervisor)
  *   /fhir/R4/...         the FHIR proxy, with the bridge's own scoped tokens only (P7-API4); reads only
  * Every answer is no-store. Errors are RFC 9457 problem details (FHIR paths: OperationOutcome) with a fixed code;
@@ -97,7 +98,7 @@ function proxyCapability(fhirBase: string): Record<string, unknown> {
     rest: [{
       mode: 'server',
       security: { service: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/restful-security-service', code: 'SMART-on-FHIR' }] }],
-        description: 'A token from POST /v1/clinic/access-requests (consent) or /v1/clinic/emergency-accesses (emergency); DPoP-bound when the clinic token was.' },
+        description: 'A token from POST /v1/health/access-requests (consent) or /v1/health/emergency-access (emergency); DPoP-bound when the clinic token was.' },
       resource: HEALTH_RESOURCE_TYPES.map((type) => ({ type, interaction: [{ code: 'read' }, { code: 'search-type' }],
         searchParam: [{ name: 'patient', type: 'reference' }, { name: type === 'AllergyIntolerance' || type === 'Condition' ? 'clinical-status' : 'status', type: 'token' }] })),
       operation: [{ name: 'emergency-dataset', definition: 'urn:civora:health:OperationDefinition/emergency-dataset' }],
@@ -168,7 +169,7 @@ export function createBridgeServer(d: Deps): Server {
       const who = await caller(c);
       return d.bridge.grantConsent(who, await readJson(c.req), reqId(c), mandate(c));
     } },
-    { name: 'consent-revoke', method: 'POST', pattern: new RegExp(`^/v1/health/consents/${UUID}/revoke$`), handler: async (c) => d.bridge.revokeConsent(await caller(c), c.match[1]!, reqId(c), mandate(c)) },
+    { name: 'consent-revoke', method: 'POST', pattern: new RegExp(`^/v1/health/consents/${UUID}:revoke$`), handler: async (c) => d.bridge.revokeConsent(await caller(c), c.match[1]!, reqId(c), mandate(c)) },
     { name: 'access-log', method: 'GET', pattern: /^\/v1\/health\/access-log$/, handler: async (c) => d.bridge.accessLog(await caller(c), mandate(c)) },
     { name: 'notices', method: 'GET', pattern: /^\/v1\/health\/notices$/, handler: async (c) => d.bridge.patientNotices(await caller(c)) },
     { name: 'notice-read', method: 'POST', pattern: new RegExp(`^/v1/health/notices/${UUID}/read$`), status: 204, handler: async (c) => d.bridge.readPatientNotice(await caller(c), c.match[1]!) },
@@ -178,12 +179,12 @@ export function createBridgeServer(d: Deps): Server {
       return d.bridge.patientEmergencies(who);
     } },
 
-    // Clinics.
-    { name: 'access-request', method: 'POST', pattern: /^\/v1\/clinic\/access-requests$/, status: 201, handler: async (c) => {
+    // Clinics (P7-API2: the specification's paths).
+    { name: 'access-request', method: 'POST', pattern: /^\/v1\/health\/access-requests$/, status: 201, handler: async (c) => {
       const who = await caller(c);
       return d.bridge.requestAccess(who, await readJson(c.req), reqId(c));
     } },
-    { name: 'emergency-access', method: 'POST', pattern: /^\/v1\/clinic\/emergency-accesses$/, status: 201, handler: async (c) => {
+    { name: 'emergency-access', method: 'POST', pattern: /^\/v1\/health\/emergency-access$/, status: 201, handler: async (c) => {
       const who = await caller(c);
       return d.bridge.emergencyAccess(who, await readJson(c.req), reqId(c));
     } },
