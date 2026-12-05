@@ -52,8 +52,9 @@
   now runs the core as `civora_core_app`, as a cell does. The core itself was not at fault: it relies on the role, and
   the cells, the tests and the deployment manifests all use it.
 
-**Found by the review of PR #35 (5 Dec 2026) and fixed on the same branch.** The review was the author's own, like
-the rest of this section: it is not independent. Each fix has a test that fails without it and passes with it.
+**Found by the review of PR #35 (5 Dec 2026), fixed in a follow-up pull request.** PR #35 was merged before these
+fixes were pushed, so `main` lacked them until the follow-up was merged. The review was the author's own, like the rest
+of this section: it is not independent. Each fix has a test that fails without it and passes with it.
 
 | # | Kind | Finding | Fix and test |
 |---|---|---|---|
