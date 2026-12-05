@@ -373,6 +373,55 @@
       "implicitFlowEnabled": false
     },
     {
+      "clientId": "civora-health-web",
+      "name": "CIVORA web app, health area (Phase 7 prototype, synthetic data only)",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "https://app.civora-cell.invalid/auth/health/callback"
+      ],
+      "webOrigins": [
+        "https://app.civora-cell.invalid"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://app.civora-cell.invalid/*",
+        "civora.client-kind": "health",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "",
+        "token.endpoint.auth.signing.alg": "ES256",
+        "require.pushed.authorization.requests": "true",
+        "dpop.bound.access.tokens": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience civora-health",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "civora-health",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "civora-health",
+      "name": "civora-health-bridge API (resource server, Phase 7)",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false
+    },
+    {
       "clientId": "rp-example-agency",
       "name": "Example relying party (template; disabled)",
       "enabled": false,

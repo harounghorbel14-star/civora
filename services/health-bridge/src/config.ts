@@ -98,7 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     localJwksFile: env.OIDC_LOCAL_JWKS_FILE ?? null,
     audience: env.OIDC_AUDIENCE ?? 'civora-health',
     publicUrls,
-    dpopRequiredClients: new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-web,civora-mobile,civora-clinic').split(',').map((s) => s.trim()).filter(Boolean)),
+    dpopRequiredClients: new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-health-web,civora-mobile,civora-clinic').split(',').map((s) => s.trim()).filter(Boolean)),
     selfIssuer,
     signingKey,
     signingKeyId: env.HEALTH_SIGNING_KEY_ID ?? 'health-1',

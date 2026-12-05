@@ -55,7 +55,10 @@ chmod 644 .generated/identity-digest.key
 # OIDC_CLIENT_KEY_FILE=infra/compose/.generated/web-client.pem.
 # The staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07) has its own key, pinned on
 # civora-staff-web: OIDC_CLIENT_KEY_FILE=infra/compose/.generated/staff-web-client.pem, OIDC_CLIENT_KEY_ID=civora-staff-web-1.
-for w in web:civora-web-1 staff-web:civora-staff-web-1; do
+# Phase 7: the clinic app (APP_MODE=clinic) has its own key, pinned on civora-clinic: OIDC_CLIENT_KEY_FILE=
+# infra/compose/.generated/clinic-client.pem, OIDC_CLIENT_KEY_ID=civora-clinic-1. The citizen web app signs for
+# civora-health-web with the same key as for civora-web (web-client.pem, one deployable).
+for w in web:civora-web-1 staff-web:civora-staff-web-1 clinic:civora-clinic-1; do
   f=".generated/${w%%:*}-client"
   [ -s "$f.pem" ] || openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$f.pem"
   chmod 600 "$f.pem"
@@ -101,8 +104,8 @@ export KC_ADMIN_TOKEN
 for spec in "civora-citizens citizens" "civora-staff staff" "civora-dev dev"; do
   set -- $spec
   extra=(--smtp-host mail --smtp-port 1025)
-  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
-  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --sms-sender simulated)
+  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --health-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
+  [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --health-client-jwks .generated/clinic-client.jwks.json --sms-sender simulated)
   python3 "$here/keycloak/apply-realm-policy.py" --server http://localhost:8080 --realm "$1" --profile "$2" --export ".generated/$1.live.json" "${extra[@]}" >/dev/null
 done
 # SIMULATED national eID: a fresh secret for the core's relying-party client (never committed).

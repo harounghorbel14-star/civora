@@ -36,7 +36,7 @@ describe('configuration', () => {
     assert.equal(c.tokenMinutes, 15);
     assert.equal(c.emergencyMinutes, 30);
     assert.equal(c.reviewHours, 72);
-    assert.ok(c.dpopRequiredClients.has('civora-clinic'));
+    assert.ok(c.dpopRequiredClients.has('civora-clinic') && c.dpopRequiredClients.has('civora-health-web'));
     const m = loadConfig({ ...baseEnv, MEDPLUM_URL: 'http://medplum:8103/', MEDPLUM_CLIENT_FILE: '/s/medplum.json' }, read);
     assert.deepEqual(m.medplum, { url: 'http://medplum:8103', clientId: 'c1', clientSecret: 's1' });
   });
