@@ -5,6 +5,7 @@
 | Purpose | One document for engaging qualified Tunisian counsel: the consolidated questions in priority tiers, the documents to send, the deliverables expected, a ready-to-send request for proposal and a comparison grid |
 | Evidence items | E-02 (regulatory interpretation), E-12 (design-partner agreement), E-14 (Citizen Data Charter); founder decisions P1-D11, P1-D3 |
 | Status | **Ready to send. The engagement itself needs the founder.** No firm has been contacted. **Nothing here is legal advice** |
+| Updated | 5 Dec 2026: **Tier H (health)** added. Phase 7 is built on synthetic data and cannot be accepted until counsel answers H1 and H2 (decision P7-DEC1, [phase-7/00](../../phase-7/00-phase-7-start-and-specification-audit.md) §2.2). C7 moved to H2; Q1(d) was in no tier before |
 
 ## 1. Questions in priority order
 
@@ -37,6 +38,17 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 | B12 | **IP:** assignment clauses for employees and contractors (Law 94-36); ownership of software; open-source licence policy | Legal matrix 11.1, 11.3 |
 | B13 | **INPDP declaration** for CIVORA's own processing (research, prospects, staff): review the prepared draft | [INPDP declaration draft](inpdp-declaration-draft.md) |
 
+### Tier H — health: before Phase 7 can be accepted, and before any real health data (added 5 Dec 2026)
+
+| # | Question | Source |
+|---|---|---|
+| H1 | **Q1(d).** Which declarations or authorisations must the controller and CIVORA (as processor) file for **consent-based health access**: a patient lets a named clinic see part of their record, held by an authorised source? Who is the controller? Law 2004-63 Art. 7, 15 and 62–65 | Phase 0 §11.10 Q1(d); legal matrix 5.2; [phase-7/00](../../phase-7/00-phase-7-start-and-specification-audit.md) Q7-1 |
+| H2 | **Q9.** Medical-secrecy implications for a **technical intermediary that never views clinical content** (the encrypted health bridge). Does Art. 63 (health data processed only by physicians or persons bound by professional secrecy) reach CIVORA's staff and its hosting provider's staff? | Phase 0 Q9 (was C7); legal matrix 5.2 |
+| H3 | **Emergency access without consent ("break-glass")**: on what basis may a clinician see an emergency summary (vital interests, Art. 14?), and what must the notice to the patient, the review and the record contain? | [phase-7/00](../../phase-7/00-phase-7-start-and-specification-audit.md) Q7-6; threat T-49 |
+| H4 | **Retention** of consents, access logs and break-glass records | Q7-9 |
+| H5 | **Minors and representatives**: who may consent for a child; may a mandate (acting for another person) cover health data? | Q7-8 |
+| H6 | Review the **DPIA template** and its health pre-fill | [phase-7/02](../../phase-7/02-dpia-template.md) |
+
 ### Tier C — before Phase 13 pilots (can be scheduled later)
 
 | # | Question | Source |
@@ -47,7 +59,7 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 | C4 | Circular 5/2026 scope; G-Cloud requirement for suppliers to public bodies | Q3, Q4 |
 | C5 | Mobile ID for private relying parties; legal effect of TunTrust e-signatures; Law 2000-83 reform | Q5, Q6 |
 | C6 | Circular 2025-06 remote onboarding and outsourcing (if Identity partnerships proceed) | Q7 |
-| C7 | Medical secrecy for an encrypted health bridge (Phase 7 remains synthetic) | Q9 |
+| C7 | Moved to Tier H (H2) on 5 Dec 2026 | Q9 |
 | C8 | Decree-law 2022-54 duties as a "service provider" | Q11 |
 | C9 | Public archives law and case-record retention (Government Workspace) | Q12 |
 | C10 | Complaint rules for insurers (CGA Regulation 01/2023) and telecoms (expansion editions) | Q17 |
@@ -60,6 +72,7 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 |---|---|
 | A | [outreach-kit.md](outreach-kit.md) §4–5; [usability-testing-kit.md](usability-testing-kit.md) §6; [government-research-recruitment-kit.md](government-research-recruitment-kit.md) §6; [arabic-legal-terminology.md](arabic-legal-terminology.md) §5 |
 | B | [legal-regulatory-verification-matrix.md](legal-regulatory-verification-matrix.md); [bct-regulatory-verification.md](bct-regulatory-verification.md); [design-partner-agreement-template.md (v0.2)](../supporting/design-partner-agreement-template.md); [design-partner-package.md](design-partner-package.md); [inpdp-declaration-draft.md](inpdp-declaration-draft.md); [12 PRD](../12-product-requirements-document.md) §12.4 and §12.10 |
+| H | [phase-7/00](../../phase-7/00-phase-7-start-and-specification-audit.md) §1–4 (the Phase 7 specification, J6 and its open questions); [phase-7/02](../../phase-7/02-dpia-template.md) (DPIA template); [legal-regulatory-verification-matrix.md](legal-regulatory-verification-matrix.md) rows 5.1–5.2 |
 | C | [charter-review-pack.md](charter-review-pack.md); Phase 0 [§11](../../phase-0/11-legal-regulatory-analysis.md) |
 
 **Before sending:**
@@ -70,8 +83,9 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 
 1. **Tier A memo**: a short memo with yes/no answers and the conditions that apply, plus approved FR/AR consent and notice texts.
 2. **Tier B memo**: a risk rating (low / medium / high) for each question, plus a redline of the agreement v0.2 and a confirmed INPDP filing plan.
-3. **Tier C memo**: later, at a separate fee.
-4. A **conflict check** before engagement. Large firms often act for banks, possibly including target institutions.
+3. **Tier H memo**: answers to H1–H5 with the filings needed and their order, and comments on the DPIA template. Needed before Phase 7 can be accepted.
+4. **Tier C memo**: later, at a separate fee.
+5. A **conflict check** before engagement. Large firms often act for banks, possibly including target institutions.
 
 ## 4. Request for proposal (ready to send, in French)
 
@@ -79,9 +93,9 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 >
 > Maître,
 >
-> [Société / fondateur], projet de jeune entreprise technologique tunisienne en cours de constitution, développe un logiciel de gestion des réclamations destiné aux banques et établissements financiers (circulaire BCT n°2022-08), ainsi que des outils numériques pour les services publics. Aucune activité commerciale n'a encore débuté.
+> [Société / fondateur], projet de jeune entreprise technologique tunisienne en cours de constitution, développe un logiciel de gestion des réclamations destiné aux banques et établissements financiers (circulaire BCT n°2022-08), ainsi que des outils numériques pour les services publics et un prototype de passerelle d'accès aux données de santé, réalisé uniquement sur données fictives. Aucune activité commerciale n'a encore débuté.
 >
-> Nous souhaitons recevoir votre proposition pour trois lots :
+> Nous souhaitons recevoir votre proposition pour quatre lots :
 > - **Lot A (sous 1 semaine)** : régime de la loi organique n°2004-63 (art. 7, 27, 31) applicable à des entretiens de recherche et tests d'utilisabilité, et validation de formulaires de consentement FR/AR.
 > - **Lot B (sous 3 à 4 semaines)** :
 >   - externalisation bancaire (loi n°2016-48, art. 81 ; circulaire 2006-01) ;
@@ -92,11 +106,17 @@ The questions come from Phase 0 §11.10 (Q1–Q12), Phase 1 [21](../21-risks-and
 >   - constitution de la société ;
 >   - clauses de propriété intellectuelle ;
 >   - déclaration INPDP.
+> - **Lot D (santé ; avant la recette d'un prototype réalisé uniquement sur données fictives)** :
+>   - déclarations et autorisations INPDP pour un accès aux données de santé fondé sur le consentement du patient (loi organique n°2004-63, art. 7, 15 et 62 à 65) ;
+>   - secret médical applicable à un intermédiaire technique qui ne consulte jamais le contenu clinique ;
+>   - accès d'urgence sans consentement (« bris de glace ») : fondement, information du patient et contrôle ;
+>   - durées de conservation des consentements et des journaux d'accès ; consentement pour les mineurs ;
+>   - revue d'un modèle d'analyse d'impact relative à la protection des données (AIPD).
 > - **Lot C (ultérieurement)** : cybersécurité (décret-loi 2023-17), marchés publics, signature électronique, revue d'une charte de protection des données.
 >
 > Un dossier documentaire (matrice de vérification juridique, liste de questions numérotées, projets de documents) vous sera transmis après signature d'un engagement de confidentialité et vérification de l'absence de conflit d'intérêts.
 >
-> Merci de nous indiquer : vos honoraires (forfait par lot de préférence), les avocats intervenants et leur expérience en droit bancaire et en protection des données, vos délais, et toute situation de conflit d'intérêts avec des établissements bancaires tunisiens.
+> Merci de nous indiquer : vos honoraires (forfait par lot de préférence), les avocats intervenants et leur expérience en droit bancaire, en protection des données et, pour le lot D, en droit de la santé, vos délais, et toute situation de conflit d'intérêts avec des établissements bancaires tunisiens.
 >
 > Avec nos remerciements,
 > [Prénom Nom] — [Téléphone] — [E-mail]

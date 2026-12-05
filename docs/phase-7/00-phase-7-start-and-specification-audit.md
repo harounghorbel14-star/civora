@@ -7,7 +7,7 @@
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 7 keeps its full original scope, deliverables and acceptance criteria (P1-D4). It is a synthetic-data prototype **by its original definition** ([roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §1, rule 3) |
 | Data | **Synthetic only** (ADR-025). No real patient, doctor, clinic, prescription or health record is used. No real health system is connected. Phase 0 §7 says it plainly for J6: "Prototype now: synthetic FHIR data only. Requires authorisation: MoH, INPDP and the clinic agreement" |
 | Labelling | Everything Phase 7 shows says it is a prototype on synthetic data and not a health service (P7-RISK) |
-| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): Medplum recommended; the amendment to ADR-007 awaits decision **P7-DEC2** |
+| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): Medplum recommended; the amendment to ADR-007 awaits decision **P7-DEC2**. [02](02-dpia-template.md) DPIA template (P7-D7), first version, pre-filled for the prototype |
 
 ## 1. Original Phase 7 specification (Phase 0 §19, word for word)
 
@@ -76,7 +76,7 @@
 |---|---|---|
 | **P3** (authentication and citizen profiles) | Built and tested; not formally accepted by the founder. About 97 % by the Phase 3 count ([phase-3/01](../phase-3/01-progress.md)). Not built: the mobile app (P3-A2). J6 names a "patient app": the citizen web app can carry the patient's screens until the mobile app exists | **Enough to build on**, as for Phase 6 |
 | **P11 controls** | Phase 11 has not started. Its gates (penetration test, WCAG audit, ANCS-compliant audit, DPIA, DR test) come later. The platform controls built in Phases 2–3 exist: envelope encryption with an HSM-backed key service (ADR-012), signed images enforced at admission, monitoring and alert rules, ASVS checklists. **The T0-specific controls** (a separate cluster, keys and network segment; field-level encryption; break-glass; no export) **do not exist yet**: they are Phase 7 work | **In part**. The T0 controls are built in Phase 7; Phase 11's independent checks come later and are needed before any real data |
-| **Legal opinion on health** (counsel Q1(d), Q9) | **No counsel is engaged.** The counsel brief says "No firm has been contacted" ([counsel-engagement-brief](../phase-1/validation/counsel-engagement-brief.md)). Q9 (medical secrecy for an encrypted health bridge) is in its Tier C, "before Phase 13 pilots", with the note "Phase 7 remains synthetic". Q1(d) (INPDP filings for consent-based health access) is not in any tier | **Not met** |
+| **Legal opinion on health** (counsel Q1(d), Q9) | **No counsel is engaged.** The counsel brief says "No firm has been contacted" ([counsel-engagement-brief](../phase-1/validation/counsel-engagement-brief.md)). Q9 (medical secrecy for an encrypted health bridge) is in its Tier C, "before Phase 13 pilots", with the note "Phase 7 remains synthetic". Q1(d) (INPDP filings for consent-based health access) is not in any tier. *Since 5 Dec 2026 both are in the brief's new Tier H, with H3–H6 (break-glass basis, retention, minors, the DPIA template); still no firm is engaged* | **Not met** |
 
 ### 2.2 What the founder's rules say, and the decision needed
 
@@ -147,7 +147,7 @@ Weeks 1 to 10 go ahead under decision P7-DEC1, option (a) (§2.2). Week 0 never 
 
 | Week | Work | Proves |
 |---|---|---|
-| 0 | This record. The ADR-007 evaluation: done hands-on on synthetic records rather than as desk work ([01](01-fhir-server-evaluation.md)). The DPIA template (P7-D7), a first version. Q1(d) and Q9 added to the counsel brief's request | The evaluation's script re-measures its results |
+| 0 | This record. The ADR-007 evaluation: done hands-on on synthetic records rather than as desk work ([01](01-fhir-server-evaluation.md)). The DPIA template (P7-D7), a first version ([02](02-dpia-template.md)). Q1(d) and Q9 added to the counsel brief's request (Tier H) | The evaluation's script re-measures its results. **Week 0 done** (5 Dec 2026) |
 | 1 | The FHIR server choice (an amendment to ADR-007). The health-bridge deployable on its own cluster, keys and network segment (P7-A1, A2, DB1), in the dev cell and in CI | A test that the core has no route or credentials to the health cluster (T-48) |
 | 2 | Consent: FHIR `Consent` and `health.access_grant` (P7-F1, D3, DB2); create, list and revoke (P7-API1); Cedar policies | The authorisation matrix, first part (P7-T2) |
 | 3 | Provider access requests (P7-F2, P7-API2 first route); the clinic client with scoped tokens, SMART-on-FHIR style (P7-A3); the FHIR proxy (P7-API4) | Scoped-token tests; the matrix, second part |
