@@ -221,4 +221,28 @@ describe('office figures and queue flags, end to end (Phase 6 weeks 7-8)', { ski
     const narrow = (await call('/v1/workspace/dashboard?days=1', t.sup)).body.offices[0];
     assert.equal(narrow.received, 5, 'one day still holds today\'s cases');
   });
+
+  it('a withdrawal while the office waits for the applicant is still the applicant\'s, not a decision (review of PR #35, CR-1)', async () => {
+    const c = await open('TN-11');
+    await claim(c, t.officer1);
+    await steps(c, t.officer1, [['start-review'], ['request-correction', { reasonCode: 'missing-identity-document' }]]);
+    // A week of waiting (moved back as the database owner), then the applicant withdraws. The withdrawal ends the wait, so
+    // the deadline moves after it: the last event is the system's, not the applicant's.
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query("update cases.case set clock_paused_at = clock_paused_at - interval '7 days' where id = $1", [c.id]);
+      await owner.query("update cases.task set created_at = created_at - interval '7 days' where case_id = $1 and state = 'open' and queue = 'applicant'", [c.id]);
+      await steps(c, t.citizen, [['withdraw']]);
+      const last = (await owner.query<{ actor_kind: string; transition: string }>(
+        'select actor_kind, transition from cases.case_event where case_id = $1 order by seq desc limit 2', [c.id])).rows;
+      assert.deepEqual(last.map((e) => `${e.actor_kind}:${e.transition}`), ['system:sla-extended', 'applicant:withdraw']);
+    } finally { await owner.end(); }
+    const n = (await call('/v1/workspace/dashboard?days=30', t.sup)).body.offices[0];
+    assert.deepEqual({ total: n.closed.total, byOffice: n.closed.byOffice, withdrawn: n.closed.withdrawn }, { total: 4, byOffice: 2, withdrawn: 2 });
+    assert.deepEqual(n.closed.outcomes.map((o: { state: string; byApplicant: boolean; count: number }) => `${o.state}:${o.byApplicant}:${o.count}`).sort(),
+      ['issued:false:1', 'rejected:false:1', 'withdrawn:true:2']);
+    assert.equal(n.processing.decided, 2, 'still the office\'s two decisions');
+    assert.deepEqual(n.deadlines, { met: 1, missed: 1, none: 0, metShare: 0.5 });
+  });
 });
