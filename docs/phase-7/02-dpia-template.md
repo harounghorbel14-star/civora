@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Deliverable | **P7-D7** "DPIA template" ([00 §1](00-phase-7-start-and-specification-audit.md)) |
-| Date | 5 Dec 2026 (Phase 7, week 0). First version; completed for the prototype in week 10 (P7-T4) |
+| Date | 5 Dec 2026 (Phase 7, week 0). First version. Part B re-checked against what was built on 6 Dec 2026 (week 10), with the privacy review ([06](06-privacy-review.md), P7-T4) |
 | Rule it serves | "DPIA for every T0/T1 module before pilot. Shared with the client institution and, where required, INPDP" (Phase 0 [§10.6](../phase-0/10-security-architecture.md); Phase 2 [07 §7.3](../phase-2/07-security-and-privacy-architecture.md), which planned the template for Phase 3; it was not written then) |
 | Structure | No DPIA format published by the INPDP was found: its website was unreachable ([counsel brief](../phase-1/validation/counsel-engagement-brief.md), A4). Phase 0 §11 chose to design to GDPR-level standards, so the template covers the four contents GDPR Art. 35(7) lists: a description of the processing; necessity and proportionality; risks to people; measures. It adds the Tunisian legal checks from the [legal verification matrix](../phase-1/validation/legal-regulatory-verification-matrix.md) |
 | Status | **A template, not an assessment.** Part B pre-fills it for the health prototype, which runs on synthetic data only. Nothing here says that real health data may be processed. That needs counsel's answers (Q1(d), Q9: [counsel brief](../phase-1/validation/counsel-engagement-brief.md), Tier H), the authorisations they name, and a completed and signed DPIA. **Nothing here is legal advice** |
@@ -112,8 +112,10 @@ Include at least: access by someone not entitled; misuse by someone entitled; da
 # Part B — Pre-filled for the health prototype (Phase 7, synthetic data)
 
 Filled from the Phase 7 design ([00](00-phase-7-start-and-specification-audit.md), [01](01-fhir-server-evaluation.md))
-on 5 Dec 2026. **No real person's data is processed.** The rows show what a real deployment would have to assess. They
-are re-checked in week 10 against what was built.
+on 5 Dec 2026. **No real person's data is processed.** The rows show what a real deployment would have to assess.
+**Re-checked on 6 Dec 2026 against what was built** ([03](03-health-bridge-and-health-cluster.md) to
+[06](06-privacy-review.md)): B2, B6, B7 and B8 now say what exists, with its evidence; what was planned and not built is
+marked so.
 
 ## B1. Identification
 
@@ -134,9 +136,9 @@ are re-checked in week 10 against what was built.
 | Data | Clinical records read from the authorised source (FHIR); the emergency dataset (proposal: allergies, current medications, active conditions; Q7-5, open to clinical review); consents; access grants; the access log; break-glass justifications and reviews; clinicians' names, roles and licence status (Q7-4) |
 | Sources | Clinical records: the authorised health record source, **simulated** (adapter class 4, ADR-028). Consents: the patient. Licence status: a register, synthetic in the prototype |
 | Recipients | The clinic's clinicians named in a grant; in break-glass, the clinician and the supervisor; the patient (their own log) |
-| Flows | Patient → web app → core (identity only) → health-bridge (consent, grant) ← clinic app. Bridge ↔ FHIR store (health cluster only) ↔ simulated source. **The core never receives clinical data** (P7-AC3) and has no credentials to the health cluster (T-48) |
-| Storage | The health cluster only (`fhir-store`, its own keys, ADR-003, 012), in the cell's country. No transfer abroad |
-| Retention | Clinical records: a short-lived cache in bridge mode, deleted on a schedule ([01](01-fhir-server-evaluation.md): `$expunge` works; no automatic expiry). Consents, access log, break-glass events: kept until a period is set (Q7-9) |
+| Flows | *As built:* patient → web app, signed in to the health client with tokens for the bridge only → health-bridge (consent, grant, log) ← clinic app (its own client, no address of the core). Bridge → simulated source (clinical records, read per request); bridge → FHIR store (Consent, AuditEvent, Provenance only). The core sees the patient's identity for the web app's own sign-in, never health data: its tokens are refused by the bridge, it has no route or credentials to the health cluster (T-48), and no clinical text reaches it (P7-AC3) |
+| Storage | The health cluster only (`pg-health` for the bridge's records, Medplum for the FHIR copies), in the cell's country. No transfer abroad. Keys: files in the prototype; the key service before real data (finding S7-3) |
+| Retention | *As built:* clinical records are **not kept at all** (read for each request; no cache). Consents, the access log, emergency accesses, notices and anomalies: kept, never deleted automatically, until a period is set (Q7-9, privacy finding PR-5) |
 | Automated decisions | The anomaly rules (P7-SEC4) flag accesses for a human; they decide nothing about the patient |
 
 ## B3. Legal checks
@@ -174,37 +176,37 @@ named in Art. 14) is for counsel to confirm.
 | DR-10 | The prototype is taken for a health service | Demonstration outside its context (P7-RISK) | 2 | 2 | 4 |
 | DR-11 | The FHIR store is reached with a default or stolen credential | The first-boot administrator ([01](01-fhir-server-evaluation.md) M-3) | 1 | 3 | 3 |
 
-## B6. Measures (planned; status updated as the weeks are built)
+## B6. Measures (status as built, 6 Dec 2026)
 
-| Risk | Measure | Evidence planned | Status |
+| Risk | Measure | Evidence | Status |
 |---|---|---|---|
-| DR-1 | Cedar decides every request from the grant (class, period, clinic); the FHIR store adds a per-client policy (P7-C4) | Authorisation matrix tests (P7-T2), weeks 2–3 | Planned |
-| DR-2 | Justification required; emergency dataset only; time limit; immediate notice to patient and supervisor; review within 72 h | Break-glass audits (P7-T3), week 6 | Planned |
-| DR-3 | Separate deployable, cluster, keys, network; no core credentials | Test that the core cannot reach the health cluster (week 1); test that no clinical data is in the core's databases, logs or caches (week 4) | Planned |
-| DR-4 | The patient's identity is linked to the source record only through a verified identity link (Phase 3); the clinic sees the patient's name and date of birth to confirm | Tests with near-identical synthetic patients, week 4 | Planned |
-| DR-5 | Every access passes through one bridge function that writes the log first; the log is append-only and hash-chained | P7-AC2 tests, week 5 | Planned |
-| DR-6 | Notices say only that an emergency access happened and where to see it; no clinical content in any SMS or e-mail | Notice text tests, week 6 | Planned |
-| DR-7 | Plain wording in Arabic, French and English; the grant screen shows class, clinic and end date; refusing changes nothing else; revoking is one step | Native-speaker review; Chromium journeys, week 7 | Planned |
-| DR-8 | Scheduled deletion of the cache; retention of logs set when Q7-9 is answered | Deletion test, week 4 | Planned |
-| DR-9 | No export route (P7-SEC3); rate limits and anomaly rules on reads (P7-SEC4) | Tests, weeks 5–6 | Planned |
-| DR-10 | "Prototype, synthetic data, not a health service" on every screen (P7-RISK) | Chromium journeys check the banner, week 7 | Planned |
-| DR-11 | Default administrator replaced before the store is reachable; only the bridge can reach it | Tests, week 1 (P7-C1, P7-C8) | Planned |
+| DR-1 | Cedar decides every read from the consent (kinds, period, clinician), the licence and the purpose; the FHIR store adds a per-client policy (P7-C4) | Authorisation matrix, 32 decisions (P7-T2); `bridge.db.test.ts`; journey J6 (nothing the consent does not name is shown) | **Tested** |
+| DR-2 | Justification required (20 to 1000 characters, encrypted); emergency dataset only; 30 minutes; immediate notice to the patient and the supervising authority; review within 72 h, overdue flagged; anomaly rule on repeated use | Break-glass audits (P7-T3); break-glass journey ([05](05-journeys-and-fhir-conformance.md) §3) | **Tested** |
+| DR-3 | Separate deployable, cluster, network; separate token audiences; no core credentials; bridge mode | T-48 probe; harness post-check of the core's database and logs (P7-AC3) | **Tested**. Keys from files (S7-3) |
+| DR-4 | Planned: a verified identity link (Phase 3), and the clinic seeing the patient's name and date of birth to confirm | Not built: linking is synthetic (dev and test only) and the clinic sees no identity | **Not built** (privacy findings PR-1, PR-2; Q7-11). Blocks real data |
+| DR-5 | Every access passes through one bridge function that writes the log; append-only, hash-chained, signed checkpoints; mirrored to the FHIR store | `bridge.db.test.ts` (every access and refusal, tamper detection); journeys | **Tested** |
+| DR-6 | Notices carry only the kind of event and a reference; shown in the health area, **not sent by SMS or e-mail** | Schema (fixed kinds); journeys | **Tested** |
+| DR-7 | Plain wording in three languages; the consent screen shows the clinician, the kinds and the end date; refusing changes nothing else; withdrawing is one step | Journeys in Arabic and French; axe-core in three languages | **Built**. Native-speaker and counsel review **not done**; no health privacy notice (PR-3, PR-4) |
+| DR-8 | No cache: clinical records are never kept. Retention of the other records set when Q7-9 is answered | P7-AC3 tests | **Tested** for clinical records; retention **open** (PR-5) |
+| DR-9 | No export route (P7-SEC3); anomaly rules on refusals, emergency use and reads after revocation (P7-SEC4) | `check-health-cluster.sh`; `bridge.db.test.ts` | **Tested**. Rate limits **not built** (S7-5) |
+| DR-10 | "Prototype, synthetic data, not a health service" on every health screen (P7-RISK) | Journeys check it on the patient's and the clinic's page | **Tested** |
+| DR-11 | Default administrator refused, generated credentials; only the bridge reaches the store | Provisioning checks (P7-C1); T-48 probe (P7-C8) | **Tested** |
 
 ## B7. Rights
 
 | Right | How (design) |
 |---|---|
-| Information | The grant screen and a health privacy notice, in three languages (text for counsel's review) |
-| Access | The patient's access log (P7-API3) and their grants. The clinical record itself stays with its source |
-| Rectification | Clinical content: at the source, which owns it. Grants and consents: by the patient |
-| Withdrawal | Revoking a grant takes effect on the next request (P7-API1) |
-| Deletion | Consents and logs: per Q7-9. Cached records: deleted on schedule |
+| Information | The consent screen (built). A health privacy notice in three languages: **not written** (PR-3) |
+| Access | The patient's access log and their consents and emergency accesses, with who, when, what and why (built, tested). The clinical record itself stays with its source |
+| Rectification | Clinical content: at the source, which owns it. Consents: by the patient (withdraw and give again) |
+| Withdrawal | One step, after a recent sign-in; effective at the next request, even while the FHIR store is down (built, tested) |
+| Deletion | Consents and logs: per Q7-9. Clinical records: none kept |
 
 ## B8. Conclusion (prototype)
 
 | Field | Content |
 |---|---|
-| Residual risk | Not assessed: the measures are planned, not built. Assessed in week 10 |
+| Residual risk | **For the synthetic prototype: low**, as it processes no real person's data. **For real data: not acceptable yet.** DR-4 (wrong patient) stays at 2 × 3 = 6 until a verified link and an identity confirmation exist; DR-7 at 2 × 2 until the notice and the wording review; DR-8 open until a retention period is set. DR-1, DR-2, DR-3, DR-5, DR-6, DR-9 (without rate limits), DR-10 and DR-11 have tested measures; their residual likelihood is for the DPO or counsel to judge |
 | INPDP | Counsel, Tier H. No filing is made for the prototype, which processes no real data |
-| DPO or counsel opinion | None yet |
+| DPO or counsel opinion | None yet. The engineering self-review is [06](06-privacy-review.md) |
 | Decision | None. Phase 7 cannot be accepted, and no real data can be used, until counsel answers (P7-DEC1) |

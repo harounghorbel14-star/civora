@@ -7,7 +7,8 @@
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 7 keeps its full original scope, deliverables and acceptance criteria (P1-D4). It is a synthetic-data prototype **by its original definition** ([roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §1, rule 3) |
 | Data | **Synthetic only** (ADR-025). No real patient, doctor, clinic, prescription or health record is used. No real health system is connected. Phase 0 §7 says it plainly for J6: "Prototype now: synthetic FHIR data only. Requires authorisation: MoH, INPDP and the clinic agreement" |
 | Labelling | Everything Phase 7 shows says it is a prototype on synthetic data and not a health service (P7-RISK) |
-| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): **Medplum, approved by the founder (decision P7-DEC2, 5 Dec 2026) under conditions P7-C1 to P7-C8** (§7). [02](02-dpia-template.md) DPIA template (P7-D7), first version, pre-filled for the prototype |
+| Records | [01](01-fhir-server-evaluation.md) FHIR server evaluation (ADR-007): **Medplum, approved by the founder (decision P7-DEC2, 5 Dec 2026) under conditions P7-C1 to P7-C8** (§7). [02](02-dpia-template.md) DPIA template (P7-D7), Part B re-checked against the build. [03](03-health-bridge-and-health-cluster.md) the health bridge and the health cluster (weeks 1–6). [04](04-patient-screens-clinic-app-and-telemedicine.md) patient screens, clinic demo app, telemedicine (weeks 7–8). [05](05-journeys-and-fhir-conformance.md) J6 and break-glass end to end, FHIR conformance (week 9). [06](06-privacy-review.md) privacy review (P7-T4). [07](07-security-review-readiness-and-acceptance.md) security self-review, traceability, readiness and acceptance checklist (week 10) |
+| Build status | **Weeks 0 to 10 built and tested on synthetic data (6 Dec 2026). Phase 7 is NOT accepted** ([07 §5](07-security-review-readiness-and-acceptance.md)): acceptance is the founder's decision and waits for counsel's answers to Q1(d) and Q9 (P7-DEC1); real data also waits for the independent review (P7-C7) |
 
 ## 1. Original Phase 7 specification (Phase 0 §19, word for word)
 
@@ -139,7 +140,8 @@ Under either option, this documentation work was possible from the start, becaus
 | Q7-7 | Telemedicine scheduling (P7-F4): which appointment rules, and which video vendor later | Founder | Scheduling only, on the Phase 6 appointments engine. No video vendor chosen, as the specification says |
 | Q7-8 | Minors and representatives: who may consent for a child, and may a mandate cover health | Founder, counsel | No access by mandate to health data. A minor's record is out of scope until answered |
 | Q7-9 | Retention of consents, access logs and break-glass events | Founder, counsel (INPDP) | Kept, never deleted automatically, until a period is set |
-| Q7-10 | Where the separate cluster and network segment run in the dev cell and in CI | Engineering | A second PostgreSQL instance and its own network in the dev cell; the same in CI. Shown by a test that the core cannot reach it |
+| Q7-10 | Where the separate cluster and network segment run in the dev cell and in CI | Engineering | A second PostgreSQL instance and its own network in the dev cell; the same in CI. Shown by a test that the core cannot reach it. *Answered in week 1: `pg-health` and the health networks ([03](03-health-bridge-and-health-cluster.md) §1.1)* |
+| Q7-11 | How a real patient's account is matched to the record source's patient (raised when the bridge's schema was written) | Founder, counsel; Phase 3 eID | Linking by a synthetic national id, in dev and test only. A verified identity link is needed before real data (privacy finding PR-1 in [06](06-privacy-review.md)) |
 
 ## 5. Plan (10 weeks)
 
@@ -158,6 +160,9 @@ Weeks 1 to 10 go ahead under decision P7-DEC1, option (a) (§2.2). Week 0 never 
 | 8 | Telemedicine appointment scheduling (P7-F4) on the Phase 6 appointments engine; no video | Tests |
 | 9 | J6 end to end, with its break-glass variant (P7-AC1); FHIR conformance with the official validator (P7-T1) | The acceptance suite |
 | 10 | Privacy review (P7-T4); the DPIA template completed for the prototype; security self-review; traceability; readiness; acceptance checklist | The acceptance checklist |
+
+**Weeks 1 to 10 built and tested on synthetic data** (records [03](03-health-bridge-and-health-cluster.md) to
+[07](07-security-review-readiness-and-acceptance.md)), in the order above. Not accepted.
 
 ## 6. Constraints kept
 
