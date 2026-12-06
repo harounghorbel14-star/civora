@@ -32,6 +32,8 @@ check "bridge ready (database and key service up); the gateway serves the key se
   "\"\${dc[@]}\" exec -T health-bridge wget -qO- http://127.0.0.1:3100/health/ready && curl -fsS localhost:3100/.well-known/jwks.json | grep -q '\"kid\":\"health-signing-v1\"' && ! curl -fsS localhost:3100/.well-known/jwks.json | grep -q '\"d\":'"
 check "the bridge holds no key: no key file, no key setting; only an AppRole credential for the key service" \
   "! \"\${dc[@]}\" exec -T health-bridge env | grep -Eq '^HEALTH_(SIGNING|FIELD)_KEY' && \"\${dc[@]}\" exec -T health-bridge env | grep -q '^HEALTH_KEYS=openbao$' && ! \"\${dc[@]}\" exec -T health-bridge ls /run/secrets | grep -Eq 'signing|field|unseal'"
+check "bridge metrics on their own port (S7-8): key service and database up, access log verified; no patient, practitioner or path in them" \
+  "m=\$(\"\${dc[@]}\" exec -T health-bridge wget -qO- http://127.0.0.1:9464/metrics) && grep -q '^civora_health_dependency_up{dependency=\"key-service\"} 1\$' <<<\"\$m\" && grep -q '^civora_health_dependency_up{dependency=\"database\"} 1\$' <<<\"\$m\" && grep -q '^civora_health_access_log_integrity_ok 1\$' <<<\"\$m\" && ! grep -Eq 'sim-[0-9]|PR-[0-9]|/v1/|/fhir/' <<<\"\$m\""
 check "the health OpenBao is on the network health-keys only" \
   "[ \"\$(docker inspect -f '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}' \"\$(\"\${dc[@]}\" ps -q health-openbao)\")\" = '${project}_health-keys ' ]"
 check "bridge refuses FHIR reads without a token (401)" "test \"\$(curl -s -o /dev/null -w '%{http_code}' localhost:3100/fhir/R4/AllergyIntolerance?patient=x)\" = 401"
@@ -44,7 +46,7 @@ check "only the health gateway publishes a port, on 127.0.0.1 only; the bridge, 
 # The health gateway (S7-5): an allow-list of routes, a body limit, limits per address, and the only way to the API.
 gw() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 check "gateway: only the bridge's routes; the probes, unknown paths and Medplum-like paths answer 404 there" \
-  "[ \"\$(gw localhost:3100/health/ready)\" = 404 ] && [ \"\$(gw localhost:3100/admin)\" = 404 ] && [ \"\$(gw localhost:3100/oauth2/token)\" = 404 ] && [ \"\$(gw -X DELETE localhost:3100/v1/health/consents)\" = 404 ] && [ \"\$(gw localhost:3100/v1/health/me)\" = 401 ]"
+  "[ \"\$(gw localhost:3100/health/ready)\" = 404 ] && [ \"\$(gw localhost:3100/admin)\" = 404 ] && [ \"\$(gw localhost:3100/oauth2/token)\" = 404 ] && [ \"\$(gw localhost:3100/metrics)\" = 404 ] && [ \"\$(gw -X DELETE localhost:3100/v1/health/consents)\" = 404 ] && [ \"\$(gw localhost:3100/v1/health/me)\" = 401 ]"
 check "gateway: a body over 16 KiB is refused (413) before the bridge" \
   "[ \"\$(printf '%20000s' x | gw -X POST -H 'content-type: application/json' --data-binary @- localhost:3100/v1/health/link)\" = 413 ]"
 check "gateway: no version in the Server header; a request id on every answer" \

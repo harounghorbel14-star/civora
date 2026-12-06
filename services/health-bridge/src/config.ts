@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 export interface BridgeConfig {
   env: string;
   port: number;
+  /** The metrics listener (S7-8), separate from the API port; never behind the gateway. */
+  metricsPort: number;
   databaseUrl: string;
   /** Keycloak realms whose tokens the bridge accepts: citizens (patients) and staff (clinicians, supervisors). */
   issuers: { citizens?: string; staff?: string };
@@ -112,9 +114,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
   const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
   for (const u of publicUrls) if (!/^https?:\/\/[^/]+$/.test(u)) throw new Error(`HEALTH_PUBLIC_URLS: ${u} is not a base URL`);
+  const port = int(env, 'PORT', 3100, 1, 65535);
+  const metricsPort = int(env, 'METRICS_PORT', 9464, 1, 65535);
+  if (metricsPort === port) throw new Error('METRICS_PORT must differ from PORT: metrics are never served on the API port (S7-8)');
   return {
     env: environment,
-    port: int(env, 'PORT', 3100, 1, 65535),
+    port,
+    metricsPort,
     databaseUrl: need('HEALTH_DATABASE_URL'),
     issuers,
     jwksUrls,

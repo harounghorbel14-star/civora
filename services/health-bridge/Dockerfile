@@ -37,6 +37,6 @@ WORKDIR /app
 # Code owned by root, readable by the runtime user: the process cannot modify itself.
 COPY --from=build /out /app
 USER 10001:10001
-EXPOSE 3100
+EXPOSE 3100 9464
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:${PORT}/health/ready >/dev/null || exit 1
 CMD ["node", "dist/src/main.js"]

@@ -166,7 +166,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     source = await startSimulatedSource(0, secret, '127.0.0.1');
     const sourceUrl = `http://127.0.0.1:${(source.address() as AddressInfo).port}`;
     const cfg: BridgeConfig = {
-      env: 'test', port: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
+      env: 'test', port: 0, metricsPort: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
       audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
       keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
       medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,

@@ -50,6 +50,16 @@ export class Repository {
     await this.pool.query('select 1');
   }
 
+  /** Counts for the monitoring gauges (S7-8): numbers only, no row content. */
+  async monitoringCounts(now: Date): Promise<{ overdueReviews: number; unsignedEntries: number; anomalies: { rule: string; count: number }[] }> {
+    const [o, u, a] = await Promise.all([
+      this.pool.query('select count(*)::int as n from health.break_glass_event where reviewed_at is null and review_due_at < $1', [now]),
+      this.pool.query(`select coalesce((select max(seq) from health.access_log), 0) - coalesce((select max(seq) from health.log_checkpoint), 0) as n`),
+      this.pool.query('select rule, count(*)::int as n from health.anomaly where acknowledged_at is null group by rule'),
+    ]);
+    return { overdueReviews: Number(o.rows[0].n), unsignedEntries: Math.max(0, Number(u.rows[0].n)), anomalies: a.rows.map((r) => ({ rule: r.rule as string, count: Number(r.n) })) };
+  }
+
   async claimDpopJti(digest: Buffer, ttlSeconds: number): Promise<boolean> {
     await this.pool.query('delete from health.dpop_jti where expires_at < now()');
     const r = await this.pool.query(`insert into health.dpop_jti (digest, expires_at) values ($1, now() + make_interval(secs => $2)) on conflict do nothing`, [digest, ttlSeconds]);

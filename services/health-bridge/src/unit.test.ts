@@ -7,6 +7,7 @@ import { OwnTokens, TokenRefused } from './auth/own-tokens';
 import { type BridgeConfig, loadConfig } from './config';
 import { createBridgeServer, GATEWAY_HEADER } from './http';
 import { LIMITS, limitClass, RateLimited, RateLimiter } from './rate-limit';
+import { createMetricsServer, Metrics } from './metrics';
 import { openField, sealField } from './field-crypto';
 import { LocalKeys } from './keys/key-service';
 import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
@@ -258,6 +259,68 @@ describe('rate limits and the gateway (S7-5)', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('metrics (S7-8)', () => {
+  it('renders counters, gauges and a histogram in the text format; only listed label values', () => {
+    const m = new Metrics('9.9.9');
+    m.request('fhir-search', 200, 0.04);
+    m.request('fhir-search', 200, 3);
+    m.request('/v1/health/practitioners/PR-99000101', 404, 0.01);
+    m.inc('civora_health_rate_limited_total', { limit_class: 'emergency-access' });
+    m.job('log-checkpoint', true, 1_700_000_000_000);
+    m.anomalies([{ rule: 'refusal-burst', count: 2 }, { rule: 'something-new', count: 1 }]);
+    const t = m.render();
+    assert.match(t, /^civora_health_build_info\{version="9\.9\.9"\} 1$/m);
+    assert.match(t, /^civora_health_http_requests_total\{code="200",route="fhir-search"\} 2$/m);
+    assert.match(t, /^civora_health_http_requests_total\{code="404",route="unmatched"\} 1$/m);
+    assert.match(t, /^civora_health_http_request_duration_seconds_bucket\{route="fhir-search",le="0.05"\} 1$/m);
+    assert.match(t, /^civora_health_http_request_duration_seconds_bucket\{route="fhir-search",le="\+Inf"\} 2$/m);
+    assert.match(t, /^civora_health_http_request_duration_seconds_count\{route="fhir-search"\} 2$/m);
+    assert.match(t, /^civora_health_rate_limited_total\{limit_class="emergency-access"\} 1$/m);
+    assert.match(t, /^civora_health_job_last_success_timestamp_seconds\{job="log-checkpoint"\} 1700000000$/m);
+    assert.match(t, /^civora_health_anomalies_unacknowledged\{rule="refusal-burst"\} 2$/m);
+    assert.match(t, /^civora_health_anomalies_unacknowledged\{rule="other"\} 1$/m);
+    assert.match(t, /^civora_health_anomalies_unacknowledged\{rule="review-overdue"\} 0$/m);
+    assert.ok(!t.includes('PR-99000101') && !t.includes('something-new'));
+    // A value outside the lists is refused, whatever its source.
+    assert.throws(() => m.inc('civora_health_rate_limited_total', { limit_class: 'sim-99000001' }));
+    assert.throws(() => m.inc('civora_health_http_requests_total', { route: 'me', code: 'x' }));
+    assert.throws(() => m.set('civora_health_unknown', {}, 1));
+  });
+  it('the API counts requests by route name only; the metrics listener serves /metrics and nothing else', async () => {
+    const metrics = new Metrics();
+    const secret = 'gw-'.repeat(12);
+    const server = createBridgeServer({ cfg: { gatewaySecret: secret, publicUrls: [], dpopRequiredClients: new Set() } as unknown as BridgeConfig,
+      bridge: {} as never, repo: {} as never, verifier: {} as never, tokens: {} as never, keys: {} as never, log: () => undefined, metrics });
+    const ms = createMetricsServer(metrics);
+    await Promise.all([new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r())), new Promise<void>((r) => ms.listen(0, '127.0.0.1', () => r()))]);
+    const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const mu = `http://127.0.0.1:${(ms.address() as AddressInfo).port}`;
+    try {
+      await fetch(`${api}/v1/health/practitioners/PR-99000101`);
+      await fetch(`${api}/v1/health/practitioners/PR-99000101`, { headers: { [GATEWAY_HEADER]: secret } });
+      await fetch(`${api}/fhir/R4/Patient/sim-99000001`, { headers: { [GATEWAY_HEADER]: secret } });
+      assert.equal((await fetch(`${api}/metrics`, { headers: { [GATEWAY_HEADER]: secret } })).status, 404);
+      const r = await fetch(`${mu}/metrics`);
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('content-type') ?? '', /^text\/plain; version=0\.0\.4/);
+      const t = await r.text();
+      assert.match(t, /^civora_health_http_requests_total\{code="403",route="not-from-gateway"\} 1$/m);
+      assert.match(t, /^civora_health_http_requests_total\{code="401",route="practitioner"\} 1$/m);
+      assert.match(t, /^civora_health_http_requests_total\{code="401",route="fhir-read"\} 1$/m);
+      assert.match(t, /^civora_health_http_requests_total\{code="404",route="unmatched"\} 1$/m);
+      assert.ok(!/PR-99|sim-99|Patient/.test(t));
+      assert.equal((await fetch(`${mu}/`)).status, 404);
+      assert.equal((await fetch(`${mu}/metrics`, { method: 'POST' })).status, 404);
+    } finally {
+      server.close();
+      ms.close();
+    }
+  });
+  it('the metrics port must differ from the API port', () => {
+    assert.throws(() => loadConfig({ ...baseEnv, PORT: '3100', METRICS_PORT: '3100' }, read), /METRICS_PORT must differ/);
   });
 });
 

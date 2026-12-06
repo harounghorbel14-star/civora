@@ -5,6 +5,8 @@ import { DpopError, verifyDpopProof } from './auth/dpop';
 import { type Caller, type KeycloakVerifier, TokenError } from './auth/keycloak';
 import { type OwnTokens, type ScopedClaims, TokenRefused } from './auth/own-tokens';
 import type { KeyService } from './keys/key-service';
+import { KeyServiceError } from './keys/openbao';
+import type { Metrics } from './metrics';
 import { limitClass, RateLimited, RateLimiter } from './rate-limit';
 import { type HealthBridge, Problem } from './bridge';
 import type { BridgeConfig } from './config';
@@ -38,6 +40,8 @@ export interface Deps {
   keys: KeyService;
   /** Per-caller limits (S7-5); a fresh limiter when not given. */
   limiter?: RateLimiter;
+  /** Counters for the metrics listener (S7-8). */
+  metrics?: Metrics;
   log?: (line: Record<string, unknown>) => void;
 }
 
@@ -243,7 +247,11 @@ export function createBridgeServer(d: Deps): Server {
     securityHeaders(res);
     res.setHeader('x-request-id', requestId);
     let routeName = 'unmatched';
-    const done = (): void => log({ level: 'info', route: routeName, method: req.method, status: res.statusCode, ms: Number(process.hrtime.bigint() - started) / 1e6, requestId });
+    const done = (): void => {
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      d.metrics?.request(routeName, res.statusCode, ms / 1000);
+      log({ level: 'info', route: routeName, method: req.method, status: res.statusCode, ms, requestId });
+    };
 
     const run = async (): Promise<void> => {
       if (path !== '/health/live' && path !== '/health/ready' && !fromGateway(req)) {
@@ -287,16 +295,26 @@ export function createBridgeServer(d: Deps): Server {
       .catch((e: unknown) => {
         if (res.headersSent) return;
         if (e instanceof Problem) return sendProblem(ctx, e.status, e.code, e.headers);
-        if (e instanceof RateLimited) return sendProblem(ctx, 429, 'rate-limited', { 'retry-after': String(e.retryAfterSeconds) });
+        if (e instanceof RateLimited) {
+          d.metrics?.inc('civora_health_rate_limited_total', { limit_class: e.limitClass });
+          return sendProblem(ctx, 429, 'rate-limited', { 'retry-after': String(e.retryAfterSeconds) });
+        }
         if (e instanceof TokenError || e instanceof TokenRefused) return sendProblem(ctx, 401, 'invalid-token', { 'www-authenticate': 'Bearer error="invalid_token"' });
         if (e instanceof DpopError) return sendProblem(ctx, 401, 'invalid-dpop-proof', { 'www-authenticate': 'DPoP error="invalid_dpop_proof"' });
         if (e instanceof SourceUnavailable) {
+          d.metrics?.inc('civora_health_dependency_errors_total', { dependency: 'record-source' });
           log({ level: 'warn', route: routeName, msg: 'record source unavailable', requestId });
           return sendProblem(ctx, 502, 'source-unavailable');
         }
         if (e instanceof FhirStoreError) {
+          d.metrics?.inc('civora_health_dependency_errors_total', { dependency: 'fhir-store' });
           log({ level: 'error', route: routeName, msg: `FHIR store error ${e.status}`, requestId });
           return sendProblem(ctx, 503, 'fhir-store-unavailable');
+        }
+        if (e instanceof KeyServiceError) {
+          d.metrics?.inc('civora_health_dependency_errors_total', { dependency: 'key-service' });
+          log({ level: 'error', route: routeName, msg: e.message, requestId });
+          return sendProblem(ctx, 503, 'key-service-unavailable');
         }
         log({ level: 'error', route: routeName, msg: 'unhandled error', type: e instanceof Error ? e.name : typeof e, requestId });
         return sendProblem(ctx, 500, 'internal-error');

@@ -146,12 +146,13 @@ run bash -c "docker exec -i $name kubectl -n keycloak apply --dry-run=server -f 
 # Observability (ADR-011): Prometheus Operator CRDs from the pinned kube-prometheus-stack tag; our alert rules
 # validated against them; the full chart rendered with our values under restricted Pod Security. Rendering needs the
 # chart's dependency repositories (reachable from GitHub runners, not from this sandbox): strict in CI, skipped here.
-label="kube-prometheus-stack 92.19.0 CRDs installed; CIVORA alert rules: server dry-run against the PrometheusRule schema"
+label="kube-prometheus-stack 92.19.0 CRDs installed; CIVORA alert rules (core and health cluster): server dry-run against the PrometheusRule schema"
 run bash -c "git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse --branch kube-prometheus-stack-92.19.0 https://github.com/prometheus-community/helm-charts.git '$up/kps' \
   && git -C '$up/kps' sparse-checkout set charts/kube-prometheus-stack \
   && for c in '$up'/kps/charts/kube-prometheus-stack/charts/crds/crds/*.yaml; do docker exec -i $name kubectl apply --server-side -f - < \$c >/dev/null || exit 1; done \
   && docker exec $name kubectl create ns observability >/dev/null && docker exec $name kubectl label ns observability pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted >/dev/null \
-  && docker exec -i $name kubectl apply --dry-run=server -f - < '$root/infra/k8s/monitoring/civora-infrastructure-alerts.yaml'"
+  && docker exec -i $name kubectl apply --dry-run=server -f - < '$root/infra/k8s/monitoring/civora-infrastructure-alerts.yaml' \
+  && docker exec -i $name kubectl apply --dry-run=server -f - < '$root/infra/k8s/monitoring/civora-health-alerts.yaml'"
 label="pg-router metrics: ServiceMonitor rendered when the CRD exists, valid against it"
 run bash -c "helm template pg-router '$root/infra/helm/pg-router' --kube-version 1.33.4 -n $ns -f '$root/infra/helm/pg-router/values-staging.yaml' --api-versions monitoring.coreos.com/v1/ServiceMonitor -s templates/servicemonitor.yaml | docker exec -i $name kubectl -n $ns apply --dry-run=server -f - | grep -q 'servicemonitor.monitoring.coreos.com/pg-router created'"
 # Every object carries its namespace: observability, plus scrape Services the chart puts in kube-system.

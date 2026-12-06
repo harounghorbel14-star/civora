@@ -205,6 +205,7 @@ services:
     environment:
       CIVORA_ENV: dev
       PORT: "3100"
+      METRICS_PORT: "9464"
       HEALTH_DATABASE_URL: postgres://civora_health_app:${PG_HEALTH_APP_PASSWORD}@pg-health:5432/civora_health
       # Tokens name the issuer as the browser sees it (localhost:8080); the keys are read inside the cell (health-edge).
       # The realms test harness (part health) sets the HEALTH_OIDC_* variables to its own Keycloak's address.

@@ -1,0 +1,142 @@
+# Health cluster alerts (Phase 7, finding S7-8; docs/phase-7/08 §4). They watch the bridge's metrics (port 9464,
+# services/health-bridge/src/metrics.ts): the access log's integrity (P7-C5), emergency access and its review
+# (P7-SEC2), the anomaly rules (SEC4), the gateway boundary (S7-5) and the dependencies (key service, database).
+# The metrics carry no personal data: route names, status codes and fixed lists only.
+# Deployed to the health cluster's own Prometheus (namespace observability of that cluster, Argo CD app
+# civora-health-monitoring), not to the core's: the health cluster shares no workload with the core (P7-C8); only the
+# alerts leave it, to the on-call Alertmanager. Unit tests: tests/civora-health-alerts.test.yaml (promtool), run by
+# infra/scripts/test-alert-rules.sh in CI. Severity: page = on-call now; ticket = next working day.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: civora-health-alerts
+  namespace: observability
+  labels: { app.kubernetes.io/part-of: civora-health, release: kube-prometheus-stack }
+spec:
+  groups:
+    - name: civora-health-integrity
+      rules:
+        - alert: CivoraHealthAccessLogTampered
+          # Any replica that finds the chain or a checkpoint signature broken: the log was changed outside the bridge.
+          expr: min by (namespace) (civora_health_access_log_integrity_ok) == 0
+          labels: { severity: page }
+          annotations:
+            summary: "The health access log in {{ $labels.namespace }} no longer verifies against its hash chain or its signed checkpoints (P7-C5): handle as a security incident."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.3"
+        - alert: CivoraHealthAccessLogNotVerified
+          expr: time() - max by (namespace) (civora_health_job_last_success_timestamp_seconds{job="log-verify"}) > 1800
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The health access log in {{ $labels.namespace }} has not been verified for 30 minutes."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.3"
+        - alert: CivoraHealthLogCheckpointStalled
+          # Checkpoints are signed every minute; without them a rewrite of recent entries needs no key (P7-C5).
+          expr: time() - max by (namespace) (civora_health_job_last_success_timestamp_seconds{job="log-checkpoint"}) > 900
+          labels: { severity: page }
+          annotations:
+            summary: "No access-log checkpoint has been signed in {{ $labels.namespace }} for 15 minutes: recent entries are not protected by a signature."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.3"
+    - name: civora-health-access
+      rules:
+        - alert: CivoraHealthEmergencyAccessSurge
+          expr: sum by (namespace) (increase(civora_health_http_requests_total{route="emergency-access",code="201"}[1h])) > 10
+          labels: { severity: page }
+          annotations:
+            summary: "More than 10 emergency accesses in an hour in {{ $labels.namespace }}: check for misuse of emergency access (P7-SEC2)."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthEmergencyReviewOverdue
+          expr: max by (namespace) (civora_health_emergency_reviews_overdue) > 0
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "Emergency accesses in {{ $labels.namespace }} are past their review deadline: the supervising authority has been notified (P7-SEC2)."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthReadAfterRevocation
+          # A clinic used a token after the patient withdrew consent; the bridge refused it.
+          expr: max by (namespace) (civora_health_anomalies_unacknowledged{rule="read-after-revocation"}) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "A clinic in {{ $labels.namespace }} tried to read records after the patient withdrew consent (refused); the supervising authority must review it."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthAnomalyOpen
+          expr: max by (namespace, rule) (civora_health_anomalies_unacknowledged{rule!="read-after-revocation"}) > 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The anomaly rule {{ $labels.rule }} has unacknowledged findings in {{ $labels.namespace }}."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthGatewayBypass
+          # Only a workload inside the health networks can reach the API port; the gateway always sets its header.
+          expr: sum by (namespace) (increase(civora_health_http_requests_total{route="not-from-gateway"}[10m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "A workload in the health cluster ({{ $labels.namespace }}) called the bridge's API around the health gateway (S7-5): find the caller."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthRefusalsHigh
+          expr: sum by (namespace) (increase(civora_health_http_requests_total{code=~"401|403",route!="not-from-gateway"}[10m])) > 100
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "More than 100 refused health API requests in 10 minutes in {{ $labels.namespace }}: possible token guessing or a broken client."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+        - alert: CivoraHealthRateLimited
+          expr: sum by (namespace, limit_class) (increase(civora_health_rate_limited_total[10m])) > 20
+          labels: { severity: ticket }
+          annotations:
+            summary: "More than 20 health API requests of class {{ $labels.limit_class }} were refused by the per-caller limits in 10 minutes in {{ $labels.namespace }}."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.4"
+    - name: civora-health-service
+      rules:
+        - alert: CivoraHealthKeyServiceDown
+          # No replica can use the health OpenBao: no token, receipt or checkpoint can be signed.
+          expr: max by (namespace) (civora_health_dependency_up{dependency="key-service"}) == 0
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "The health bridge in {{ $labels.namespace }} cannot use the health key service: no consent, access token or checkpoint can be signed."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthDatabaseDown
+          expr: max by (namespace) (civora_health_dependency_up{dependency="database"}) == 0
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "The health bridge in {{ $labels.namespace }} cannot reach its database (pg-health)."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthServerErrors
+          expr: >-
+            (sum by (namespace) (rate(civora_health_http_requests_total{code=~"5.."}[10m]))
+              / sum by (namespace) (rate(civora_health_http_requests_total[10m])) > 0.05)
+            and on (namespace) (sum by (namespace) (rate(civora_health_http_requests_total[10m])) > 0.1)
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: "More than 5 % of health API requests fail with a server error in {{ $labels.namespace }}."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthDependencyErrors
+          expr: sum by (namespace, dependency) (increase(civora_health_dependency_errors_total[10m])) > 5
+          labels: { severity: ticket }
+          annotations:
+            summary: "Health API requests in {{ $labels.namespace }} fail because {{ $labels.dependency }} does not answer."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthJobStalled
+          # The AuditEvent mirror (P7-DB1), the Consent revocation sync and the overdue-review sweep (P7-SEC2).
+          expr: time() - max by (namespace, job) (civora_health_job_last_success_timestamp_seconds{job=~"audit-mirror|revocation-sync|overdue-reviews"}) > 900
+          labels: { severity: ticket }
+          annotations:
+            summary: "The health bridge's background job {{ $labels.job }} has not completed for 15 minutes in {{ $labels.namespace }}."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthLatencyHigh
+          expr: histogram_quantile(0.95, sum by (namespace, le) (rate(civora_health_http_request_duration_seconds_bucket{route=~"fhir-.*"}[10m]))) > 2
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The 95th percentile of FHIR proxy requests is above 2 s in {{ $labels.namespace }}."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        - alert: CivoraHealthMetricsMissing
+          expr: absent(civora_health_build_info)
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "No metrics from the health bridge for 10 minutes: the alerts above cannot fire."
+            runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
