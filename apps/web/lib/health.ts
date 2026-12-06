@@ -131,8 +131,19 @@ export async function fhirCall<T = unknown>(cfg: WebConfig, session: Session, ac
     cache: 'no-store',
   });
   if (res.status === 401) throw new AccessEnded('token refused');
-  return { status: res.status, body: (await parsed(res)) as T };
+  const body = await parsed(res);
+  // The consent was withdrawn or has expired, or the emergency access ended: the access is over (the page says so).
+  if (res.status === 403 && ENDED.has(outcomeText(body) ?? '')) throw new AccessEnded(outcomeText(body)!);
+  return { status: res.status, body: body as T };
 }
+
+/** The bridge's reasons that end an access, in the OperationOutcome of a refused FHIR read. */
+const ENDED = new Set(['consent-revoked', 'consent-expired', 'emergency-access-ended']);
+const outcomeText = (body: unknown): string | null => {
+  const b = obj(body);
+  if (b.resourceType !== 'OperationOutcome' || !Array.isArray(b.issue)) return null;
+  return str(obj(obj(b.issue[0]).details).text);
+};
 
 // ---------------------------------------------------------------- answers of the bridge, checked before display
 

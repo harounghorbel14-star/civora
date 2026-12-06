@@ -40,7 +40,7 @@ export default async function AccessLogPage({ params }: { params: Promise<{ lang
                 </tr></thead>
                 <tbody>
                   {log.entries.map((e) => (
-                    <tr key={e.seq} data-action={e.action} data-outcome={e.outcome} data-actor={e.actorId}>
+                    <tr key={e.seq} data-action={e.action} data-outcome={e.outcome} data-actor={e.actorId} data-type={e.resourceType ?? ''}>
                       <td><time dateTime={e.at}>{dateOf(e.at, lang, true)}</time></td>
                       <td>{e.actorKind === 'patient' ? t.t('health.log.you') : e.actorKind === 'practitioner'
                         ? <><span lang="en" dir="ltr">{e.actorName ?? e.actorId}</span> (<span dir="ltr">{e.actorId}</span>)</> : known('health.log.actor', e.actorKind)}</td>

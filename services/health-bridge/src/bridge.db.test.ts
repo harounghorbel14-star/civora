@@ -64,6 +64,9 @@ const sampleShapes = new Set<string>();
 const VOLATILE = new Set(['id', 'fullUrl', 'reference', 'value', 'data', 'recorded', 'dateTime', 'timestamp', 'start', 'end', 'when', 'name', 'text', 'total']);
 function sample(name: string, resource: unknown): void {
   if (!SAMPLES) return;
+  // Only a FHIR resource is written (a JSON object naming its resource type), into the directory the run chose.
+  const type = (resource as { resourceType?: unknown } | null)?.resourceType;
+  if (typeof resource !== 'object' || Array.isArray(resource) || typeof type !== 'string' || !/^[A-Z][A-Za-z]{1,63}$/.test(type)) return;
   // One file per shape: the same resource with other ids, times or values adds nothing to the validator's run.
   const shape = JSON.stringify(resource, (k, v) => (VOLATILE.has(k) && typeof v !== 'object' ? '*' : v));
   if (sampleShapes.has(shape)) return;

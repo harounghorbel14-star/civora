@@ -160,7 +160,12 @@ async function main(): Promise<void> {
     const c = await call('POST', `/admin/projects/${project.id}/client`, { token: su, contentType: 'application/json',
       json: { name: 'civora-health-bridge', description: 'The health-bridge (Phase 7): Consent, AuditEvent, Provenance only', accessPolicy: { reference: `AccessPolicy/${policy.id}` } } });
     if (c.status !== 201 && c.status !== 200) throw new Error(`could not create the bridge client (HTTP ${c.status}: ${JSON.stringify(c.body).slice(0, 300)})`);
-    client = { clientId: c.body.id, clientSecret: c.body.secret };
+    // Only an id and a secret of the expected form are written (never the rest of the answer).
+    const id: unknown = c.body?.id;
+    const secret: unknown = c.body?.secret;
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)
+      || typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/.test(secret)) throw new Error('the bridge client answer has no id and secret of the expected form');
+    client = { clientId: id, clientSecret: secret };
     const tmp = `${OUT}.tmp`;
     writeFileSync(tmp, JSON.stringify(client), { mode: 0o600 });
     chmodSync(tmp, 0o600);

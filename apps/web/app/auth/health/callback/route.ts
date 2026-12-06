@@ -10,7 +10,7 @@ import { interstitial, serializeCookie } from '@/server/interstitial';
  * Back from Keycloak for the health client (Phase 7). The pending sign-in (single use, health only) must match the
  * state; the code is exchanged on the server for tokens bound to a new DPoP key; the ID token must name the person of
  * this app's session (another account signed in at Keycloak is refused). The tokens are kept in the session, never
- * sent to the core. A silent attempt that Keycloak cannot complete becomes an ordinary sign-in.
+ * sent to the core. A silent attempt that comes back without a code becomes an ordinary sign-in.
  */
 export async function GET(req: NextRequest): Promise<Response> {
   const cfg = config();
@@ -25,12 +25,10 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!pending?.health || q.get('state') !== pending.state || !session) return interstitial(`/${lang}?notice=signInFailed`, [clearPending]);
   const back = (notice: string) => `${pending.returnTo}${pending.returnTo.includes('?') ? '&' : '?'}notice=${notice}`;
   const code = q.get('code');
+  // No code: a silent attempt (ours, recorded server-side) becomes one ordinary sign-in, whatever Keycloak's reason;
+  // that one is never silent, so a second failure goes back to the page with a notice (no loop).
   if (!code) {
-    const err = q.get('error');
-    if (pending.health.silent && (err === 'login_required' || err === 'interaction_required' || err === 'consent_required')) {
-      return interstitial(`/auth/health/login?${new URLSearchParams({ returnTo: pending.returnTo, interactive: '1' })}`, [clearPending]);
-    }
-    return interstitial(back('healthSignInFailed'), [clearPending]);
+    return interstitial(pending.health.silent ? `/auth/health/login?${new URLSearchParams({ returnTo: pending.returnTo, interactive: '1' })}` : back('healthSignInFailed'), [clearPending]);
   }
   try {
     const hcfg = healthOidcConfig(cfg);

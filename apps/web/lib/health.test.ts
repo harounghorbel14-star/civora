@@ -158,6 +158,12 @@ describe('calls to the health bridge', () => {
     assert.equal((await fhirCall(clinic, s, access, '/AllergyIntolerance?patient=sim-99000001', undefined, f, now)).status, 200);
     await assert.rejects(fhirCall(clinic, s, access, '/Condition', undefined, f, now + 900_000), AccessEnded);
     await assert.rejects(fhirCall(clinic, s, access, '/Condition', undefined, (async () => json(401, {})) as unknown as typeof fetch, now), AccessEnded);
+    // A withdrawn or expired consent, or an ended emergency access, ends the access; any other refusal does not.
+    const refused = (text: string) => (async () => json(403, { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'forbidden', details: { text } }] })) as unknown as typeof fetch;
+    for (const why of ['consent-revoked', 'consent-expired', 'emergency-access-ended']) {
+      await assert.rejects(fhirCall(clinic, s, access, '/Condition', undefined, refused(why), now), AccessEnded, why);
+    }
+    assert.equal((await fhirCall(clinic, s, access, '/Condition', undefined, refused('policy'), now)).status, 403);
   });
 });
 

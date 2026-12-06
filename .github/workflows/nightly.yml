@@ -175,6 +175,9 @@ jobs:
           - { half: "digital documents and directory editors", parts: "wallet,editor" }
           # Phase 6 weeks 7-8 (doc phase-6/07): its own SeaweedFS and ClamAV (run.sh starts them, pinned as in ci.yml).
           - { half: "citizen requests and the Workspace", parts: "workspace" }
+          # Phase 7 week 9 (doc phase-7/02): the health cluster beside the realms (health-cluster-up.sh builds the bridge
+          # image), J6 and its break-glass variant in the citizen and clinic apps. Synthetic data only.
+          - { half: "health records (J6, break-glass)", parts: "health" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

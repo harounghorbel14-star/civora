@@ -11,7 +11,11 @@
 #      approved list refused; wrong TOTP, password grant, forged WebAuthn assertion refused; pairwise subjects;
 #   5. civora-core (local build, PostgreSQL as the least-privilege role) accepts the Keycloak tokens and maps locales;
 #   6. (part workspace, Phase 6 weeks 7-8) the citizen request flow and the officers' Workspace in the same web app,
-#      with documents in an S3-compatible store (SeaweedFS) scanned by ClamAV, and an axe-core audit of their pages.
+#      with documents in an S3-compatible store (SeaweedFS) scanned by ClamAV, and an axe-core audit of their pages;
+#   7. (part health, Phase 7 week 9; not in the default set) the health cluster (Medplum, the bridge, the SIMULATED
+#      record source; synthetic data only) beside these realms: journey J6 and its break-glass variant through the
+#      citizen web app and the clinic app, the supervisor's review, an axe-core audit; no clinical content in the core,
+#      the apps' logs or the bridge's own database (P7-AC3).
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -23,15 +27,19 @@ mail_image="docker.io/axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8
 s3_image="chrislusf/seaweedfs@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 clamav_image="clamav/clamav@sha256:55e069d518bf0306ed598f1b8a3c686ec48dfa58361af2515ecc95df1ae0e9a8"
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
 remove() { docker rm -fv kr-keycloak kr-db kr-mail kr-s3 kr-clamd >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
-cleanup() { [ -n "$core_pid" ] && kill "$core_pid" 2>/dev/null || true; [ -n "$web_pid" ] && kill "$web_pid" 2>/dev/null || true; [ -n "$editor_pid" ] && kill "$editor_pid" 2>/dev/null || true; [ -n "$workspace_pid" ] && kill "$workspace_pid" 2>/dev/null || true; [[ "${KEEP:-0}" == 1 ]] || remove; rm -rf "$work"; }
+# The health cluster (part health) is a compose project of its own; taken down with its volumes (synthetic data only).
+health_down() { docker compose -p civora-health -f "$repo/infra/compose/health.compose.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
+cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
+  [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work"; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
-# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace (all by default; the nightly workflow runs them in parallel groups).
+# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace (all by default; the nightly workflow runs them in parallel groups)
+# and health (Phase 7: only when named, as it starts the health cluster).
 part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
@@ -82,6 +90,17 @@ docker run -d --name kr-keycloak --network "$net" -p "127.0.0.1:$kc_port:8080" -
   -v "$repo/infra/keycloak/password-deny-list/civora-deny.txt:/opt/keycloak/data/password-blacklists/civora-deny.txt:ro" \
   "$keycloak_image" start-dev --import-realm >/dev/null
 kc="http://localhost:$kc_port"
+# Phase 7 (part health): the health cluster as in a cell (infra/scripts/health-cluster-up.sh: secrets, image, compose,
+# the isolation checks), started now as Medplum takes a while. The bridge trusts THESE realms: the issuer as the browser
+# sees it, the keys read inside the cell (Keycloak joins the cluster's edge network under the name keycloak, below).
+# A sign-in older than 30 s asks for step-up before a consent changes, as for the core in this test.
+if part health; then
+  (HEALTH_OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" HEALTH_OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
+    HEALTH_OIDC_JWKS_URL_CITIZENS=http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs \
+    HEALTH_OIDC_JWKS_URL_STAFF=http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs \
+    HEALTH_STEP_UP_MAX_AGE=30 exec "$repo/infra/scripts/health-cluster-up.sh" --fresh) >"$work/health-cluster.log" 2>&1 &
+  health_pid=$!
+fi
 mail="http://127.0.0.1:$(docker port kr-mail 8025/tcp | head -1 | sed 's/.*://')"
 mail_smtp=$(docker port kr-mail 1025/tcp | head -1 | sed 's/.*://')
 
@@ -232,10 +251,22 @@ for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/hea
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
 stamp "civora-core up (database role civora_core_app; issuers: the two realms; registration through the provisioner client)"
 grep -q . "$work/provisioner.secret" && grep -q . "$work/staff-provisioner.secret" || { echo "  FAIL provisioner secrets not written"; exit 1; }
-if part web || part negative || part wallet || part workspace; then
+health_env=()
+if part health; then
+  hc=0; wait "$health_pid" || hc=$?; health_pid=""
+  sed 's/^/  /' "$work/health-cluster.log" | grep -E '^  +(ok|FAIL|info) |Health cluster up' || true
+  [ "$hc" = 0 ] || { echo "  FAIL the health cluster did not start or its checks failed"; tail -40 "$work/health-cluster.log"; exit 1; }
+  docker network connect --alias keycloak civora-health_health-edge kr-keycloak
+  bridge="http://localhost:3100"
+  for _ in $(seq 1 30); do curl -sf --noproxy '*' "$bridge/health/ready" >/dev/null && break; sleep 1; done
+  curl -sf --noproxy '*' "$bridge/health/ready" >/dev/null || { echo "  FAIL the health bridge is not ready"; exit 1; }
+  health_env=(HEALTH_URL="$bridge")
+  stamp "health cluster up (Medplum, the bridge, the SIMULATED record source; synthetic data only); the bridge trusts these realms"
+fi
+if part web || part negative || part wallet || part workspace || part health; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
-    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
+    NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
   web_pid=$!
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$web/en" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL web app did not start"; tail -20 "$work/web.log"; exit 1; }  # bounded wait
@@ -264,6 +295,18 @@ if part workspace; then
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$workspace/en" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL workspace web app did not start"; tail -20 "$work/workspace.log"; exit 1; }  # bounded wait
   stamp "staff web app (workspace mode) up at $workspace"
+fi
+# Phase 7: the same web app deployed as the clinic demo app (APP_MODE=clinic; doc phase-7/02): the staff realm, its own
+# client (civora-clinic: private_key_jwt, PAR, DPoP) and key, the bridge's address and NO address of the core (P7-C8).
+if part health; then
+  clinic_port=$(free_port); clinic="http://localhost:$clinic_port"
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=clinic APP_ORIGIN="$clinic" OIDC_ISSUER="$kc/realms/civora-staff" HEALTH_URL="$bridge" \
+    OIDC_CLIENT_ID=civora-clinic OIDC_CLIENT_KEY_FILE="$work/clinic-client.pem" OIDC_CLIENT_KEY_ID=civora-clinic-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$clinic_port" -H 127.0.0.1) >"$work/clinic.log" 2>&1 &
+  clinic_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$clinic/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL clinic web app did not start"; tail -20 "$work/clinic.log"; exit 1; }  # bounded wait
+  stamp "clinic web app (clinic mode) up at $clinic, with no address of the core"
 fi
 
 echo "Journeys in ${LOCALES:-ar,fr,en} and security checks, in Chromium with virtual authenticators, and the core:"
@@ -320,6 +363,34 @@ if part workspace; then
     elif [ "${attempts:-0}" -gt 0 ]; then echo "  ok   $attempts counter recovery attempt(s) recorded; the document number and the names are in neither the database (full dump) nor the logs"
     else echo "  FAIL no counter recovery attempt recorded"; fail=1; fi
   else echo "  FAIL the counter recovery step did not run (no marker)"; fail=1; fi
+fi
+part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \
+  REPO_DIR="$repo" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" \
+  node "$here/health.cjs" || fail=1; }
+# P7-AC3: clinical content is read through the bridge for each view and kept nowhere. The synthetic records' clinical
+# text (allergies, medicines, doses, conditions) is in neither the core's database nor its log, nor the logs of either
+# app or of the bridge, nor the bridge's own database; Medplum holds no clinical resource. The core never sees a
+# synthetic national identifier either.
+if part health; then
+  markers=('Allergy to penicillin' 'Allergy to peanut' 'metformin' 'amlodipine' 'salbutamol' 'Diabetes mellitus' 'Hypertensive disorder' 'twice a day' 'once a day')
+  docker exec kr-db pg_dump -U civora_core -d civora_core --data-only > "$work/core-db-health.sql" 2>/dev/null
+  docker exec civora-health-pg-health-1 pg_dump -U civora_health -d civora_health --data-only > "$work/health-db.sql" 2>/dev/null
+  docker logs civora-health-health-bridge-1 > "$work/bridge.log" 2>&1
+  found=()
+  for m in "${markers[@]}"; do
+    for f in core-db-health.sql core.log web.log clinic.log bridge.log health-db.sql; do grep -qiF "$m" "$work/$f" && found+=("$m in $f"); done
+  done
+  for nid in 99000001 99000002 99000003 99000004 99000005; do
+    for f in core-db-health.sql core.log; do grep -qF "$nid" "$work/$f" && found+=("$nid in $f"); done
+  done
+  clinical_rows=$(docker exec civora-health-pg-health-1 psql -U civora_health -d medplum -Atc \
+    'select (select count(*) from "AllergyIntolerance")+(select count(*) from "MedicationRequest")+(select count(*) from "MedicationStatement")+(select count(*) from "Condition")+(select count(*) from "Observation")' 2>/dev/null || echo error)
+  consents=$(docker exec civora-health-pg-health-1 psql -U civora_health -d medplum -Atc 'select count(*) from "Consent"' 2>/dev/null || echo 0)
+  if [ ! -s "$work/health-db.sql" ] || [ ! -s "$work/bridge.log" ]; then echo "  FAIL the bridge's database or log could not be read"; fail=1
+  elif [ "${#found[@]}" -gt 0 ]; then echo "  FAIL clinical content or a national identifier found: ${found[*]}"; fail=1
+  elif [ "$clinical_rows" != 0 ]; then echo "  FAIL Medplum holds clinical resources ($clinical_rows)"; fail=1
+  else echo "  ok   P7-AC3: no clinical text in the core database (full dump), the core, web app, clinic app or bridge logs, or the bridge's database (full dump); Medplum holds $consents Consent(s) and no clinical resource; no synthetic national identifier in the core"; fi
 fi
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \

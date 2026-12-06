@@ -147,10 +147,13 @@ services:
       PORT: "3100"
       HEALTH_DATABASE_URL: postgres://civora_health_app:${PG_HEALTH_APP_PASSWORD}@pg-health:5432/civora_health
       # Tokens name the issuer as the browser sees it (localhost:8080); the keys are read inside the cell (health-edge).
-      OIDC_ISSUER_CITIZENS: http://localhost:8080/realms/civora-citizens
-      OIDC_JWKS_URL_CITIZENS: http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs
-      OIDC_ISSUER_STAFF: http://localhost:8080/realms/civora-staff
-      OIDC_JWKS_URL_STAFF: http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs
+      # The realms test harness (part health) sets the HEALTH_OIDC_* variables to its own Keycloak's address.
+      OIDC_ISSUER_CITIZENS: ${HEALTH_OIDC_ISSUER_CITIZENS:-http://localhost:8080/realms/civora-citizens}
+      OIDC_JWKS_URL_CITIZENS: ${HEALTH_OIDC_JWKS_URL_CITIZENS:-http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs}
+      OIDC_ISSUER_STAFF: ${HEALTH_OIDC_ISSUER_STAFF:-http://localhost:8080/realms/civora-staff}
+      OIDC_JWKS_URL_STAFF: ${HEALTH_OIDC_JWKS_URL_STAFF:-http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs}
+      # A sign-in older than this asks for step-up before a consent is granted or withdrawn (the harness uses 30 s).
+      STEP_UP_MAX_AGE: ${HEALTH_STEP_UP_MAX_AGE:-300}
       OIDC_AUDIENCE: civora-health
       HEALTH_PUBLIC_URL: http://localhost:3100
       HEALTH_SIGNING_KEY_FILE: /run/secrets/health-signing-key
