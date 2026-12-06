@@ -1,6 +1,9 @@
 # Health gateway routes (S7-5): the bridge's API as an allow-list. Anything else answers 404 here and never reaches the
 # bridge. Every route has a body limit (the bridge's own, 16 KiB), a limit per client address and the gateway header.
-# Per-person limits are in the bridge (src/rate-limit.ts): they hold whatever the address. Probes reach the bridge
+# The address limits are per client SYSTEM: the web app's server is one address for every patient and supervisor, a
+# clinic's app one address for all its clinicians, so the routes are sized for those totals. Per-person limits are in
+# the bridge (src/rate-limit.ts): they hold whatever the address. Before production each client system is identified by
+# a client certificate and given its own limit (docs/phase-7/08 §2); an unknown address then gets far less. Probes reach the bridge
 # directly inside the cluster (/health/live, /health/ready are not routed).
 # The header x-civora-health-gateway is set here and replaces any value a client sends; the bridge refuses every API
 # request without it, so nothing on the health networks reaches the API around this gateway.
@@ -29,7 +32,7 @@ routes:
     uris: [/v1/health/me, /v1/health/consents, /v1/health/access-log, /v1/health/notices, /v1/health/emergency-accesses]
     methods: [GET]
     plugins:
-      limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 3000, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: practitioner-lookup
@@ -37,14 +40,14 @@ routes:
     methods: [GET]
     vars: [["uri", "~~", "^/v1/health/practitioners/[A-Za-z0-9-]{1,32}$"]]
     plugins:
-      limit-count: { count: 120, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: link
     uri: /v1/health/link
     methods: [POST]
     plugins:
-      limit-count: { count: 30, time_window: 3600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 600, time_window: 3600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: consent-changes
@@ -52,7 +55,7 @@ routes:
     methods: [POST]
     vars: [["uri", "~~", "^/v1/health/consents(/[0-9a-f-]{36}:revoke)?$"]]
     plugins:
-      limit-count: { count: 60, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 600, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: notice-read
@@ -60,7 +63,7 @@ routes:
     methods: [POST]
     vars: [["uri", "~~", "^/v1/health/notices/[0-9a-f-]{36}/read$"]]
     plugins:
-      limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 1200, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   # Clinicians (staff realm, clinic app).
@@ -68,14 +71,14 @@ routes:
     uri: /v1/health/access-requests
     methods: [POST]
     plugins:
-      limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: emergency-access
     uri: /v1/health/emergency-access
     methods: [POST]
     plugins:                         # rare by nature; each one is notified and reviewed (T-49)
-      limit-count: { count: 20, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 30, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   # The supervising authority.
@@ -100,7 +103,7 @@ routes:
     uri: /fhir/R4/*
     methods: [GET, POST, PUT, PATCH, DELETE]
     plugins:
-      limit-count: { count: 600, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      limit-count: { count: 1200, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
 #END

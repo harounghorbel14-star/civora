@@ -258,8 +258,12 @@ if part health; then
   [ "$hc" = 0 ] || { echo "  FAIL the health cluster did not start or its checks failed"; tail -40 "$work/health-cluster.log"; exit 1; }
   docker network connect --alias keycloak civora-health_health-edge kr-keycloak
   bridge="http://localhost:3100"
-  for _ in $(seq 1 30); do curl -sf --noproxy '*' "$bridge/health/ready" >/dev/null && break; sleep 1; done
-  curl -sf --noproxy '*' "$bridge/health/ready" >/dev/null || { echo "  FAIL the health bridge is not ready"; exit 1; }
+  # localhost:3100 is the health gateway (S7-5): the probes are not routed there. The cluster checks found the bridge
+  # ready; here the bridge must answer through the gateway (401 without a token). Not the public keys: the cluster
+  # checks have just used up that route's per-address limit.
+  bridge_code() { curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "$bridge/v1/health/me"; }
+  for _ in $(seq 1 30); do [ "$(bridge_code)" = 401 ] && break; sleep 1; done
+  [ "$(bridge_code)" = 401 ] || { echo "  FAIL the health bridge does not answer through the health gateway"; exit 1; }
   health_env=(HEALTH_URL="$bridge")
   stamp "health cluster up (Medplum, the bridge, the SIMULATED record source; synthetic data only); the bridge trusts these realms"
 fi
