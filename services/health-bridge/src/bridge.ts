@@ -5,8 +5,8 @@ import { recentlyAuthenticated } from './auth/keycloak';
 import type { OwnTokens, ScopedClaims } from './auth/own-tokens';
 import type { BridgeConfig } from './config';
 import type { BreakGlassRow, GrantRow, LogEntry, Repository, TokenRow } from './db/repository';
-import { openField, sealField } from './field-crypto';
 import type { FhirStore } from './fhir/store';
+import type { KeyService } from './keys/key-service';
 import type { RecordSource } from './source/record-source';
 import { patientOf, type FhirResource } from './source/synthetic-records';
 
@@ -40,7 +40,6 @@ export function grantView(g: GrantRow, now: Date): Record<string, unknown> {
     validFrom: g.valid_from.toISOString(), validUntil: g.valid_until.toISOString(), createdAt: g.created_at.toISOString(),
     revokedAt: g.revoked_at?.toISOString() ?? null,
     status: g.revoked_at ? 'revoked' : now >= g.valid_until ? 'expired' : now < g.valid_from ? 'pending' : 'active',
-    patientCode: g.revoked_at || now >= g.valid_until ? null : g.patient_code,
     receipt: g.receipt, fhirConsentId: g.fhir_consent_id,
   };
 }
@@ -53,6 +52,7 @@ export class HealthBridge {
     private readonly store: FhirStore | null,
     private readonly policy: HealthPolicyEngine,
     private readonly tokens: OwnTokens,
+    private readonly keys: KeyService,
     private readonly clock: Clock = systemClock,
   ) {}
 
@@ -124,11 +124,13 @@ export class HealthBridge {
       grant: id, patient, practitioner: b.practitionerId, purpose: 'TREAT', resourceTypes: types, validFrom: now.toISOString(), validUntil: validUntil.toISOString(),
       note: 'SYNTHETIC prototype: not a health service (decision P7-DEC1)',
     }, now);
+    // The code is shown to the patient once, in this answer; only its keyed hash is kept (finding PR-6).
+    let code = patientCode();
+    let codeHash = await this.keys.codeHash(code);
+    for (let i = 0; i < 3 && (await this.repo.grantByCodeHash(codeHash)); i++) codeHash = await this.keys.codeHash((code = patientCode()));
     const row = await this.repo.tx(async (q) => {
-      let code = patientCode();
-      for (let i = 0; i < 3 && (await this.repo.grantByCode(code)); i++) code = patientCode();
       const g = { id, source_patient_id: patient, practitioner_id: b.practitionerId as string, purpose: 'TREAT', resource_types: types as string[], valid_from: now, valid_until: validUntil,
-        patient_code: code, receipt, created_at: now };
+        patient_code_hash: codeHash, receipt, created_at: now };
       await this.repo.insertGrant(q, g);
       await this.repo.append(q, { patient, actorKind: 'patient', actorId: c.subject, action: 'consent-granted', purpose: 'TREAT', outcome: 'allowed', grantId: id, requestId });
       if (this.store) {
@@ -137,7 +139,7 @@ export class HealthBridge {
       }
       return (await this.repo.grant(id, q))!;
     });
-    return { ...grantView(row, now), practitionerName: licence.name };
+    return { ...grantView(row, now), patientCode: code, practitionerName: licence.name };
   }
 
   async listConsents(c: Caller, actingUnderMandate: boolean): Promise<Record<string, unknown>> {
@@ -202,9 +204,9 @@ export class HealthBridge {
   async patientEmergencies(c: Caller): Promise<Record<string, unknown>> {
     const patient = await this.ownPatient(c, 'accesslog:read', false);
     const rows = await this.repo.breakGlassOf(patient);
-    return { emergencyAccesses: rows.map((b) => ({ id: b.id, practitionerId: b.practitioner_id, clinic: b.clinic_tenant, startedAt: b.started_at.toISOString(),
+    return { emergencyAccesses: await Promise.all(rows.map(async (b) => ({ id: b.id, practitionerId: b.practitioner_id, clinic: b.clinic_tenant, startedAt: b.started_at.toISOString(),
       expiresAt: b.expires_at.toISOString(), reviewDueAt: b.review_due_at.toISOString(), reviewedAt: b.reviewed_at?.toISOString() ?? null, reviewOutcome: b.review_outcome,
-      justification: openField(this.cfg.fieldKey, b.justification, `break_glass_event.justification:${b.id}`) })) };
+      justification: await this.keys.open(b.justification, `break_glass_event.justification:${b.id}`) }))) };
   }
 
   // ---------------------------------------------------------------- clinicians (staff realm)
@@ -240,7 +242,7 @@ export class HealthBridge {
     if ((b.purpose ?? 'TREAT') !== 'TREAT') throw new Problem(400, 'invalid-purpose');
     if (b.resourceTypes !== undefined && (!Array.isArray(b.resourceTypes) || !b.resourceTypes.every((t) => (HEALTH_RESOURCE_TYPES as readonly unknown[]).includes(t)))) throw new Problem(400, 'invalid-resource-types');
     const now = this.clock.now();
-    const grant = await this.repo.grantByCode(b.patientCode);
+    const grant = await this.repo.grantByCodeHash(await this.keys.codeHash(b.patientCode));
     const types = (b.resourceTypes as string[] | undefined) ?? grant?.resource_types ?? [];
     const facts = await this.facts(who);
     let refusal: string | null = null;
@@ -307,9 +309,10 @@ export class HealthBridge {
     const expiresAt = new Date(now.getTime() + this.cfg.emergencyMinutes * 60_000);
     const reviewDueAt = new Date(now.getTime() + this.cfg.reviewHours * 3600_000);
     const token = await this.tokens.issueScoped({ jti, practitionerId: who.id, clientId: who.clientId, patient, resourceTypes: EMERGENCY_TYPES, purpose: 'ETREAT', expiresAt, jkt: c.jkt }, now);
+    const sealed = await this.keys.seal(justification, `break_glass_event.justification:${id}`);
     await this.repo.tx(async (q) => {
       await this.repo.insertBreakGlass(q, { id, practitioner_id: who.id, clinic_tenant: who.clinic, client_id: who.clientId, source_patient_id: patient,
-        justification: sealField(this.cfg.fieldKey, justification, `break_glass_event.justification:${id}`), resource_types: EMERGENCY_TYPES,
+        justification: sealed, resource_types: EMERGENCY_TYPES,
         started_at: now, expires_at: expiresAt, supervisor_notified_at: now, patient_notified_at: now, review_due_at: reviewDueAt });
       await this.repo.insertToken(q, { id: jti, kind: 'emergency', grant_id: null, break_glass_id: id, practitioner_id: who.id, clinic_tenant: who.clinic, client_id: who.clientId,
         source_patient_id: patient, resource_types: EMERGENCY_TYPES, purpose: 'ETREAT', issued_at: now, expires_at: expiresAt });
@@ -455,13 +458,13 @@ export class HealthBridge {
     const f = filter === 'reviewed' || filter === 'all' ? filter : 'to-review';
     const now = this.clock.now();
     const rows = await this.repo.breakGlassList(f);
-    return { emergencyAccesses: rows.map((b) => ({
+    return { emergencyAccesses: await Promise.all(rows.map(async (b) => ({
       id: b.id, practitionerId: b.practitioner_id, clinic: b.clinic_tenant, patient: b.source_patient_id, startedAt: b.started_at.toISOString(), expiresAt: b.expires_at.toISOString(),
       reviewDueAt: b.review_due_at.toISOString(), overdue: !b.reviewed_at && b.review_due_at < now,
-      justification: openField(this.cfg.fieldKey, b.justification, `break_glass_event.justification:${b.id}`),
+      justification: await this.keys.open(b.justification, `break_glass_event.justification:${b.id}`),
       reviewedAt: b.reviewed_at?.toISOString() ?? null, reviewer: b.reviewer, reviewOutcome: b.review_outcome,
-      reviewNote: b.review_note ? openField(this.cfg.fieldKey, b.review_note, `break_glass_event.review_note:${b.id}`) : null,
-    })) };
+      reviewNote: b.review_note ? await this.keys.open(b.review_note, `break_glass_event.review_note:${b.id}`) : null,
+    }))) };
   }
 
   async reviewEmergency(c: Caller, id: string, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
@@ -472,11 +475,12 @@ export class HealthBridge {
     if (note.length > 1000) throw new Problem(400, 'note-too-long');
     if (b.outcome === 'not-justified' && note.length < 10) throw new Problem(400, 'note-required');
     const now = this.clock.now();
+    const sealedNote = note ? await this.keys.seal(note, `break_glass_event.review_note:${id}`) : null;
     await this.repo.tx(async (q) => {
       const bg = await this.repo.breakGlass(id, q, true);
       if (!bg) throw new Problem(404, 'not-found');
       if (bg.reviewed_at) throw new Problem(409, 'already-reviewed');
-      await this.repo.review(q, id, c.subject, b.outcome as string, note ? sealField(this.cfg.fieldKey, note, `break_glass_event.review_note:${id}`) : null, now);
+      await this.repo.review(q, id, c.subject, b.outcome as string, sealedNote, now);
       await this.repo.append(q, { patient: bg.source_patient_id, actorKind: 'supervisor', actorId: c.subject, action: 'emergency-access-reviewed', purpose: 'ETREAT',
         outcome: 'allowed', reason: b.outcome as string, breakGlassId: id, requestId });
       await this.repo.insertNotice(q, { id: randomUUID(), recipient: 'patient', patient: bg.source_patient_id, kind: 'review-done', refId: id, at: now });

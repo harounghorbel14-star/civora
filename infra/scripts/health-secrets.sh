@@ -17,11 +17,15 @@ mkdir -p .generated
 # The provisioning tool signs in with this client only (P7-C1: the password is never used by a tool).
 umask 077
 printf '{"clientId":"%s","clientSecret":"%s"}\n' "$MEDPLUM_ADMIN_CLIENT_ID" "$MEDPLUM_ADMIN_CLIENT_SECRET" > .generated/medplum-admin-client.json
-# The bridge's signing key (consent receipts, scoped FHIR tokens, log checkpoints): EC P-256, PKCS #8.
-[ -s .generated/health-signing.pem ] || openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out .generated/health-signing.pem
-# Field-level encryption key (emergency justifications, review notes): 32 bytes, base64. Kept while the database is kept.
-[ -s .generated/health-field.key ] || head -c 32 /dev/urandom | base64 > .generated/health-field.key
+# The bridge's keys (signing, field encryption, patient-code hash) are generated inside the health OpenBao and never
+# leave it (S7-3). Here only: the dev cell's static unseal key of that OpenBao (32 random bytes; a KMS or HSM seal in the
+# cell) and the bridge's AppRole credential (role id and secret id, without a trailing newline).
+[ -s .generated/health-openbao-unseal.key ] || head -c 32 /dev/urandom > .generated/health-openbao-unseal.key
+[ -s .generated/health-bridge-role-id ] || printf %s "$(python3 -c 'import uuid; print(uuid.uuid4())')" > .generated/health-bridge-role-id
+[ -s .generated/health-bridge-secret-id ] || printf %s "$(rnd)$(rnd)" > .generated/health-bridge-secret-id
+# Key files of earlier versions of this script are no longer used.
+rm -f .generated/health-signing.pem .generated/health-field.key
 # Shared secret between the bridge and the SIMULATED record source.
 [ -s .generated/health-source.secret ] || rnd > .generated/health-source.secret
-# The containers run as UID 10001 and must read them; the dev cell is local only.
-chmod 644 .generated/medplum-admin-client.json .generated/health-signing.pem .generated/health-field.key .generated/health-source.secret
+# The containers run as UID 10001 (the bridge) and 100 (OpenBao) and must read them; the dev cell is local only.
+chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id

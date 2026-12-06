@@ -75,7 +75,7 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
                   <thead><tr>
                     <th scope="col">{t.t('health.col.practitioner')}</th><th scope="col">{t.t('health.col.types')}</th>
                     <th scope="col">{t.t('health.col.until')}</th><th scope="col">{t.t('health.col.status')}</th>
-                    <th scope="col">{t.t('health.col.code')}</th><th scope="col"><span className="visually-hidden">{t.t('health.col.actions')}</span></th>
+                    <th scope="col"><span className="visually-hidden">{t.t('health.col.actions')}</span></th>
                   </tr></thead>
                   <tbody>
                     {consents.map((x) => (
@@ -84,7 +84,6 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
                         <td>{x.resourceTypes.map((rt) => t.t(`health.type.${rt}`)).join(t.t('health.listSep'))}</td>
                         <td><time dateTime={x.validUntil}>{dateOf(x.validUntil, lang, true)}</time></td>
                         <td>{t.t(`health.status.${x.status}`)}</td>
-                        <td>{x.patientCode ? <code dir="ltr">{x.patientCode}</code> : ''}</td>
                         <td>{x.status === 'active' || x.status === 'pending' ? (
                           <form action={revokeConsent}>{hidden}<input type="hidden" name="id" value={x.id} />
                             <button type="submit" className="secondary" data-testid={`revoke-${x.practitionerId}`}>{t.t('health.revoke')}</button></form>

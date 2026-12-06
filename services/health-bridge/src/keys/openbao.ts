@@ -1,0 +1,154 @@
+import { createPublicKey } from 'node:crypto';
+import { exportJWK, type JWK } from 'jose';
+import type { KeyService, SigningKeys } from './key-service';
+
+/**
+ * The health key service on the health OpenBao's Transit engine (finding S7-3). The bridge signs in with AppRole and
+ * holds only a short-lived token; its policy allows these operations on these three keys and nothing else (no export,
+ * no key read beyond the public half, no other mount). The keys are generated inside OpenBao and are not exportable.
+ *   health-signing  ecdsa-p256   receipts, scoped tokens, checkpoints; key id `health-signing-v<version>`
+ *   health-field    aes256-gcm96 with key derivation: the context (table.column:row id) derives the key, so a value
+ *                   moved to another row or column does not decrypt
+ *   health-code     hmac         the patient code's lookup hash, at a pinned key version (rotation: see docs/phase-7/08)
+ * Sealed field format: version byte 2, then the Transit ciphertext (`vault:v<n>:...`, UTF-8).
+ */
+export interface OpenBaoSettings {
+  addr: string;
+  roleId: string;
+  secretId: string;
+  mount: string;
+  signingKey: string;
+  fieldKey: string;
+  codeKey: string;
+  codeKeyVersion: number;
+}
+
+export class KeyServiceError extends Error {
+  constructor(readonly status: number, what: string) {
+    super(`key service: ${what} answered ${status}`);
+  }
+}
+
+const SEALED_TRANSIT = 2;
+const KEYS_TTL_MS = 60_000;
+const b64 = (s: string | Buffer): string => Buffer.from(s).toString('base64');
+
+/** `vault:v<n>:<payload>` → [n, payload]. */
+function parseTransit(value: unknown, what: string): [number, string] {
+  const m = typeof value === 'string' ? /^vault:v([1-9][0-9]{0,5}):([A-Za-z0-9+/=_-]+)$/.exec(value) : null;
+  if (!m) throw new Error(`key service: unexpected ${what}`);
+  return [Number(m[1]), m[2]!];
+}
+
+export class OpenBaoKeys implements KeyService {
+  readonly kind = 'openbao-transit' as const;
+  private token: { value: string; renewAt: number } | null = null;
+  private loggingIn: Promise<string> | null = null;
+  private keys: { at: number; value: SigningKeys } | null = null;
+
+  constructor(private readonly s: OpenBaoSettings, private readonly fetchImpl: typeof fetch = fetch, private readonly clock: () => number = Date.now) {
+    this.s = { ...s, addr: s.addr.replace(/\/+$/, '') };
+  }
+
+  private async raw(method: string, path: string, body: unknown, token: string | null): Promise<Record<string, any>> {
+    const res = await this.fetchImpl(`${this.s.addr}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { 'x-vault-token': token } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    // The path names the operation and the key, never a value; the body of an error is not kept.
+    if (!res.ok) throw new KeyServiceError(res.status, `${method} ${path}`);
+    return (await res.json()) as Record<string, any>;
+  }
+
+  private async tokenValue(): Promise<string> {
+    if (this.token && this.clock() < this.token.renewAt) return this.token.value;
+    this.loggingIn ??= (async () => {
+      const r = await this.raw('POST', '/v1/auth/approle/login', { role_id: this.s.roleId, secret_id: this.s.secretId }, null);
+      const value = r.auth?.client_token;
+      const lease = Number(r.auth?.lease_duration ?? 0);
+      if (typeof value !== 'string' || !value) throw new Error('key service: no token from the AppRole login');
+      // Sign in again at three quarters of the token's life (at least 30 s), before it expires.
+      this.token = { value, renewAt: this.clock() + Math.max(30, Math.floor(lease * 0.75)) * 1000 };
+      return value;
+    })().finally(() => {
+      this.loggingIn = null;
+    });
+    return this.loggingIn;
+  }
+
+  /** One call with the bridge's token; a 403 (token expired or revoked) signs in again once. */
+  private async call(method: string, path: string, body?: unknown): Promise<Record<string, any>> {
+    try {
+      return await this.raw(method, path, body, await this.tokenValue());
+    } catch (e) {
+      if (!(e instanceof KeyServiceError) || e.status !== 403) throw e;
+      this.token = null;
+      return this.raw(method, path, body, await this.tokenValue());
+    }
+  }
+
+  private kid(version: number): string {
+    return `${this.s.signingKey}-v${version}`;
+  }
+
+  async signingKeys(refresh = false): Promise<SigningKeys> {
+    if (!refresh && this.keys && this.clock() - this.keys.at < KEYS_TTL_MS) return this.keys.value;
+    const d = (await this.call('GET', `/v1/${this.s.mount}/keys/${this.s.signingKey}`)).data ?? {};
+    // Refuse a key that could leave the key service: a bridge never runs on an exportable signing key.
+    if (d.type !== 'ecdsa-p256' || d.exportable !== false || d.allow_plaintext_backup !== false) throw new Error('key service: the signing key must be ecdsa-p256 and not exportable');
+    const latest = Number(d.latest_version);
+    const min = Math.max(1, Number(d.min_decryption_version ?? 1), Number(d.min_available_version ?? 0));
+    const jwks: JWK[] = [];
+    for (const [v, k] of Object.entries((d.keys ?? {}) as Record<string, { public_key?: string }>)) {
+      const version = Number(v);
+      if (!Number.isInteger(version) || version < min || typeof k.public_key !== 'string') continue;
+      jwks.push({ ...(await exportJWK(createPublicKey(k.public_key))), kid: this.kid(version), alg: 'ES256', use: 'sig' });
+    }
+    if (!Number.isInteger(latest) || !jwks.some((j) => j.kid === this.kid(latest))) throw new Error('key service: no current signing key');
+    const value = { current: this.kid(latest), jwks: jwks.sort((a, b) => String(a.kid).localeCompare(String(b.kid))) };
+    this.keys = { at: this.clock(), value };
+    return value;
+  }
+
+  async sign(kid: string, data: Buffer): Promise<Buffer> {
+    const m = new RegExp(`^${this.s.signingKey}-v([1-9][0-9]*)$`).exec(kid);
+    if (!m) throw new Error(`unknown signing key ${kid}`);
+    const version = Number(m[1]);
+    const d = (await this.call('POST', `/v1/${this.s.mount}/sign/${this.s.signingKey}`, {
+      input: b64(data), hash_algorithm: 'sha2-256', marshaling_algorithm: 'jws', key_version: version,
+    })).data ?? {};
+    const [v, sig] = parseTransit(d.signature, 'signature');
+    const raw = Buffer.from(sig, 'base64url');
+    if (v !== version || raw.length !== 64) throw new Error('key service: unexpected signature');
+    return raw;
+  }
+
+  async seal(plain: string, context: string): Promise<Buffer> {
+    const d = (await this.call('POST', `/v1/${this.s.mount}/encrypt/${this.s.fieldKey}`, { plaintext: b64(plain), context: b64(context) })).data ?? {};
+    parseTransit(d.ciphertext, 'ciphertext');
+    return Buffer.concat([Buffer.from([SEALED_TRANSIT]), Buffer.from(d.ciphertext as string, 'utf8')]);
+  }
+
+  async open(sealed: Buffer, context: string): Promise<string> {
+    if (sealed.length < 12 || sealed[0] !== SEALED_TRANSIT) throw new Error('sealed field: unknown format');
+    const ciphertext = sealed.subarray(1).toString('utf8');
+    parseTransit(ciphertext, 'ciphertext');
+    const d = (await this.call('POST', `/v1/${this.s.mount}/decrypt/${this.s.fieldKey}`, { ciphertext, context: b64(context) })).data ?? {};
+    if (typeof d.plaintext !== 'string') throw new Error('key service: unexpected plaintext');
+    return Buffer.from(d.plaintext, 'base64').toString('utf8');
+  }
+
+  async codeHash(code: string): Promise<string> {
+    const d = (await this.call('POST', `/v1/${this.s.mount}/hmac/${this.s.codeKey}`, { input: b64(code), algorithm: 'sha2-256', key_version: this.s.codeKeyVersion })).data ?? {};
+    const [v, mac] = parseTransit(d.hmac, 'hmac');
+    const raw = Buffer.from(mac, 'base64');
+    if (v !== this.s.codeKeyVersion || raw.length !== 32) throw new Error('key service: unexpected hmac');
+    return raw.toString('hex');
+  }
+
+  async check(): Promise<void> {
+    await this.signingKeys();
+  }
+}

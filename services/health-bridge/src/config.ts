@@ -1,4 +1,5 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
+import type { OpenBaoSettings } from './keys/openbao';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -22,11 +23,12 @@ export interface BridgeConfig {
   dpopRequiredClients: Set<string>;
   /** Issuer of the bridge's own tokens (consent receipts, scoped FHIR tokens): its public URL. */
   selfIssuer: string;
-  /** The bridge's signing key (EC P-256, PKCS #8 PEM) and its key id. */
-  signingKey: KeyObject;
-  signingKeyId: string;
-  /** 32-byte key for field-level encryption of free text (emergency justification, review note). */
-  fieldKey: Buffer;
+  /**
+   * The health key service (S7-3): signatures, field encryption and the patient-code hash.
+   *   openbao  the health OpenBao's Transit engine (the cluster; required outside dev and test)
+   *   files    a signing key (EC P-256, PKCS #8 PEM) and a 32-byte field key from files: unit and database tests only
+   */
+  keys: ({ kind: 'openbao' } & OpenBaoSettings) | { kind: 'files'; signingKey: KeyObject; signingKeyId: string; fieldKey: Buffer };
   /** The authorised record source (SIMULATED, class 4, ADR-028). */
   sourceUrl: string;
   sourceSecret: string;
@@ -81,10 +83,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   if (env.OIDC_LOCAL_JWKS_FILE && !devOrTest(environment)) throw new Error('OIDC_LOCAL_JWKS_FILE is allowed only in dev and test');
   const syntheticLinks = env.SYNTHETIC_LINKS === 'on';
   if (syntheticLinks && !devOrTest(environment)) throw new Error('SYNTHETIC_LINKS is allowed only in dev and test (ADR-025)');
-  const signingKey = createPrivateKey(read(need('HEALTH_SIGNING_KEY_FILE')));
-  if (signingKey.asymmetricKeyType !== 'ec' || signingKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('HEALTH_SIGNING_KEY_FILE: an EC P-256 private key');
-  const fieldKey = Buffer.from(secret('HEALTH_FIELD_KEY_FILE'), 'base64');
-  if (fieldKey.length !== 32) throw new Error('HEALTH_FIELD_KEY_FILE: 32 bytes, base64');
+  const keysKind = env.HEALTH_KEYS ?? (env.OPENBAO_ADDR ? 'openbao' : 'files');
+  let keys: BridgeConfig['keys'];
+  if (keysKind === 'openbao') {
+    const addr = need('OPENBAO_ADDR').replace(/\/+$/, '');
+    if (new URL(addr).protocol !== 'https:' && !devOrTest(environment)) throw new Error(`${addr}: https is required outside dev and test`);
+    keys = { kind: 'openbao', addr, roleId: secret('OPENBAO_ROLE_ID_FILE'), secretId: secret('OPENBAO_SECRET_ID_FILE'), mount: env.OPENBAO_TRANSIT_MOUNT ?? 'transit',
+      signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: int(env, 'HEALTH_CODE_KEY_VERSION', 1, 1, 999) };
+  } else if (keysKind === 'files') {
+    if (!devOrTest(environment)) throw new Error('HEALTH_KEYS=files is allowed only in dev and test: the health key service is required (S7-3)');
+    const signingKey = createPrivateKey(read(need('HEALTH_SIGNING_KEY_FILE')));
+    if (signingKey.asymmetricKeyType !== 'ec' || signingKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('HEALTH_SIGNING_KEY_FILE: an EC P-256 private key');
+    const fieldKey = Buffer.from(secret('HEALTH_FIELD_KEY_FILE'), 'base64');
+    if (fieldKey.length !== 32) throw new Error('HEALTH_FIELD_KEY_FILE: 32 bytes, base64');
+    keys = { kind: 'files', signingKey, signingKeyId: env.HEALTH_SIGNING_KEY_ID ?? 'health-1', fieldKey };
+  } else {
+    throw new Error('HEALTH_KEYS: openbao or files');
+  }
   const supervisorTenant = need('SUPERVISOR_TENANT_ID');
   if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
   const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -100,9 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     publicUrls,
     dpopRequiredClients: new Set((env.DPOP_REQUIRED_CLIENTS ?? 'civora-health-web,civora-mobile,civora-clinic').split(',').map((s) => s.trim()).filter(Boolean)),
     selfIssuer,
-    signingKey,
-    signingKeyId: env.HEALTH_SIGNING_KEY_ID ?? 'health-1',
-    fieldKey,
+    keys,
     sourceUrl: need('SOURCE_URL').replace(/\/+$/, ''),
     sourceSecret: secret('SOURCE_SECRET_FILE'),
     medplum: env.MEDPLUM_URL

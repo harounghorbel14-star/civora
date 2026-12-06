@@ -213,6 +213,7 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     check(`[${L1}] the consent is listed as active, for ${KARIM}`, (await attr(amira.x.page, `[data-testid=consent-${KARIM}]`, 'data-status')) === 'active');
     await amira.x.page.reload();
     check(`[${L1}] the code box is not shown again on reload (never in a URL)`, !(await visible(amira.x.page, '[data-testid=health-code-box]')) && !amira.x.page.url().includes(code));
+    check(`[${L1}] the code is nowhere on the page after reload: not listed, kept only as a keyed hash (PR-6)`, !(await amira.x.page.content()).includes(code));
     r = await withStepUp(amira, grantForm(amira, SAMI, ['AllergyIntolerance']), '[data-testid=health-grant]');
     check(`[${L1}] a consent to a clinician whose licence is suspended is refused (healthLicenceInactive)`, r.notice === 'healthLicenceInactive', JSON.stringify(r));
 

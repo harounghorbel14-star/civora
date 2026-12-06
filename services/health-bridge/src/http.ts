@@ -4,6 +4,7 @@ import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { DpopError, verifyDpopProof } from './auth/dpop';
 import { type Caller, type KeycloakVerifier, TokenError } from './auth/keycloak';
 import { type OwnTokens, type ScopedClaims, TokenRefused } from './auth/own-tokens';
+import type { KeyService } from './keys/key-service';
 import { type HealthBridge, Problem } from './bridge';
 import type { BridgeConfig } from './config';
 import type { Repository } from './db/repository';
@@ -33,6 +34,7 @@ export interface Deps {
   repo: Repository;
   verifier: KeycloakVerifier;
   tokens: OwnTokens;
+  keys: KeyService;
   log?: (line: Record<string, unknown>) => void;
 }
 
@@ -156,6 +158,7 @@ export function createBridgeServer(d: Deps): Server {
     { name: 'live', method: 'GET', pattern: /^\/health\/live$/, handler: async () => ({ status: 'ok' }) },
     { name: 'ready', method: 'GET', pattern: /^\/health\/ready$/, handler: async () => {
       await d.repo.ping().catch(() => { throw new Problem(503, 'database-unavailable'); });
+      await d.keys.check().catch(() => { throw new Problem(503, 'key-service-unavailable'); });
       return { status: 'ok' };
     } },
     { name: 'jwks', method: 'GET', pattern: /^\/\.well-known\/jwks\.json$/, handler: async () => d.tokens.jwks() },

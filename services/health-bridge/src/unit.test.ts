@@ -6,6 +6,8 @@ import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { OwnTokens, TokenRefused } from './auth/own-tokens';
 import { loadConfig } from './config';
 import { openField, sealField } from './field-crypto';
+import { LocalKeys } from './keys/key-service';
+import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
 import { auditEventResource, consentResource, MedplumStore } from './fhir/store';
 import { HttpRecordSource, SourceUnavailable } from './source/record-source';
 import { startSimulatedSource } from './source/simulated-source';
@@ -14,7 +16,7 @@ import { clinicalMarkers, RECORDS } from './source/synthetic-records';
 const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const files: Record<string, string> = {
   '/s/sign.pem': pem, '/s/field.key': randomBytes(32).toString('base64'), '/s/source': 'source-secret',
-  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
 };
 const read = (p: string): string => {
   if (!(p in files)) throw new Error(`no file ${p}`);
@@ -32,7 +34,11 @@ describe('configuration', () => {
     assert.equal(c.selfIssuer, 'http://health.test');
     assert.equal(c.audience, 'civora-health');
     assert.equal(c.medplum, null);
-    assert.equal(c.fieldKey.length, 32);
+    assert.equal(c.keys.kind, 'files');
+    assert.equal(c.keys.kind === 'files' && c.keys.fieldKey.length, 32);
+    const o = loadConfig({ ...baseEnv, OPENBAO_ADDR: 'http://health-openbao:8200/', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id' }, read);
+    assert.deepEqual(o.keys, { kind: 'openbao', addr: 'http://health-openbao:8200', roleId: 'role-1', secretId: 'secret-1', mount: 'transit',
+      signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 });
     assert.equal(c.tokenMinutes, 15);
     assert.equal(c.emergencyMinutes, 30);
     assert.equal(c.reviewHours, 72);
@@ -41,8 +47,13 @@ describe('configuration', () => {
     assert.deepEqual(m.medplum, { url: 'http://medplum:8103', clientId: 'c1', clientSecret: 's1' });
   });
   it('refuses unsafe settings', () => {
-    const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c' };
+    const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
+      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id' };
     assert.doesNotThrow(() => loadConfig(prod, read));
+    // Outside dev and test the keys are in the health key service, never in files (S7-3), and it is reached over https.
+    assert.throws(() => loadConfig({ ...prod, HEALTH_KEYS: 'files' }, read), /only in dev and test/);
+    assert.throws(() => loadConfig({ ...prod, OPENBAO_ADDR: 'http://openbao:8200' }, read), /https is required/);
+    assert.throws(() => loadConfig({ ...baseEnv, HEALTH_KEYS: 'hsm' }, read), /openbao or files/);
     assert.throws(() => loadConfig({ ...prod, SOURCE_URL: 'http://source:3110' }, read), /https is required/);
     assert.throws(() => loadConfig({ ...prod, SYNTHETIC_LINKS: 'on' }, read), /only in dev and test/);
     assert.throws(() => loadConfig({ ...prod, OIDC_LOCAL_JWKS_FILE: '/s/jwks' }, read), /only in dev and test/);
@@ -73,7 +84,7 @@ describe('field encryption', () => {
 
 describe('the bridge\'s own tokens', () => {
   const key = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
-  const t = new OwnTokens(key, 'k1', 'http://health.test');
+  const t = new OwnTokens(new LocalKeys(key, 'k1', randomBytes(32)), 'http://health.test');
   const claims = { jti: randomUUID(), practitionerId: 'PR-99000101', clientId: 'civora-clinic', patient: 'sim-99000001', resourceTypes: ['AllergyIntolerance'], purpose: 'TREAT' as const, expiresAt: new Date(Date.now() + 60_000), jkt: null };
   it('issues and verifies a scoped token; publishes only the public key', async () => {
     const tok = await t.issueScoped(claims);
@@ -85,12 +96,127 @@ describe('the bridge\'s own tokens', () => {
   });
   it('refuses expired tokens, another issuer\'s tokens and tokens of another type', async () => {
     await assert.rejects(t.verifyScoped(await t.issueScoped({ ...claims, expiresAt: new Date(Date.now() - 1000) }, new Date(Date.now() - 60_000))), TokenRefused);
-    const other = new OwnTokens(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'k1', 'http://health.test');
+    const other = new OwnTokens(new LocalKeys(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'k1', randomBytes(32)), 'http://health.test');
     await assert.rejects(t.verifyScoped(await other.issueScoped(claims)), TokenRefused);
     await assert.rejects(t.verifyScoped(await t.sign('civora-consent-receipt+jwt', { grant: 'x' })), TokenRefused);
     const receipt = await t.sign('civora-consent-receipt+jwt', { grant: 'g1' });
     assert.equal((await t.verifySigned('civora-consent-receipt+jwt', receipt)).grant, 'g1');
     await assert.rejects(t.verifySigned('civora-log-checkpoint+jwt', receipt));
+  });
+});
+
+describe('key service on OpenBao Transit (S7-3; client contract against a fake Transit)', () => {
+  // A fake of the Transit endpoints the bridge uses, with the request and answer shapes of OpenBao 2.4. The live test
+  // (keys.live.test.ts) runs the same client against the real health OpenBao in the CI job "health cluster".
+  const sk = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const fieldKey = randomBytes(32);
+  const macKey = randomBytes(32);
+  const calls: { path: string; token: string | null; body: Record<string, unknown> }[] = [];
+  let exportable = false;
+  let expireNext = false;
+  let tokenN = 0;
+  const ok = (data: unknown): Response => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+  const fake = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    const token = (init.headers as Record<string, string>)['x-vault-token'] ?? null;
+    const body = init.body ? (JSON.parse(String(init.body)) as Record<string, any>) : {};
+    calls.push({ path, token, body });
+    if (path === '/v1/auth/approle/login') return body.role_id === 'r' && body.secret_id === 's' ? ok({ auth: { client_token: `t${++tokenN}`, lease_duration: 3600 } }) : new Response('{}', { status: 400 });
+    if (expireNext) { expireNext = false; return new Response('{"errors":["permission denied"]}', { status: 403 }); }
+    if (token !== `t${tokenN}`) return new Response('{}', { status: 403 });
+    const { createCipheriv, createDecipheriv, createHmac, sign } = await import('node:crypto');
+    const derived = (ctx: string): Buffer => createHmac('sha256', fieldKey).update(Buffer.from(ctx, 'base64')).digest();
+    switch (path) {
+      case '/v1/transit/keys/health-signing':
+        return ok({ data: { type: 'ecdsa-p256', exportable, allow_plaintext_backup: false, latest_version: 1, min_decryption_version: 1,
+          keys: { 1: { public_key: sk.publicKey.export({ type: 'spki', format: 'pem' }) } } } });
+      case '/v1/transit/sign/health-signing': {
+        const sig = sign('sha256', Buffer.from(body.input, 'base64'), { key: sk.privateKey, dsaEncoding: 'ieee-p1363' });
+        return ok({ data: { signature: `vault:v${body.key_version}:${sig.toString('base64url')}` } });
+      }
+      case '/v1/transit/encrypt/health-field': {
+        const iv = randomBytes(12);
+        const c = createCipheriv('aes-256-gcm', derived(body.context), iv);
+        const ct = Buffer.concat([iv, c.update(Buffer.from(body.plaintext, 'base64')), c.final(), c.getAuthTag()]);
+        return ok({ data: { ciphertext: `vault:v1:${ct.toString('base64')}` } });
+      }
+      case '/v1/transit/decrypt/health-field': {
+        const raw = Buffer.from(String(body.ciphertext).split(':')[2]!, 'base64');
+        try {
+          const d = createDecipheriv('aes-256-gcm', derived(body.context), raw.subarray(0, 12));
+          d.setAuthTag(raw.subarray(raw.length - 16));
+          return ok({ data: { plaintext: Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString('base64') } });
+        } catch {
+          return new Response('{"errors":["cipher: message authentication failed"]}', { status: 400 });
+        }
+      }
+      case '/v1/transit/hmac/health-code':
+        return ok({ data: { hmac: `vault:v${body.key_version}:${createHmac('sha256', macKey).update(Buffer.from(body.input, 'base64')).digest('base64')}` } });
+      default:
+        return new Response('{}', { status: 404 });
+    }
+  }) as unknown as typeof fetch;
+  const keys = new OpenBaoKeys({ addr: 'http://bao.test/', roleId: 'r', secretId: 's', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 }, fake);
+  const tokens = new OwnTokens(keys, 'http://health.test');
+
+  it('signs through Transit with a pinned key version; the published key verifies it; key ids name the version', async () => {
+    const claims = { jti: randomUUID(), practitionerId: 'PR-99000101', clientId: 'civora-clinic', patient: 'sim-99000001', resourceTypes: ['AllergyIntolerance'], purpose: 'TREAT' as const, expiresAt: new Date(Date.now() + 60_000), jkt: null };
+    const tok = await tokens.issueScoped(claims);
+    assert.equal(JSON.parse(Buffer.from(tok.split('.')[0]!, 'base64url').toString()).kid, 'health-signing-v1');
+    assert.equal((await tokens.verifyScoped(tok)).patient, 'sim-99000001');
+    assert.deepEqual((await tokens.jwks()).keys.map((k) => [k.kid, k.d]), [['health-signing-v1', undefined]]);
+    const sign = calls.find((c) => c.path === '/v1/transit/sign/health-signing')!;
+    assert.deepEqual([sign.body.hash_algorithm, sign.body.marshaling_algorithm, sign.body.key_version], ['sha2-256', 'jws', 1]);
+    // A token signed by another key with the same key id is refused.
+    const other = new OwnTokens(new LocalKeys(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'health-signing-v1', randomBytes(32)), 'http://health.test');
+    await assert.rejects(tokens.verifyScoped(await other.issueScoped(claims)), TokenRefused);
+  });
+  it('seals bound to the row and column (derived key), and opens only there', async () => {
+    const sealed = await keys.seal('Patient unconscious, Asthma suspected', 'break_glass_event.justification:1');
+    assert.equal(sealed[0], 2);
+    assert.match(sealed.subarray(1).toString(), /^vault:v1:/);
+    assert.ok(!sealed.toString('latin1').includes('Asthma'));
+    assert.equal(await keys.open(sealed, 'break_glass_event.justification:1'), 'Patient unconscious, Asthma suspected');
+    await assert.rejects(keys.open(sealed, 'break_glass_event.justification:2'), KeyServiceError);
+    await assert.rejects(keys.open(sealFieldLocal(), 'break_glass_event.justification:1'), /unknown format/);
+  });
+  it('hashes the patient code deterministically at the pinned version', async () => {
+    const a = await keys.codeHash('ABCDEFGH23');
+    assert.match(a, /^[0-9a-f]{64}$/);
+    assert.equal(await keys.codeHash('ABCDEFGH23'), a);
+    assert.notEqual(await keys.codeHash('ABCDEFGH24'), a);
+    assert.equal(calls.filter((c) => c.path === '/v1/transit/hmac/health-code').every((c) => c.body.key_version === 1 && c.body.algorithm === 'sha2-256'), true);
+  });
+  it('signs in again once when its token is refused; never sends or reports a secret', async () => {
+    const before = tokenN;
+    expireNext = true;
+    await keys.codeHash('ABCDEFGH23');
+    assert.equal(tokenN, before + 1);
+    const bad = new OpenBaoKeys({ addr: 'http://bao.test', roleId: 'r', secretId: 'wrong-secret', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 }, fake);
+    const e = await bad.codeHash('ABCDEFGH23').catch((x: unknown) => x as Error);
+    assert.ok(e instanceof KeyServiceError && !e.message.includes('wrong-secret') && !e.message.includes('ABCDEFGH23'));
+  });
+  it('refuses to run on an exportable signing key', async () => {
+    exportable = true;
+    try {
+      const fresh = new OpenBaoKeys({ addr: 'http://bao.test', roleId: 'r', secretId: 's', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 }, fake);
+      await assert.rejects(fresh.check(), /not exportable/);
+    } finally {
+      exportable = false;
+    }
+  });
+  function sealFieldLocal(): Buffer {
+    return sealField(randomBytes(32), 'x', 'break_glass_event.justification:1');
+  }
+});
+
+describe('key service with local files (tests only)', () => {
+  it('hashes codes with a key derived from the field key, not the field key itself', async () => {
+    const fk = randomBytes(32);
+    const k = new LocalKeys(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'k1', fk);
+    const { createHmac } = await import('node:crypto');
+    assert.notEqual(await k.codeHash('ABCDEFGH23'), createHmac('sha256', fk).update('ABCDEFGH23').digest('hex'));
+    assert.equal(await k.codeHash('ABCDEFGH23'), await k.codeHash('ABCDEFGH23'));
   });
 });
 

@@ -15,6 +15,7 @@ import { OwnTokens } from './auth/own-tokens';
 import { HealthBridge } from './bridge';
 import type { BridgeConfig } from './config';
 import { Repository } from './db/repository';
+import { keyService } from './keys';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
 import { HttpRecordSource } from './source/record-source';
@@ -167,14 +168,15 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const cfg: BridgeConfig = {
       env: 'test', port: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
       audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
-      signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32), sourceUrl, sourceSecret: secret,
+      keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
       medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true,
     };
     const repo = new Repository(pool);
-    const tokens = new OwnTokens(cfg.signingKey, cfg.signingKeyId, cfg.selfIssuer);
+    const keys = keyService(cfg.keys);
+    const tokens = new OwnTokens(keys, cfg.selfIssuer);
     ownJwks = await tokens.jwks();
-    bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, clock);
-    server = createBridgeServer({ cfg, bridge, repo, verifier: new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile), tokens, log: () => undefined });
+    bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock);
+    server = createBridgeServer({ cfg, bridge, repo, verifier: new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile), tokens, keys, log: () => undefined });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
@@ -256,6 +258,11 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(await store.count('Provenance'), 1);
     const listed = await call('GET', '/v1/health/consents', { token: await kc(P1) });
     assert.equal(listed.body.consents.length, 1);
+    // The code is shown once (finding PR-6): not in the list, and not in clear anywhere in the database's grant row.
+    assert.equal(listed.body.consents[0].patientCode, undefined);
+    const row = (await owner.query('select * from health.access_grant where id = $1', [consent.id])).rows[0] as Record<string, unknown>;
+    assert.match(String(row.patient_code_hash), /^[0-9a-f]{64}$/);
+    assert.ok(!JSON.stringify(row).includes(consent.patientCode));
   });
 
   it('J6 steps 2-3: the named clinician gets a scoped token; others are refused, and every refusal is logged', async () => {
@@ -363,7 +370,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
       const r = await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: await kc(P1) });
       assert.equal(r.status, 200);
       assert.equal(r.body.status, 'revoked');
-      assert.equal(r.body.patientCode, null);
+      assert.equal(r.body.patientCode, undefined);
       assert.equal(store.resources.get(`Consent/${consent.fhirConsentId}`)!.status, 'active');
       const read = await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001', { token: scopedToken });
       assert.equal(read.status, 403);

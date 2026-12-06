@@ -5,9 +5,11 @@
 #   health         internal: pg-health, health-valkey, Medplum, migrations, provisioning, the bridge.
 #   health-source  internal: the bridge and the SIMULATED record source only (the source sees nothing else).
 #   health-edge    the bridge and Keycloak (the bridge reads the realms' keys); the bridge's port is published here.
+#   health-keys    internal: the health OpenBao (the bridge's key service, S7-3), its one-shot setup and the bridge only.
 # The core, its databases and its Redis are on none of them: they cannot resolve or reach pg-health, Medplum, the
-# health Valkey or the record source. infra/scripts/check-health-cluster.sh proves it (T-48 probe).
-# Medplum and pg-health publish no port. Every published port binds to 127.0.0.1.
+# health Valkey, the health OpenBao or the record source. infra/scripts/check-health-cluster.sh proves it (T-48 probe).
+# The core, its databases and its Redis are on none of them, and the core's OpenBao is not the health one.
+# Medplum, pg-health and the health OpenBao publish no port. Every published port binds to 127.0.0.1.
 name: civora-health
 
 x-hardening: &hardening
@@ -51,6 +53,43 @@ services:
       interval: 5s
       retries: 20
     security_opt: ["no-new-privileges:true"]
+
+  health-openbao:       # the health key service (S7-3, ADR-012): Transit keys for signatures, field encryption, code hashes
+    image: openbao/openbao:2.4.1@sha256:597f62847dd382382056a1d6704d50465908c2040038c4611832a23269a67112
+    restart: unless-stopped
+    user: openbao
+    command: ["server", "-config=/etc/health-openbao/health-openbao.hcl"]
+    volumes:
+      - ./health-openbao:/etc/health-openbao:ro
+      - ./.generated/health-openbao-unseal.key:/run/secrets/health-openbao-unseal:ro
+      - health-openbao:/openbao/file
+    networks: [health-keys]
+    healthcheck:      # unsealed (exit 0); sealed is 2, unreachable 1
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    read_only: true
+    <<: *hardening
+
+  health-openbao-init:  # one-shot: first start, the three Transit keys (not exportable), the bridge's policy and AppRole
+    image: openbao/openbao:2.4.1@sha256:597f62847dd382382056a1d6704d50465908c2040038c4611832a23269a67112
+    user: openbao
+    entrypoint: ["/bin/sh", "/etc/health-openbao/init.sh"]
+    environment:
+      HOME: /home/openbao
+    volumes:
+      - ./health-openbao:/etc/health-openbao:ro
+      - ./.generated/health-bridge-role-id:/run/secrets/health-bridge-role-id:ro
+      - ./.generated/health-bridge-secret-id:/run/secrets/health-bridge-secret-id:ro
+      - health-openbao-init:/home/openbao
+    networks: [health-keys]
+    depends_on:
+      health-openbao: { condition: service_started }
+    restart: "no"
+    read_only: true
+    <<: *hardening
 
   medplum:              # FHIR store (ADR-007, P7-DEC2): Consent, AuditEvent and Provenance only, never clinical records
     image: medplum/medplum-server:5.2.18@sha256:5061141d2a0f30b3ae7486608d21d500f1b873d352fed1720004d5d6fa085954
@@ -156,8 +195,11 @@ services:
       STEP_UP_MAX_AGE: ${HEALTH_STEP_UP_MAX_AGE:-300}
       OIDC_AUDIENCE: civora-health
       HEALTH_PUBLIC_URL: http://localhost:3100
-      HEALTH_SIGNING_KEY_FILE: /run/secrets/health-signing-key
-      HEALTH_FIELD_KEY_FILE: /run/secrets/health-field-key
+      # The key service (S7-3): the bridge holds an AppRole credential, never a key.
+      HEALTH_KEYS: openbao
+      OPENBAO_ADDR: http://health-openbao:8200
+      OPENBAO_ROLE_ID_FILE: /run/secrets/health-bridge-role-id
+      OPENBAO_SECRET_ID_FILE: /run/secrets/health-bridge-secret-id
       SOURCE_URL: http://health-source-sim:3110
       SOURCE_SECRET_FILE: /run/secrets/health-source
       MEDPLUM_URL: http://medplum:8103
@@ -167,11 +209,11 @@ services:
       SYNTHETIC_LINKS: "on"
     ports: ["127.0.0.1:3100:3100"]
     volumes:
-      - ./.generated/health-signing.pem:/run/secrets/health-signing-key:ro
-      - ./.generated/health-field.key:/run/secrets/health-field-key:ro
+      - ./.generated/health-bridge-role-id:/run/secrets/health-bridge-role-id:ro
+      - ./.generated/health-bridge-secret-id:/run/secrets/health-bridge-secret-id:ro
       - ./.generated/health-source.secret:/run/secrets/health-source:ro
       - health-medplum-client:/var/lib/civora-health:ro
-    networks: [health, health-source, health-edge]
+    networks: [health, health-source, health-edge, health-keys]
     tmpfs: ["/tmp"]
     read_only: true
     healthcheck:
@@ -183,14 +225,18 @@ services:
       health-migrate: { condition: service_completed_successfully }
       medplum-provision: { condition: service_completed_successfully }
       health-source-sim: { condition: service_healthy }
+      health-openbao-init: { condition: service_completed_successfully }
     <<: *hardening
 
 networks:
   health: { internal: true }
   health-source: { internal: true }
   health-edge: {}
+  health-keys: { internal: true }
 
 volumes:
   pg-health: {}
   health-valkey: {}
   health-medplum-client: {}
+  health-openbao: {}
+  health-openbao-init: {}

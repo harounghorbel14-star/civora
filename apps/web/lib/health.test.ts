@@ -176,7 +176,8 @@ describe('answers of the bridge', () => {
       { id, practitionerId: 'PR-99000101', validFrom: 'a', validUntil: 'b', status: 'odd' },
     ] });
     assert.equal(consents!.length, 1);
-    assert.equal(consents![0]!.patientCode, 'ABCDEFGH23');
+    // The code is shown once at grant time and never listed (finding PR-6): a code in a list answer is not taken.
+    assert.equal((consents![0] as unknown as Record<string, unknown>).patientCode, undefined);
     assert.equal(consentsOf({}), null);
     const log = accessLogOf({ chainVerified: true, entries: [{ seq: 1, at: 't', actorKind: 'practitioner', actor: { id: 'PR-99000101', name: 'Dr K' }, action: 'read', resourceType: 'Condition', count: 2, purpose: 'TREAT', outcome: 'allowed', reason: null }, { seq: 'x' }] });
     assert.deepEqual([log!.chainVerified, log!.entries.length, log!.entries[0]!.actorName], [true, 1, 'Dr K']);

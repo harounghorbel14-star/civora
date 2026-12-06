@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 /** SQL of the bridge, on its own database (health schema). Every statement names the patient it is about. */
 export interface GrantRow {
   id: string; source_patient_id: string; practitioner_id: string; purpose: string; resource_types: string[]; valid_from: Date; valid_until: Date;
-  patient_code: string; receipt: string; fhir_consent_id: string | null; created_at: Date; revoked_at: Date | null; fhir_inactive_at: Date | null;
+  patient_code_hash: string; receipt: string; fhir_consent_id: string | null; created_at: Date; revoked_at: Date | null; fhir_inactive_at: Date | null;
 }
 export interface TokenRow {
   id: string; kind: 'consent' | 'emergency'; grant_id: string | null; break_glass_id: string | null; practitioner_id: string; clinic_tenant: string;
@@ -73,9 +73,9 @@ export class Repository {
   }
 
   async insertGrant(q: Q, g: Omit<GrantRow, 'fhir_consent_id' | 'revoked_at' | 'fhir_inactive_at'>): Promise<void> {
-    await q.query(`insert into health.access_grant (id, source_patient_id, practitioner_id, purpose, resource_types, valid_from, valid_until, patient_code, receipt, created_at)
+    await q.query(`insert into health.access_grant (id, source_patient_id, practitioner_id, purpose, resource_types, valid_from, valid_until, patient_code_hash, receipt, created_at)
                    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [g.id, g.source_patient_id, g.practitioner_id, g.purpose, g.resource_types, g.valid_from, g.valid_until, g.patient_code, g.receipt, g.created_at]);
+    [g.id, g.source_patient_id, g.practitioner_id, g.purpose, g.resource_types, g.valid_from, g.valid_until, g.patient_code_hash, g.receipt, g.created_at]);
   }
 
   async setGrantFhirId(q: Q, id: string, fhirId: string): Promise<void> {
@@ -92,8 +92,8 @@ export class Repository {
     return (r.rows[0] as GrantRow | undefined) ?? null;
   }
 
-  async grantByCode(code: string): Promise<GrantRow | null> {
-    const r = await this.pool.query('select * from health.access_grant where patient_code = $1', [code]);
+  async grantByCodeHash(hash: string): Promise<GrantRow | null> {
+    const r = await this.pool.query('select * from health.access_grant where patient_code_hash = $1', [hash]);
     return (r.rows[0] as GrantRow | undefined) ?? null;
   }
 

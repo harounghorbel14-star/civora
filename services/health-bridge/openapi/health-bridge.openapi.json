@@ -1415,11 +1415,9 @@
             ]
           },
           "patientCode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Shown while the consent can still be used"
+            "type": "string",
+            "pattern": "^[A-HJ-NP-Z2-9]{10}$",
+            "description": "Only in the answer that grants the consent: shown to the patient once. The bridge keeps a keyed hash of it (HMAC-SHA-256 in the health key service), never the code, so lists and later answers do not carry it"
           },
           "receipt": {
             "type": "string",

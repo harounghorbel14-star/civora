@@ -4,6 +4,7 @@ import { KeycloakVerifier } from './auth/keycloak';
 import { OwnTokens } from './auth/own-tokens';
 import { HealthBridge } from './bridge';
 import { loadConfig } from './config';
+import { keyService } from './keys';
 import { Repository } from './db/repository';
 import { MedplumStore } from './fhir/store';
 import { createBridgeServer } from './http';
@@ -26,10 +27,11 @@ async function main(): Promise<void> {
   const store = cfg.medplum ? new MedplumStore(cfg.medplum.url, cfg.medplum.clientId, cfg.medplum.clientSecret) : null;
   if (!store && !['dev', 'test'].includes(cfg.env)) throw new Error('MEDPLUM_URL is required outside dev and test');
   const policy = HealthPolicyEngine.load();
-  const tokens = new OwnTokens(cfg.signingKey, cfg.signingKeyId, cfg.selfIssuer);
+  const keys = keyService(cfg.keys);
+  const tokens = new OwnTokens(keys, cfg.selfIssuer);
   const verifier = new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile);
-  const bridge = new HealthBridge(cfg, repo, source, store, policy, tokens);
-  const server = createBridgeServer({ cfg, bridge, repo, verifier, tokens, log });
+  const bridge = new HealthBridge(cfg, repo, source, store, policy, tokens, keys);
+  const server = createBridgeServer({ cfg, bridge, repo, verifier, tokens, keys, log });
 
   // Background work: the AuditEvent mirror (P7-DB1), signed checkpoints of the log (P7-C5), overdue reviews (P7-SEC2).
   const every = (name: string, ms: number, job: () => Promise<unknown>): NodeJS.Timeout => {
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
     every('overdue-reviews', 60_000, () => bridge.sweepOverdue()),
   ];
 
-  server.listen(cfg.port, '0.0.0.0', () => log({ level: 'info', msg: `listening on ${cfg.port}`, env: cfg.env, fhirStore: store ? 'medplum' : 'none (dev/test)', source: source.label }));
+  server.listen(cfg.port, '0.0.0.0', () => log({ level: 'info', msg: `listening on ${cfg.port}`, env: cfg.env, fhirStore: store ? 'medplum' : 'none (dev/test)', source: source.label, keys: keys.kind }));
   const stop = (): void => {
     for (const t of timers) clearInterval(t);
     server.close(() => void pool.end().finally(() => process.exit(0)));

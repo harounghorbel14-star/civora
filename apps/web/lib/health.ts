@@ -171,7 +171,6 @@ export interface ConsentView {
   validUntil: string;
   revokedAt: string | null;
   status: 'active' | 'expired' | 'revoked' | 'pending';
-  patientCode: string | null;
 }
 export function consentsOf(body: unknown): ConsentView[] | null {
   const list = obj(body).consents;
@@ -183,8 +182,7 @@ export function consentsOf(body: unknown): ConsentView[] | null {
     if (!isUuid(c.id) || !str(c.practitionerId) || !str(c.validFrom) || !str(c.validUntil)) continue;
     if (status !== 'active' && status !== 'expired' && status !== 'revoked' && status !== 'pending') continue;
     out.push({ id: c.id, practitionerId: c.practitionerId as string, resourceTypes: arr(c.resourceTypes).filter((t): t is string => typeof t === 'string'),
-      validFrom: c.validFrom as string, validUntil: c.validUntil as string, revokedAt: str(c.revokedAt), status,
-      patientCode: str(c.patientCode) && PATIENT_CODE.test(c.patientCode as string) ? (c.patientCode as string) : null });
+      validFrom: c.validFrom as string, validUntil: c.validUntil as string, revokedAt: str(c.revokedAt), status });
   }
   return out;
 }
