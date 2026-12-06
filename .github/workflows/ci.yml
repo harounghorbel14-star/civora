@@ -231,6 +231,59 @@ jobs:
         working-directory: infra/compose
         run: docker compose -p civora-health -f health.compose.yaml logs --no-color --tail 200
 
+  medplum-image:
+    # Phase 7, finding S7-4: the Medplum image the health cluster runs, checked on its pinned digest (provenance from the
+    # released upstream tag, SBOM, fixable HIGH/CRITICAL vulnerabilities with dated exceptions and live controls).
+    # Medplum does not sign its images; on main the verified digest is mirrored to CIVORA's registry (same digest) and
+    # signed there (keyless, like CIVORA's own images), with the SBOM attached. Re-signing with the CIVORA release key
+    # for the cell registry follows the release signing path (ADR-027).
+    name: third-party image medplum (provenance, SBOM, vulnerabilities; signed mirror on main)
+    needs: [secret-scan, iac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write       # keyless signing (Sigstore)
+    env:
+      MIRROR: ghcr.io/${{ github.repository }}/mirror/medplum-server
+      OUT: ${{ github.workspace }}/medplum-verification
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Verify the pinned Medplum image
+        run: infra/scripts/verify-medplum-image.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: medplum-verification
+          path: |
+            medplum-verification/*.json
+            medplum-verification/checks.txt
+          retention-days: 90
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Mirror the verified digest (the copy keeps the digest)
+        id: mirror
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          ref="$(grep -oE 'medplum/medplum-server:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}' infra/compose/health.compose.yaml | sort -u)"
+          version="${ref#*:}"; version="${version%@*}"; digest="${ref#*@}"
+          docker buildx imagetools create --tag "$MIRROR:$version" "docker.io/medplum/medplum-server@$digest"
+          docker buildx imagetools inspect "$MIRROR@$digest" >/dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: steps.mirror.outcome == 'success'
+      - name: Sign the mirrored digest and attach the SBOM (keyless)
+        if: steps.mirror.outcome == 'success'
+        env: { DIGEST: "${{ steps.mirror.outputs.digest }}" }
+        run: |
+          cosign sign --yes "$MIRROR@$DIGEST"
+          cosign attest --yes --type spdxjson --predicate "$OUT/sbom-linux-amd64.spdx.json" "$MIRROR@$DIGEST"
+
   fhir-conformance:
     # Phase 7, P7-T1: what the health bridge emits, checked with the official HL7 FHIR validator against FHIR R4 (4.0.1),
     # terminology included. Samples: every FHIR body the bridge answers in its end-to-end test on PostgreSQL, every
