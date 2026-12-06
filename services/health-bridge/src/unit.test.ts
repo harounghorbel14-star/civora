@@ -4,7 +4,9 @@ import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { OwnTokens, TokenRefused } from './auth/own-tokens';
-import { loadConfig } from './config';
+import { type BridgeConfig, loadConfig } from './config';
+import { createBridgeServer, GATEWAY_HEADER } from './http';
+import { LIMITS, limitClass, RateLimited, RateLimiter } from './rate-limit';
 import { openField, sealField } from './field-crypto';
 import { LocalKeys } from './keys/key-service';
 import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
@@ -16,7 +18,7 @@ import { clinicalMarkers, RECORDS } from './source/synthetic-records';
 const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const files: Record<string, string> = {
   '/s/sign.pem': pem, '/s/field.key': randomBytes(32).toString('base64'), '/s/source': 'source-secret',
-  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/gateway': 'g'.repeat(40), '/s/short': 'short', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
 };
 const read = (p: string): string => {
   if (!(p in files)) throw new Error(`no file ${p}`);
@@ -48,8 +50,11 @@ describe('configuration', () => {
   });
   it('refuses unsafe settings', () => {
     const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
-      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id' };
+      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway' };
     assert.doesNotThrow(() => loadConfig(prod, read));
+    // Outside dev and test the API is served through the health gateway only (S7-5).
+    assert.throws(() => loadConfig({ ...prod, GATEWAY_SECRET_FILE: undefined }, read), /GATEWAY_SECRET_FILE is required/);
+    assert.throws(() => loadConfig({ ...baseEnv, GATEWAY_SECRET_FILE: '/s/short' }, read), /at least 32/);
     // Outside dev and test the keys are in the health key service, never in files (S7-3), and it is reached over https.
     assert.throws(() => loadConfig({ ...prod, HEALTH_KEYS: 'files' }, read), /only in dev and test/);
     assert.throws(() => loadConfig({ ...prod, OPENBAO_ADDR: 'http://openbao:8200' }, read), /https is required/);
@@ -217,6 +222,42 @@ describe('key service with local files (tests only)', () => {
     const { createHmac } = await import('node:crypto');
     assert.notEqual(await k.codeHash('ABCDEFGH23'), createHmac('sha256', fk).update('ABCDEFGH23').digest('hex'));
     assert.equal(await k.codeHash('ABCDEFGH23'), await k.codeHash('ABCDEFGH23'));
+  });
+});
+
+describe('rate limits and the gateway (S7-5)', () => {
+  it('limits each caller in each class, apart from the others; the window restarts', () => {
+    let now = 0;
+    const l = new RateLimiter({ ...LIMITS, 'emergency-access': { max: 2, windowMs: 1000 } }, () => now);
+    l.take('emergency-access', 'PR-1');
+    l.take('emergency-access', 'PR-1');
+    const e = (() => { try { l.take('emergency-access', 'PR-1'); return null; } catch (x) { return x as RateLimited; } })();
+    assert.ok(e instanceof RateLimited && e.retryAfterSeconds === 1 && e.limitClass === 'emergency-access');
+    l.take('emergency-access', 'PR-2');
+    l.take('fhir', 'PR-1');
+    now = 1000;
+    l.take('emergency-access', 'PR-1');
+    assert.equal(limitClass('fhir-search'), 'fhir');
+    assert.equal(limitClass('consent-revoke'), 'consent-change');
+    assert.equal(limitClass('me'), 'default');
+  });
+  it('serves nothing but the probes without the gateway\'s header; with it, the request goes on', async () => {
+    const secret = 'gw-'.repeat(12);
+    const server = createBridgeServer({ cfg: { gatewaySecret: secret, publicUrls: [], dpopRequiredClients: new Set() } as unknown as BridgeConfig,
+      bridge: {} as never, repo: {} as never, verifier: {} as never, tokens: {} as never, keys: {} as never, log: () => undefined });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      assert.equal((await fetch(`${base}/health/live`)).status, 200);
+      const direct = await fetch(`${base}/v1/health/me`);
+      assert.equal(direct.status, 403);
+      assert.equal(((await direct.json()) as { code: string }).code, 'gateway-required');
+      assert.equal((await fetch(`${base}/fhir/R4/AllergyIntolerance`, { headers: { [GATEWAY_HEADER]: 'wrong' } })).status, 403);
+      // With the header the request reaches the API (and is refused there for want of a token).
+      assert.equal((await fetch(`${base}/v1/health/me`, { headers: { [GATEWAY_HEADER]: secret } })).status, 401);
+    } finally {
+      server.close();
+    }
   });
 });
 

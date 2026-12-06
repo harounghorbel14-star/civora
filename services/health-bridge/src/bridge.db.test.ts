@@ -169,7 +169,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
       env: 'test', port: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
       audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
       keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
-      medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true,
+      medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,
     };
     const repo = new Repository(pool);
     const keys = keyService(cfg.keys);

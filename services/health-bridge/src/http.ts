@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse, STATUS_CODES } from 'node:http';
 import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { DpopError, verifyDpopProof } from './auth/dpop';
 import { type Caller, type KeycloakVerifier, TokenError } from './auth/keycloak';
 import { type OwnTokens, type ScopedClaims, TokenRefused } from './auth/own-tokens';
 import type { KeyService } from './keys/key-service';
+import { limitClass, RateLimited, RateLimiter } from './rate-limit';
 import { type HealthBridge, Problem } from './bridge';
 import type { BridgeConfig } from './config';
 import type { Repository } from './db/repository';
@@ -35,6 +36,8 @@ export interface Deps {
   verifier: KeycloakVerifier;
   tokens: OwnTokens;
   keys: KeyService;
+  /** Per-caller limits (S7-5); a fresh limiter when not given. */
+  limiter?: RateLimiter;
   log?: (line: Record<string, unknown>) => void;
 }
 
@@ -46,6 +49,8 @@ interface Ctx {
   requestId: string;
   match: string[];
   fhir: boolean;
+  /** The matched route's name, for the caller's rate limit. */
+  route: string;
 }
 
 type Handler = (ctx: Ctx) => Promise<unknown>;
@@ -61,7 +66,10 @@ function securityHeaders(res: ServerResponse): void {
   res.setHeader('strict-transport-security', 'max-age=63072000; includeSubDomains');
 }
 
-const ISSUE: Record<number, string> = { 400: 'invalid', 401: 'login', 403: 'forbidden', 404: 'not-found', 405: 'not-supported', 409: 'conflict', 413: 'too-costly', 422: 'business-rule', 502: 'transient', 503: 'transient' };
+const ISSUE: Record<number, string> = { 400: 'invalid', 401: 'login', 403: 'forbidden', 404: 'not-found', 405: 'not-supported', 409: 'conflict', 413: 'too-costly', 415: 'not-supported', 422: 'business-rule', 429: 'throttled', 502: 'transient', 503: 'transient' };
+/** Header the health gateway sets on every request it forwards (and drops from the client's request): S7-5. */
+export const GATEWAY_HEADER = 'x-civora-health-gateway';
+const sha = (v: string): Buffer => createHash('sha256').update(v, 'utf8').digest();
 
 function sendProblem(ctx: Pick<Ctx, 'res' | 'path' | 'requestId' | 'fhir'>, status: number, code: string, headers: Record<string, string> = {}): void {
   for (const [k, v] of Object.entries(headers)) ctx.res.setHeader(k, v);
@@ -110,6 +118,14 @@ function proxyCapability(fhirBase: string): Record<string, unknown> {
 
 export function createBridgeServer(d: Deps): Server {
   const log = d.log ?? ((l) => process.stdout.write(JSON.stringify({ service: 'civora-health-bridge', ...l }) + '\n'));
+  const limiter = d.limiter ?? new RateLimiter();
+  const gatewayDigest = d.cfg.gatewaySecret ? sha(d.cfg.gatewaySecret) : null;
+  /** Only requests forwarded by the health gateway are served (probes excepted): nothing on a network reaches the API around it. */
+  const fromGateway = (req: IncomingMessage): boolean => {
+    if (!gatewayDigest) return true;
+    const h = req.headers[GATEWAY_HEADER];
+    return typeof h === 'string' && timingSafeEqual(sha(h), gatewayDigest);
+  };
 
   const baseUrls = (req: IncomingMessage): string[] => {
     if (d.cfg.publicUrls.length) return d.cfg.publicUrls;
@@ -223,16 +239,21 @@ export function createBridgeServer(d: Deps): Server {
     }
     const path = url.pathname;
     const fhir = path.startsWith('/fhir/');
-    const ctx: Ctx = { req, res, path, query: url.searchParams, requestId, match: [], fhir };
+    const ctx: Ctx = { req, res, path, query: url.searchParams, requestId, match: [], fhir, route: 'unmatched' };
     securityHeaders(res);
     res.setHeader('x-request-id', requestId);
     let routeName = 'unmatched';
     const done = (): void => log({ level: 'info', route: routeName, method: req.method, status: res.statusCode, ms: Number(process.hrtime.bigint() - started) / 1e6, requestId });
 
     const run = async (): Promise<void> => {
+      if (path !== '/health/live' && path !== '/health/ready' && !fromGateway(req)) {
+        routeName = 'not-from-gateway';
+        throw new Problem(403, 'gateway-required');
+      }
       // Export-like paths and every write under /fhir: refused, and logged against the token's patient when there is one.
       if (fhir && path !== '/fhir/R4/metadata' && (req.method !== 'GET' || EXPORT_LIKE.test(path))) {
         routeName = req.method !== 'GET' ? 'fhir-write' : 'fhir-export';
+        ctx.route = routeName;
         const claims = await scoped(ctx);
         const type = /^\/fhir\/R4\/([A-Z][A-Za-z]{1,63})/.exec(path)?.[1] ?? null;
         await d.bridge.refuseWriteOrExport(claims, type, req.method === 'GET', requestId);
@@ -247,6 +268,7 @@ export function createBridgeServer(d: Deps): Server {
           throw new Problem(405, 'method-not-allowed');
         }
         ctx.match = m;
+        ctx.route = r.name;
         const body = await r.handler(ctx);
         const status = r.status ?? 200;
         if (status === 204 || body === undefined) {
@@ -265,6 +287,7 @@ export function createBridgeServer(d: Deps): Server {
       .catch((e: unknown) => {
         if (res.headersSent) return;
         if (e instanceof Problem) return sendProblem(ctx, e.status, e.code, e.headers);
+        if (e instanceof RateLimited) return sendProblem(ctx, 429, 'rate-limited', { 'retry-after': String(e.retryAfterSeconds) });
         if (e instanceof TokenError || e instanceof TokenRefused) return sendProblem(ctx, 401, 'invalid-token', { 'www-authenticate': 'Bearer error="invalid_token"' });
         if (e instanceof DpopError) return sendProblem(ctx, 401, 'invalid-dpop-proof', { 'www-authenticate': 'DPoP error="invalid_dpop_proof"' });
         if (e instanceof SourceUnavailable) {

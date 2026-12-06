@@ -6,7 +6,7 @@ set -euo pipefail
 [[ -f compose.yaml && -f health.compose.yaml ]] || { echo "run from infra/compose" >&2; exit 2; }
 touch .env && chmod 600 .env
 rnd() { head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
-for key in PG_HEALTH_PASSWORD PG_HEALTH_APP_PASSWORD MEDPLUM_DB_PASSWORD HEALTH_VALKEY_PASSWORD MEDPLUM_ADMIN_PASSWORD MEDPLUM_ADMIN_CLIENT_SECRET; do
+for key in PG_HEALTH_PASSWORD PG_HEALTH_APP_PASSWORD MEDPLUM_DB_PASSWORD HEALTH_VALKEY_PASSWORD MEDPLUM_ADMIN_PASSWORD MEDPLUM_ADMIN_CLIENT_SECRET HEALTH_GATEWAY_SECRET; do
   grep -q "^$key=" .env || echo "$key=$(rnd)$(rnd)" >> .env
 done
 # Medplum wants a UUID for the first-boot super-admin client.
@@ -25,7 +25,9 @@ printf '{"clientId":"%s","clientSecret":"%s"}\n' "$MEDPLUM_ADMIN_CLIENT_ID" "$ME
 [ -s .generated/health-bridge-secret-id ] || printf %s "$(rnd)$(rnd)" > .generated/health-bridge-secret-id
 # Key files of earlier versions of this script are no longer used.
 rm -f .generated/health-signing.pem .generated/health-field.key
+# The header the health gateway adds to every request it forwards; the bridge serves no API request without it (S7-5).
+printf %s "$HEALTH_GATEWAY_SECRET" > .generated/health-gateway.secret
 # Shared secret between the bridge and the SIMULATED record source.
 [ -s .generated/health-source.secret ] || rnd > .generated/health-source.secret
 # The containers run as UID 10001 (the bridge) and 100 (OpenBao) and must read them; the dev cell is local only.
-chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id
+chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-gateway.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id

@@ -43,6 +43,11 @@ export interface BridgeConfig {
   reviewHours: number;
   /** Dev and test only: a citizen may link their account to a synthetic record by its synthetic national id. */
   syntheticLinks: boolean;
+  /**
+   * Shared secret the health gateway sends with every request it forwards (S7-5); the bridge serves no API request
+   * without it. Required outside dev and test; null in unit and database tests (no gateway).
+   */
+  gatewaySecret: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -100,6 +105,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   } else {
     throw new Error('HEALTH_KEYS: openbao or files');
   }
+  const gatewaySecret = env.GATEWAY_SECRET_FILE ? secret('GATEWAY_SECRET_FILE') : null;
+  if (gatewaySecret !== null && gatewaySecret.length < 32) throw new Error('GATEWAY_SECRET_FILE: at least 32 characters');
+  if (!gatewaySecret && !devOrTest(environment)) throw new Error('GATEWAY_SECRET_FILE is required outside dev and test: the API is served through the health gateway only (S7-5)');
   const supervisorTenant = need('SUPERVISOR_TENANT_ID');
   if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
   const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -131,5 +139,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     tokenMinutes: int(env, 'TOKEN_MINUTES', 15, 1, 60),
     reviewHours: int(env, 'REVIEW_HOURS', 72, 1, 720),
     syntheticLinks,
+    gatewaySecret,
   };
 }

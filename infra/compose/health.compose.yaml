@@ -4,12 +4,14 @@
 # Isolation from the CIVORA core (founder condition P7-C8, threat T-48), enforced by the networks below:
 #   health         internal: pg-health, health-valkey, Medplum, migrations, provisioning, the bridge.
 #   health-source  internal: the bridge and the SIMULATED record source only (the source sees nothing else).
-#   health-edge    the bridge and Keycloak (the bridge reads the realms' keys); the bridge's port is published here.
+#   health-edge    the bridge and Keycloak (the bridge reads the realms' keys); nothing is published here.
 #   health-keys    internal: the health OpenBao (the bridge's key service, S7-3), its one-shot setup and the bridge only.
+#   health-ingress internal: the health gateway and the bridge. The bridge serves its API only to the gateway (S7-5).
+#   health-public  the health gateway alone; its port is the only way into the cluster.
 # The core, its databases and its Redis are on none of them: they cannot resolve or reach pg-health, Medplum, the
 # health Valkey, the health OpenBao or the record source. infra/scripts/check-health-cluster.sh proves it (T-48 probe).
 # The core, its databases and its Redis are on none of them, and the core's OpenBao is not the health one.
-# Medplum, pg-health and the health OpenBao publish no port. Every published port binds to 127.0.0.1.
+# Only the health gateway publishes a port, on 127.0.0.1.
 name: civora-health
 
 x-hardening: &hardening
@@ -178,6 +180,25 @@ services:
     read_only: true
     <<: *hardening
 
+  health-gateway:       # the only way in (S7-5): APISIX 3.19.0, allow-listed routes, 16 KiB bodies, limits per address
+    image: apache/apisix:3.19.0-debian@sha256:9a7e45dc943fbf10ec916d1232bae4cda9302ae28a4696cfb83c2da01d261141
+    restart: unless-stopped
+    environment:
+      HEALTH_GATEWAY_SECRET: ${HEALTH_GATEWAY_SECRET:?run infra/scripts/dev-cell-up.sh or health-cluster-up.sh}
+    volumes:
+      - ./health-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./health-gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    ports: ["127.0.0.1:3100:9080"]
+    networks: [health-public, health-ingress]
+    healthcheck:      # the image has no curl: a TCP connect
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9080"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    depends_on:
+      health-bridge: { condition: service_healthy }
+    <<: *hardening
+
   health-bridge:        # civora-health-bridge: consent, scoped access, the access log, emergency access (Phase 7)
     image: civora-health-bridge:dev
     restart: unless-stopped
@@ -200,6 +221,8 @@ services:
       OPENBAO_ADDR: http://health-openbao:8200
       OPENBAO_ROLE_ID_FILE: /run/secrets/health-bridge-role-id
       OPENBAO_SECRET_ID_FILE: /run/secrets/health-bridge-secret-id
+      # Only requests forwarded by the health gateway are served (S7-5).
+      GATEWAY_SECRET_FILE: /run/secrets/health-gateway
       SOURCE_URL: http://health-source-sim:3110
       SOURCE_SECRET_FILE: /run/secrets/health-source
       MEDPLUM_URL: http://medplum:8103
@@ -207,13 +230,13 @@ services:
       # The synthetic supervising authority (open question Q7-6): the staff-realm tenant of the supervisor accounts.
       SUPERVISOR_TENANT_ID: 7a1d0000-0000-4000-8000-000000000007
       SYNTHETIC_LINKS: "on"
-    ports: ["127.0.0.1:3100:3100"]
     volumes:
+      - ./.generated/health-gateway.secret:/run/secrets/health-gateway:ro
       - ./.generated/health-bridge-role-id:/run/secrets/health-bridge-role-id:ro
       - ./.generated/health-bridge-secret-id:/run/secrets/health-bridge-secret-id:ro
       - ./.generated/health-source.secret:/run/secrets/health-source:ro
       - health-medplum-client:/var/lib/civora-health:ro
-    networks: [health, health-source, health-edge, health-keys]
+    networks: [health, health-source, health-edge, health-keys, health-ingress]
     tmpfs: ["/tmp"]
     read_only: true
     healthcheck:
@@ -233,6 +256,8 @@ networks:
   health-source: { internal: true }
   health-edge: {}
   health-keys: { internal: true }
+  health-ingress: { internal: true }
+  health-public: {}
 
 volumes:
   pg-health: {}
