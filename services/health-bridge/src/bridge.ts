@@ -408,7 +408,10 @@ export class HealthBridge {
     const filter = { clinicalStatus: query.get('clinical-status') ?? undefined, status: query.get('status') ?? undefined };
     const found = (await this.source.search(type, patient, filter)).filter((r) => r.resourceType === type && patientOf(r) === patient);
     await this.logRead(token, 'search', type, found.length, requestId);
-    return this.bundle('searchset', found);
+    // The self link names the search as it was understood: the accepted parameters only, in a fixed order (S7-11).
+    const self = new URLSearchParams();
+    for (const k of allowedParams) { const v = query.get(k); if (v !== null) self.set(k, k === 'patient' ? patient : v); }
+    return this.bundle('searchset', found, `${this.tokens.fhirBase}/${type}?${self.toString()}`);
   }
 
   async fhirRead(claims: ScopedClaims, type: string, id: string, requestId: string | null): Promise<FhirResource> {
@@ -440,9 +443,10 @@ export class HealthBridge {
     return this.bundle('collection', out);
   }
 
-  private bundle(type: 'searchset' | 'collection', resources: FhirResource[]): Record<string, unknown> {
+  private bundle(type: 'searchset' | 'collection', resources: FhirResource[], self?: string): Record<string, unknown> {
     return { resourceType: 'Bundle', type, ...(type === 'searchset' ? { total: resources.length } : {}), timestamp: this.clock.now().toISOString(),
       meta: { tag: [{ system: 'urn:civora:data-class', code: 'synthetic' }] },
+      ...(self ? { link: [{ relation: 'self', url: self }] } : {}),
       entry: resources.map((r) => ({ fullUrl: `${this.tokens.fhirBase}/${r.resourceType}/${r.id}`, resource: r, ...(type === 'searchset' ? { search: { mode: 'match' } } : {}) })) };
   }
 

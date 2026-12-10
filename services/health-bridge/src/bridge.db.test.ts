@@ -294,6 +294,9 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(allergies.status, 200);
     assert.equal(allergies.body.resourceType, 'Bundle');
     assert.equal(allergies.body.total, 2);
+    // S7-11: a self link naming the search as understood (the accepted parameters, a bare patient id).
+    assert.match(allergies.body.link[0].url as string, /\/fhir\/R4\/AllergyIntolerance\?patient=sim-99000001$/);
+    assert.equal(allergies.body.link[0].relation, 'self');
     for (const e of allergies.body.entry as { resource: FhirResource }[]) assert.equal(patientOf(e.resource), 'sim-99000001');
     const one = await call('GET', '/fhir/R4/AllergyIntolerance/sim-99000001-al-1', { token: t });
     assert.equal(one.status, 200);
