@@ -191,10 +191,14 @@ jobs:
             --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 > rendered/directory-staging.yaml
           helm template pg-router infra/helm/pg-router --kube-version 1.33.4 -n civora-tn -f infra/helm/pg-router/values-staging.yaml > rendered/pg-router-staging.yaml
           helm template valkey-ha infra/helm/valkey-ha --kube-version 1.33.4 -n civora-tn -f infra/helm/valkey-ha/values-staging.yaml > rendered/valkey-staging.yaml
+          # The health cluster's chart (Phase 7, S7-6) with the values the release pipeline and the founder supply (Q7-6).
+          helm template civora-health infra/helm/civora-health --kube-version 1.33.4 -n civora-health -f infra/helm/civora-health/values-staging.yaml \
+            --set images.bridge.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set bridge.supervisorTenantId=7a1d0000-0000-4000-8000-000000000007 --set recordSource.url=https://records.staging.civora.invalid > rendered/health-staging.yaml
           docker run --rm -v "$PWD:/repo:ro" "$CHECKOV_IMAGE" \
             -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile -f /repo/services/health-bridge/Dockerfile \
             --framework kubernetes,helm,dockerfile,terraform,ansible,github_actions \
-            --skip-path /repo/infra/k8s/local --compact --quiet --skip-download
+            --skip-path /repo/infra/k8s/local --skip-path /repo/infra/tests/health-k8s --compact --quiet --skip-download
 
   policy-engine-spike:
     name: ABAC conformance (Cedar vs OPA decision table)

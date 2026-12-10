@@ -45,7 +45,7 @@ A remote appointment says nothing about health: no clinical content, no link to 
 | Withdrawal as easy as giving | Met. One step, with the same recent sign-in as granting; effective at the next request, even while the FHIR store is down | `bridge.db.test.ts`; journey J6 (the clinic's next view says the access ended) |
 | Transparency to the person | Met for accesses: every access and refusal is in the patient's log, with who and why (P7-AC2). **Not met for information before consent**: no health privacy notice yet (finding PR-3) | Journey J6 reads the log; [04](04-patient-screens-clinic-app-and-telemedicine.md) §6 |
 | Data kept no longer than needed | **Open.** Nothing is deleted automatically; no period is set (Q7-9). Clinical content is not kept at all | Schema; finding PR-5 |
-| Security proportionate to T0 | Met for the prototype: separate cluster, keys and network; field encryption; no export route; tamper-evident log. The keys come from files, not the key service (finding S7-3 in [07](07-security-review-readiness-and-acceptance.md)) | [03](03-health-bridge-and-health-cluster.md) |
+| Security proportionate to T0 | Met for the prototype: separate cluster, keys and network; field encryption; no export route; tamper-evident log. Since 7 Dec the keys are in the health cluster's own key service, not files (finding S7-3, [08](08-key-service-gateway-monitoring-and-deployment.md) §3) | [03](03-health-bridge-and-health-cluster.md) |
 | Special cases: minors, representatives | Out of scope by design: no access under a mandate (the bridge refuses it; the page says so); minors not handled (Q7-8) | Cedar matrix; the health page under a mandate |
 
 ## 4. Findings

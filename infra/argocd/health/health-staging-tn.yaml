@@ -1,0 +1,25 @@
+# Root ("app of apps") of the staging TN health cluster, in the health cluster's own Argo CD (project.yaml).
+# NOT SYNCED ANYWHERE YET: no hosting provider is selected (Phase 1 evidence E-07), and no real health data may be
+# processed before the independent security review (P7-C7) and counsel's opinion on Q1(d)/Q9.
+# Order (sync waves): signature enforcement (-25, -20), certificates (-20), secrets delivery (-10), the health
+# OpenBao (-5, then initialised and unsealed by its key custodians, docs/phase-7/08 §3), monitoring (-3, 1), the
+# health workloads (0; inside the chart: migration, Medplum, provisioning, bridge, gateway).
+# Not included: pg-health, the health cluster's database, which runs on the T0 database nodes like the core's
+# databases (infra/ansible, ADR-003), not on Kubernetes.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: health-staging-tn
+  namespace: argocd
+  finalizers: ["resources-finalizer.argocd.argoproj.io"]
+spec:
+  project: civora-health-platform
+  source:
+    repoURL: https://github.com/harounghorbel14-star/civora.git
+    targetRevision: main
+    path: infra/argocd/health/staging-tn
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: false, selfHeal: true }

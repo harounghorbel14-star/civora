@@ -1,0 +1,168 @@
+# Default values: production-shaped and secure by default. Environments override in values-<env>.yaml.
+# One release per namespace: the Services have fixed names (health-bridge, medplum, health-gateway, health-valkey,
+# health-source-sim) so that the gateway's routes (files/apisix.yaml) are the very file the dev cell uses
+# (infra/compose/health-gateway/apisix.yaml; validate-manifests.sh checks that they are identical).
+environment: staging          # dev | test | staging | pilot | prod
+countryPack: tn
+
+images:
+  bridge:                     # one image for the bridge, the migration, provisioning, the TLS front and the simulated source
+    repository: registry.civora.invalid/civora/health-bridge   # signed (ADR-027); replaced per environment
+    tag: ""                   # defaults to .Chart.AppVersion; CI deploys by digest
+    digest: ""
+    pullPolicy: IfNotPresent
+  medplum:                    # verified in CI (provenance, SBOM, vulnerabilities; S7-4), mirrored and signed by CIVORA on main
+    repository: docker.io/medplum/medplum-server
+    tag: 5.2.18
+    digest: sha256:5061141d2a0f30b3ae7486608d21d500f1b873d352fed1720004d5d6fa085954
+    pullPolicy: IfNotPresent
+  gateway:
+    repository: docker.io/apache/apisix
+    tag: 3.19.0-debian
+    digest: sha256:9a7e45dc943fbf10ec916d1232bae4cda9302ae28a4696cfb83c2da01d261141
+    pullPolicy: IfNotPresent
+  valkey:
+    repository: docker.io/valkey/valkey
+    tag: 9.1.3-alpine
+    digest: sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    pullPolicy: IfNotPresent
+
+# Kubernetes Secrets the chart reads (delivered from the health OpenBao's KV store by External Secrets in a cell; created
+# by the test in infra/tests/health-k8s). None is created by the chart, except medplumClient, which the provisioning
+# job writes. The core has none of these and none of the core's Secrets is read here (P7-C8).
+secrets:
+  database: civora-health-database        # bridge-url (civora_health_app), migrate-url (civora_health), medplum-password
+  valkey: civora-health-valkey            # password (Medplum's cache)
+  medplumAdmin: civora-health-medplum-admin   # password, client-id, client-secret, client.json ({"clientId","clientSecret"})
+  keyService: civora-health-key-service   # role-id, secret-id (the bridge's AppRole on the health OpenBao, S7-3)
+  gateway: civora-health-gateway          # secret (header proving a request came through the gateway, S7-5)
+  source: civora-health-source            # secret (the bridge's credential at the record source)
+  medplumClient: civora-health-medplum-client   # medplum-client.json, written by the provisioning job
+  ca: civora-health-ca                    # ca.crt: the cell CA (Medplum's TLS front, OpenBao, PostgreSQL, Keycloak); "" for none
+  medplumTls: civora-health-medplum-tls   # tls.crt, tls.key for medplum.<namespace>.svc (cert-manager, see medplum.tls)
+
+bridge:
+  replicaCount: 2
+  # The public base URL of the health API (the gateway's address as clients see it): issuer of the bridge's own tokens.
+  publicUrl: https://health.civora-cell.invalid
+  extraPublicUrls: []          # other base URLs DPoP proofs may name
+  oidc:
+    audience: civora-health
+    citizens:
+      issuer: https://id.civora-cell.invalid/realms/civora-citizens
+      jwksUrl: https://id.civora-cell.invalid/realms/civora-citizens/protocol/openid-connect/certs
+    staff:
+      issuer: https://id.civora-cell.invalid/realms/civora-staff
+      jwksUrl: https://id.civora-cell.invalid/realms/civora-staff/protocol/openid-connect/certs
+    localJwksSecret: ""        # dev and test only: a Secret with jwks.json instead of the realms' key endpoints
+  supervisorTenantId: ""       # the supervising authority's staff tenant (open question Q7-6); required
+  stepUpMaxAge: 300
+  syntheticLinks: false        # dev and test only (ADR-025)
+  codeKeyVersion: 1            # the health-code key version used for new patient codes (S7-3, record 08 §3)
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+
+keyService:                    # the health OpenBao (S7-3): Transit keys, AppRole health-bridge
+  addr: https://health-openbao.health-keys.svc:8200
+  transitMount: transit
+
+database:                      # pg-health (T0 zone, ADR-003) on the health cluster's own database nodes
+  medplum:                     # Medplum's database on the same server
+    host: pg-health.health-data.svc
+    port: 5432
+    name: medplum
+    user: medplum
+    tls: true                  # verify the server against secrets.ca
+
+recordSource:
+  url: ""                      # the authorised record source (none yet: ADR-028; class 4 simulated in dev and test)
+
+simulatedSource:
+  enabled: false               # dev and test only: refused by the chart elsewhere (ADR-028 class 4)
+
+medplum:
+  replicaCount: 2
+  adminEmail: health-admin@civora-cell.invalid
+  supportEmail: noreply@civora-cell.invalid
+  projectName: civora-health
+  tls:
+    enabled: true              # required outside dev and test: the bridge refuses a plain-HTTP FHIR store
+    port: 8443
+    certificate:               # a cert-manager Certificate for medplum.<namespace>.svc into secrets.medplumTls
+      enabled: false
+      issuerRef: { kind: ClusterIssuer, name: civora-cell-ca }
+      duration: 720h
+      renewBefore: 240h
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+  tlsFrontResources:
+    requests: { cpu: 20m, memory: 48Mi }
+    limits: { memory: 128Mi }
+
+valkey:                        # Medplum's cache and job queues (not the core's Valkey); not a system of record
+  storage: { size: 2Gi, storageClassName: "" }
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+gateway:                       # the only way in (S7-5)
+  replicaCount: 2
+  service:
+    type: ClusterIP            # the cluster's load balancer (provider not chosen, E-07) terminates TLS in front
+    port: 9080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+jobs:
+  activeDeadlineSeconds: 900
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+podDisruptionBudget:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+  # Every pod of the namespace denies all traffic unless a policy below allows it (also pods not of this chart).
+  defaultDenyNamespace: true
+  # Who may connect to the gateway: the cluster's load balancer or ingress (NetworkPolicy peers).
+  gatewayFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: health-ingress } }
+  # Who may read the bridge's metrics (port 9464 only): the health cluster's Prometheus.
+  metricsFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  # Where the workloads may connect, as NetworkPolicy peers and ports.
+  egress:
+    database:                  # pg-health
+      to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: health-data } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: pg-health } }
+      ports: [5432]
+    keyService:                # the health OpenBao
+      to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: health-keys } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: openbao } }
+      ports: [8200]
+    oidc:                      # the realms' key endpoints (Keycloak): replaced per cell by its addresses
+      to: []
+      ports: [443]
+    recordSource:              # the authorised record source (none yet)
+      to: []
+      ports: [443]
+    kubeApi:                   # the API server, for the provisioning job's Secret only (provider-specific addresses)
+      to: []
+      ports: [443, 6443]
+
+serviceMonitor:
+  enabled: false               # needs the Prometheus Operator CRDs (the health cluster's own monitoring stack)
+  interval: 30s
+  labels: { release: kube-prometheus-stack }
+
+nodeSelector: {}
+tolerations: []
+topologySpreadAcrossNodes: true

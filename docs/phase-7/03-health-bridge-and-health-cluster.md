@@ -97,10 +97,12 @@ the description and the routes match both ways. The paths are those of the speci
 
 ## 4. Limits
 
-- **Keys.** The bridge's signing key and field key are files made by `health-secrets.sh` for the dev cell and CI. ADR-012
-  wants them from the key service (OpenBao with an HSM), separate from the core's. Not built (finding S7-3 in [07](07-security-review-readiness-and-acceptance.md)).
-- **Deployment.** The cluster runs under Docker Compose (dev cell, CI). There are no Helm or Argo CD manifests for it yet,
-  and no gateway route or rate limit in front of the bridge.
+- **Keys.** When this record was written, the bridge's keys were files made by `health-secrets.sh`. Since 7 Dec they are
+  in a separate health OpenBao (finding S7-3, [08](08-key-service-gateway-monitoring-and-deployment.md) §3); the files remain a
+  dev-only option.
+- **Deployment.** When this record was written, the cluster ran under Docker Compose only, with nothing in front of the
+  bridge. Since 7 Dec: a health gateway with limits (S7-5), a Helm chart with NetworkPolicies and the health cluster's own
+  Argo CD applications, tested on k3s (S7-6) ([08](08-key-service-gateway-monitoring-and-deployment.md) §2, §5).
 - **Linking.** Synthetic only. How a real patient's account is matched to the source's record is open (DPIA risk DR-4).
 - **Emergency dataset.** A proposal (Q7-5), not a clinical standard.
 

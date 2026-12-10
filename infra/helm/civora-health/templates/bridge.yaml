@@ -1,0 +1,187 @@
+{{- include "civora-health.checks" . }}
+{{- $c := dict "root" . "name" "health-bridge" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+automountServiceAccountToken: false
+---
+# civora-health-bridge: consent, scoped access, the access log, emergency access (Phase 7). Its API is served to the
+# health gateway only (S7-5); its metrics on their own port to the health cluster's Prometheus only (S7-8).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+  annotations:
+    {{- include "civora-health.checkovSkips" . | nindent 4 }}
+    argocd.argoproj.io/sync-wave: "2"   # after the provisioning job has written the Medplum client
+spec:
+  replicas: {{ .Values.bridge.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $c | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      serviceAccountName: health-bridge
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-health.podSecurity" (dict "uid" 10001) | nindent 8 }}
+      {{- include "civora-health.spread" $c | nindent 6 }}
+      containers:
+        - name: bridge
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          command: ["node", "dist/src/main.js"]
+          ports:
+            - { name: api, containerPort: 3100 }
+            - { name: metrics, containerPort: 9464 }
+          env:
+            - { name: CIVORA_ENV, value: {{ .Values.environment | quote }} }
+            - { name: PORT, value: "3100" }
+            - { name: METRICS_PORT, value: "9464" }
+            - { name: HEALTH_DATABASE_URL_FILE, value: /run/secrets/civora-health/database/bridge-url }
+            {{- with .Values.bridge.oidc }}
+            - { name: OIDC_AUDIENCE, value: {{ .audience | quote }} }
+            - { name: OIDC_ISSUER_CITIZENS, value: {{ .citizens.issuer | quote }} }
+            - { name: OIDC_ISSUER_STAFF, value: {{ .staff.issuer | quote }} }
+            {{- if .localJwksSecret }}
+            - { name: OIDC_LOCAL_JWKS_FILE, value: /run/secrets/civora-health/oidc/jwks.json }
+            {{- else }}
+            - { name: OIDC_JWKS_URL_CITIZENS, value: {{ .citizens.jwksUrl | quote }} }
+            - { name: OIDC_JWKS_URL_STAFF, value: {{ .staff.jwksUrl | quote }} }
+            {{- end }}
+            {{- end }}
+            - { name: HEALTH_PUBLIC_URL, value: {{ .Values.bridge.publicUrl | quote }} }
+            {{- with .Values.bridge.extraPublicUrls }}
+            - { name: HEALTH_PUBLIC_URLS, value: {{ join "," . | quote }} }
+            {{- end }}
+            - { name: STEP_UP_MAX_AGE, value: {{ .Values.bridge.stepUpMaxAge | quote }} }
+            - { name: HEALTH_KEYS, value: openbao }
+            - { name: OPENBAO_ADDR, value: {{ .Values.keyService.addr | quote }} }
+            - { name: OPENBAO_TRANSIT_MOUNT, value: {{ .Values.keyService.transitMount | quote }} }
+            - { name: OPENBAO_ROLE_ID_FILE, value: /run/secrets/civora-health/key-service/role-id }
+            - { name: OPENBAO_SECRET_ID_FILE, value: /run/secrets/civora-health/key-service/secret-id }
+            - { name: HEALTH_CODE_KEY_VERSION, value: {{ .Values.bridge.codeKeyVersion | quote }} }
+            - { name: GATEWAY_SECRET_FILE, value: /run/secrets/civora-health/gateway/secret }
+            - { name: SOURCE_URL, value: {{ include "civora-health.sourceUrl" . | quote }} }
+            - { name: SOURCE_SECRET_FILE, value: /run/secrets/civora-health/source/secret }
+            - { name: MEDPLUM_URL, value: {{ include "civora-health.medplumUrl" . | quote }} }
+            - { name: MEDPLUM_CLIENT_FILE, value: /run/secrets/civora-health/medplum-client/medplum-client.json }
+            - { name: SUPERVISOR_TENANT_ID, value: {{ .Values.bridge.supervisorTenantId | quote }} }
+            {{- if .Values.bridge.syntheticLinks }}
+            - { name: SYNTHETIC_LINKS, value: "on" }
+            {{- end }}
+            {{- include "civora-health.caEnv" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /health/live, port: api }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: api }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: api }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources: {{- toYaml .Values.bridge.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: database, mountPath: /run/secrets/civora-health/database, readOnly: true }
+            - { name: key-service, mountPath: /run/secrets/civora-health/key-service, readOnly: true }
+            - { name: gateway, mountPath: /run/secrets/civora-health/gateway, readOnly: true }
+            - { name: source, mountPath: /run/secrets/civora-health/source, readOnly: true }
+            # Written by the provisioning job: until it exists the pod waits (the volume is not optional).
+            - { name: medplum-client, mountPath: /run/secrets/civora-health/medplum-client, readOnly: true }
+            {{- if .Values.bridge.oidc.localJwksSecret }}
+            - { name: oidc, mountPath: /run/secrets/civora-health/oidc, readOnly: true }
+            {{- end }}
+            {{- include "civora-health.caMount" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        - name: database
+          secret: { secretName: {{ .Values.secrets.database }}, items: [{ key: bridge-url, path: bridge-url }], defaultMode: 0440 }
+        - name: key-service
+          secret: { secretName: {{ .Values.secrets.keyService }}, items: [{ key: role-id, path: role-id }, { key: secret-id, path: secret-id }], defaultMode: 0440 }
+        - name: gateway
+          secret: { secretName: {{ .Values.secrets.gateway }}, items: [{ key: secret, path: secret }], defaultMode: 0440 }
+        - name: source
+          secret: { secretName: {{ .Values.secrets.source }}, items: [{ key: secret, path: secret }], defaultMode: 0440 }
+        - name: medplum-client
+          secret: { secretName: {{ .Values.secrets.medplumClient }}, items: [{ key: medplum-client.json, path: medplum-client.json }], defaultMode: 0440 }
+        {{- if .Values.bridge.oidc.localJwksSecret }}
+        - name: oidc
+          secret: { secretName: {{ .Values.bridge.oidc.localJwksSecret }}, items: [{ key: jwks.json, path: jwks.json }], defaultMode: 0440 }
+        {{- end }}
+        {{- include "civora-health.caVolume" . | nindent 8 }}
+      {{- include "civora-health.placement" . | nindent 6 }}
+---
+# The API port only: this is the Service the gateway forwards to (files/apisix.yaml, upstream health-bridge:3100).
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: api, port: 3100, targetPort: api }
+---
+# The metrics port, on a Service of its own (scraped by the health cluster's Prometheus only; never routed).
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-bridge-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "civora-health.labels" $c | nindent 4 }}
+    civora.io/metrics: "true"
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: metrics, port: 9464, targetPort: metrics }
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.bridge.replicaCount) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+{{- end }}
+{{- if .Values.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "civora-health.labels" $c | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: health-bridge
+      civora.io/metrics: "true"
+  endpoints:
+    - { port: metrics, path: /metrics, interval: {{ .Values.serviceMonitor.interval }} }
+{{- end }}

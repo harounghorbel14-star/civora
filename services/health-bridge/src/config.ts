@@ -121,7 +121,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     env: environment,
     port,
     metricsPort,
-    databaseUrl: need('HEALTH_DATABASE_URL'),
+    // From a file in a cluster (a mounted Secret, not an environment variable); from the variable in the dev cell.
+    databaseUrl: env.HEALTH_DATABASE_URL_FILE ? secret('HEALTH_DATABASE_URL_FILE') : need('HEALTH_DATABASE_URL'),
     issuers,
     jwksUrls,
     localJwksFile: env.OIDC_LOCAL_JWKS_FILE ?? null,

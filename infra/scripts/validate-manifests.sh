@@ -58,6 +58,34 @@ label="directory network policy: in from the gateway and monitoring; out to DNS,
 run bash -c "helm template x '$d' --kube-version 1.33.4 -f '$d/values-staging.yaml' --set image.digest=$fake_digest | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; e=p['egress']; assert [f['namespaceSelector']['matchLabels']['kubernetes.io/metadata.name'] for f in p['ingress'][0]['from']]==['ingress','observability']; assert len(e)==3 and e[1]['ports']==[{'port':3000,'protocol':'TCP'}] and e[2]['ports']==[{'port':443,'protocol':'TCP'}] and '10.0.0.0/8' in e[2]['to'][0]['ipBlock']['except']\" && helm template x '$d' --kube-version 1.33.4 -f '$d/values-local.yaml' | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; assert len(p['egress'])==2, 'no internet without the link check'\""
 label="core network policy lets the directory's pods in"
 run bash -c "helm template x '$root/infra/helm/civora-core' --kube-version 1.33.4 -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$fake_digest | grep -A2 'podSelector:   # a pod of the cell' | grep -q 'app.kubernetes.io/name: civora-directory'"
+# The health cluster's chart (Phase 7, S7-6; docs/phase-7/08 §5). Runtime proof (pods, hooks, TLS, NetworkPolicy
+# enforcement, upgrade): infra/tests/health-k8s/run.sh on k3s, nightly.
+h="$root/infra/helm/civora-health"
+hs="-f '$h/values-staging.yaml' --set images.bridge.digest=$fake_digest --set bridge.supervisorTenantId=7a1d0000-0000-4000-8000-000000000007 --set recordSource.url=https://records.staging.civora.invalid"
+docker exec $name kubectl create ns civora-health >/dev/null && docker exec $name kubectl label ns civora-health pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted >/dev/null
+label="health chart: helm lint (local; staging with a digest, a supervising authority and a record source)"
+run bash -c "helm lint '$h' -f '$h/values-local.yaml' >/dev/null && helm lint '$h' $hs >/dev/null"
+label="health chart refuses: staging as committed (no digest, authority or source), and each unsafe setting outside dev and test"
+run bash -c "! helm template x '$h' --kube-version 1.33.4 -f '$h/values-staging.yaml' >/dev/null 2>&1 || exit 1
+  for bad in images.bridge.digest= simulatedSource.enabled=true bridge.syntheticLinks=true bridge.oidc.localJwksSecret=x \
+             medplum.tls.enabled=false database.medplum.tls=false secrets.ca= bridge.publicUrl=http://health.staging.civora.invalid \
+             keyService.addr=http://health-openbao.health-keys.svc:8200 bridge.supervisorTenantId=not-a-uuid recordSource.url= \
+             medplum.tls.port=8103 environment=qa; do
+    helm template x '$h' --kube-version 1.33.4 $hs --set \$bad >/dev/null 2>&1 && { echo \"not refused: \$bad\"; exit 1; }
+  done; true"
+for v in local staging; do
+  args="-f '$h/values-local.yaml'"; [[ "$v" == staging ]] && args="$hs --set medplum.tls.certificate.enabled=false --set serviceMonitor.enabled=false"
+  label="health chart values-$v: server dry-run under restricted Pod Security (hooks included)"
+  run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $args | psa_apply civora-health"
+done
+label="health chart NetworkPolicies (local, staging): default deny, one policy per workload, no core namespace, no open rule"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health -f '$h/values-local.yaml' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null && helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null"
+label="control: the NetworkPolicy check fails when the gateway is opened to the core's namespace or the bridge to the internet"
+run bash -c "! helm template h '$h' --kube-version 1.33.4 -n civora-health $hs --set-json 'networkPolicy.gatewayFrom=[{\"namespaceSelector\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"civora-tn\"}}}]' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null && ! helm template h '$h' --kube-version 1.33.4 -n civora-health $hs --set-json 'networkPolicy.egress.oidc.to=[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}]' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null"
+label="health chart: Medplum's certificate (cert-manager) for its Service name, from the health cell CA"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"import sys,yaml; c=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='Certificate'][0]['spec']; assert c['dnsNames'][0]=='medplum.civora-health.svc' and c['issuerRef']['name']=='civora-health-cell-ca' and c['privateKey']['rotationPolicy']=='Always'\""
+label="health gateway configuration in the chart is the dev cell's (files/*.yaml identical to infra/compose/health-gateway)"
+run bash -c "cmp '$h/files/config.yaml' '$root/infra/compose/health-gateway/config.yaml' && cmp '$h/files/apisix.yaml' '$root/infra/compose/health-gateway/apisix.yaml'"
 for m in pg-core pg-public; do
   label="infra/k8s/local/$m.yaml: server dry-run"; run bash -c "docker exec -i $name kubectl -n $ns apply --dry-run=server -f - < '$root/infra/k8s/local/$m.yaml'"
 done
@@ -103,6 +131,9 @@ label="image policy: pg-router with default values (Docker Hub) denied"
 run bash -c "helm template pg-router '$root/infra/helm/pg-router' --kube-version 1.33.4 -n $pol_ns --set 'servers[0].name=a' --set 'servers[0].address=192.0.2.1' -s templates/deployment.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f - 2>&1 | grep -q 'registry not allowed'"
 label="image policy: valkey-ha (staging values, mirrored by digest) allowed"
 run bash -c "helm template valkey-ha '$root/infra/helm/valkey-ha' --kube-version 1.33.4 -n $pol_ns -f '$root/infra/helm/valkey-ha/values-staging.yaml' -s templates/statefulset.yaml | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f -"
+label="image policy: health chart (staging values, mirrored and own images by digest) allowed; Docker Hub Medplum denied"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n $pol_ns $hs -s templates/bridge.yaml -s templates/medplum.yaml -s templates/gateway.yaml -s templates/valkey.yaml -s templates/jobs.yaml | python3 -c \"import sys,yaml; yaml.safe_dump_all([x for x in yaml.safe_load_all(sys.stdin) if x and x['kind'] in ('Deployment','StatefulSet','Job')], sys.stdout)\" | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f - \
+  && helm template h '$h' --kube-version 1.33.4 -n $pol_ns $hs --set images.medplum.repository=docker.io/medplum/medplum-server -s templates/medplum.yaml | python3 -c \"import sys,yaml; yaml.safe_dump_all([x for x in yaml.safe_load_all(sys.stdin) if x and x['kind']=='Deployment'], sys.stdout)\" | docker exec -i $name kubectl -n $pol_ns apply --dry-run=server -f - 2>&1 | grep -q 'registry not allowed'"
 label="image policy: Docker Hub image denied"; run bash -c "$(declare -f pod dry); pod docker.io/library/busybox@$digest | dry | grep -q 'registry not allowed'"
 label="image policy: tag without digest denied"; run bash -c "$(declare -f pod dry); pod registry.staging.civora.invalid/civora/core:1.0.0 | dry | grep -q 'pinned by digest'"
 label="image policy: look-alike registry prefix denied"; run bash -c "$(declare -f pod dry); pod registry.staging.civora.invalid.evil.example/civora/core@$digest | dry | grep -q 'registry not allowed'"
@@ -128,6 +159,12 @@ label="control: OpenBao with the chart's default security settings is rejected b
 run bash -c "! helm template openbao '$up/openbao/charts/openbao' -n openbao --kube-version 1.33.4 --no-hooks --set server.ha.enabled=true --set injector.enabled=false | psa_apply openbao"
 label="OpenBao rendered as 3-replica StatefulSet with TLS listener and no injector"
 run bash -c "helm template openbao '$up/openbao/charts/openbao' -n openbao --kube-version 1.33.4 --no-hooks -f '$root/infra/argocd/platform/values/openbao.yaml' > '$up/openbao.yaml' && grep -q 'replicas: 3' '$up/openbao.yaml' && grep -q 'tls_cert_file' '$up/openbao.yaml' && ! grep -q 'agent-injector' '$up/openbao.yaml'"
+label="health OpenBao (own instance in health-keys; 3 replicas, Raft, TLS, no auth delegator): server dry-run under restricted Pod Security"
+run bash -c "docker exec $name kubectl create ns health-keys >/dev/null && docker exec $name kubectl label ns health-keys pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted >/dev/null \
+  && helm template health-openbao '$up/openbao/charts/openbao' -n health-keys --kube-version 1.33.4 --no-hooks -f '$root/infra/argocd/health/values/health-openbao.yaml' > '$up/health-openbao.yaml' \
+  && grep -q 'replicas: 3' '$up/health-openbao.yaml' && grep -q 'health-openbao-0.health-openbao-internal' '$up/health-openbao.yaml' \
+  && grep -q 'app.kubernetes.io/name: openbao' '$up/health-openbao.yaml' && ! grep -q 'kind: ClusterRoleBinding' '$up/health-openbao.yaml' \
+  && psa_apply health-keys < '$up/health-openbao.yaml'"
 label="External Secrets (CRDs, controller, webhook, cert controller): server dry-run under restricted Pod Security"
 run bash -c "helm template external-secrets '$up/eso/deploy/charts/external-secrets' -n external-secrets --kube-version 1.33.4 --no-hooks -f '$root/infra/argocd/platform/values/external-secrets.yaml' | psa_apply external-secrets"
 # Keycloak (ADR-005): operator 26.8.1 from the pinned upstream tag under restricted Pod Security; our Keycloak
@@ -155,6 +192,8 @@ run bash -c "git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:n
   && docker exec -i $name kubectl apply --dry-run=server -f - < '$root/infra/k8s/monitoring/civora-health-alerts.yaml'"
 label="pg-router metrics: ServiceMonitor rendered when the CRD exists, valid against it"
 run bash -c "helm template pg-router '$root/infra/helm/pg-router' --kube-version 1.33.4 -n $ns -f '$root/infra/helm/pg-router/values-staging.yaml' --api-versions monitoring.coreos.com/v1/ServiceMonitor -s templates/servicemonitor.yaml | docker exec -i $name kubectl -n $ns apply --dry-run=server -f - | grep -q 'servicemonitor.monitoring.coreos.com/pg-router created'"
+label="health chart metrics: ServiceMonitor (staging) valid against the CRD, selecting the metrics Service only"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs -s templates/bridge.yaml | python3 -c \"import sys,yaml; d=[x for x in yaml.safe_load_all(sys.stdin) if x and x['kind']=='ServiceMonitor']; assert d[0]['spec']['selector']['matchLabels']['civora.io/metrics']=='true'; print(yaml.safe_dump(d[0]))\" | docker exec -i $name kubectl apply --dry-run=server -f -"
 # Every object carries its namespace: observability, plus scrape Services the chart puts in kube-system.
 label="kube-prometheus-stack with CIVORA values: rendered, server dry-run under restricted Pod Security"
 if helm dependency build "$up/kps/charts/kube-prometheus-stack" >/dev/null 2>&1; then
@@ -178,9 +217,25 @@ run bash -c "git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:n
   && docker exec -i $name kubectl apply --dry-run=server -f - < '$root/infra/k8s/policies/image-signatures.yaml'"
 label="control: policy-controller with the chart's default security settings violates restricted Pod Security"
 run bash -c "! helm template policy-controller '$up/pc/charts/policy-controller' -n cosign-system --kube-version 1.33.4 --no-hooks -s templates/webhook/deployment_webhook.yaml | psa_apply cosign-system"
-for f in "$root"/infra/argocd/platform/*.yaml "$root"/infra/argocd/platform/staging-tn/*.yaml; do
-  label="argocd/platform/$(basename "$f"): server dry-run against the CRD schema"; run bash -c "docker exec -i $name kubectl apply --dry-run=server -f - < '$f'"
+for f in "$root"/infra/argocd/platform/*.yaml "$root"/infra/argocd/platform/staging-tn/*.yaml "$root"/infra/argocd/health/*.yaml "$root"/infra/argocd/health/staging-tn/*.yaml; do
+  label="argocd/${f#"$root"/infra/argocd/}: server dry-run against the CRD schema"; run bash -c "docker exec -i $name kubectl apply --dry-run=server -f - < '$f'"
 done
+label="Argo CD separation (P7-C8): health projects deploy only to health namespaces, the core's never to them"
+run bash -c "python3 - '$root' <<'EOF'
+import glob, sys, yaml
+root = sys.argv[1]
+core = {'civora-tn', 'keycloak', 'openbao'}; health = {'civora-health', 'health-keys'}
+def dests(path):
+    return {(p['metadata']['name'], d.get('namespace')) for p in yaml.safe_load_all(open(path)) if p for d in p['spec']['destinations']}
+bad = [x for x in dests(root + '/infra/argocd/health/project.yaml') if x[1] in core]
+bad += [x for f in (root + '/infra/argocd/project.yaml', root + '/infra/argocd/platform/project.yaml') for x in dests(f) if x[1] in health]
+for f in glob.glob(root + '/infra/argocd/health/staging-tn/*.yaml'):
+    a = yaml.safe_load(open(f))
+    if not a['spec']['project'].startswith('civora-health'): bad.append((f, a['spec']['project']))
+mon = yaml.safe_load(open(root + '/infra/argocd/platform/staging-tn/monitoring-rules.yaml'))['spec']['source']['directory']['exclude']
+if 'civora-health-' not in mon: bad.append(('monitoring-rules-staging-tn', 'deploys the health alert rules to the core'))
+assert not bad, bad
+EOF"
 rm -rf "$up"
 
 label="negative control: a Deployment whose pods would violate restricted Pod Security fails the check"

@@ -1,10 +1,11 @@
 # civora-health-bridge image (Phase 7, ADR-007, ADR-028). Build context: repository root.
 #   docker build -f services/health-bridge/Dockerfile -t civora-health-bridge:dev .
 # Its own image, built only from the health-bridge and @civora/policies: no code of the core or the apps is in the build
-# context it copies (founder condition P7-C8). One image, four commands in the health cluster:
-#   node dist/src/main.js                       the bridge (port 3100)
+# context it copies (founder condition P7-C8). One image, five commands in the health cluster:
+#   node dist/src/main.js                       the bridge (port 3100; metrics 9464)
 #   node dist/src/source/main.js                the SIMULATED record source (port 3110, synthetic records only)
 #   node dist/src/tools/provision-medplum.js    Medplum provisioning and the P7-C1/C2/C4 checks (one-shot)
+#   node dist/src/tools/tls-front.js            TLS in front of Medplum, in its pod (Kubernetes chart, S7-6)
 #   node node_modules/node-pg-migrate/bin/node-pg-migrate.js up ...   migrations (one-shot; see docker-compose)
 # Base images are pinned by tag here; CI pins them by digest (renovate keeps digests current).
 # Optional: behind a TLS-inspecting proxy, pass its CA as a build secret: --secret id=proxy_ca,src=/path/ca.crt
@@ -20,6 +21,7 @@ RUN --mount=type=secret,id=proxy_ca,required=false \
  && pnpm --filter @civora/health-bridge... run build \
  && pnpm deploy --filter @civora/health-bridge --prod --legacy /out \
  && test -f /out/dist/src/main.js && test -f /out/dist/src/source/main.js && test -f /out/dist/src/tools/provision-medplum.js \
+ && test -f /out/dist/src/tools/tls-front.js \
  && test -d /out/migrations && test -z "$(find /out/dist -name '*.test.js')" \
  && find /out/node_modules/.pnpm -type d \( -name test -o -name tests -o -name __tests__ \) -prune -exec rm -rf {} +
 

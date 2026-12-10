@@ -1,0 +1,72 @@
+{{- if .Values.simulatedSource.enabled }}
+{{- $c := dict "root" . "name" "health-source-sim" }}
+# The SIMULATED record source (ADR-028 class 4): synthetic records, dev and test only (the chart refuses it elsewhere).
+# Only the bridge may connect to it; it connects nowhere.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: health-source-sim
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: health-source-sim
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+  annotations: {{- include "civora-health.checkovSkips" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $c | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      serviceAccountName: health-source-sim
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-health.podSecurity" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: source
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          command: ["node", "dist/src/source/main.js"]
+          env:
+            - { name: CIVORA_ENV, value: {{ .Values.environment | quote }} }
+            - { name: PORT, value: "3110" }
+            - { name: SOURCE_SECRET_FILE, value: /run/secrets/civora-health/source/secret }
+          ports:
+            - { name: fhir, containerPort: 3110 }
+          readinessProbe:      # it answers 401 without the bridge's secret: a TCP connect
+            tcpSocket: { port: fhir }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: fhir }
+            periodSeconds: 15
+          resources: {{- toYaml .Values.jobs.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: source, mountPath: /run/secrets/civora-health/source, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        - name: source
+          secret: { secretName: {{ .Values.secrets.source }}, items: [{ key: secret, path: secret }], defaultMode: 0440 }
+      {{- include "civora-health.placement" . | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-source-sim
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: fhir, port: 3110, targetPort: fhir }
+{{- end }}

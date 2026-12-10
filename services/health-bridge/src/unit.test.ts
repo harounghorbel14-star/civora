@@ -19,7 +19,7 @@ import { clinicalMarkers, RECORDS } from './source/synthetic-records';
 const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const files: Record<string, string> = {
   '/s/sign.pem': pem, '/s/field.key': randomBytes(32).toString('base64'), '/s/source': 'source-secret',
-  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/gateway': 'g'.repeat(40), '/s/short': 'short', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/gateway': 'g'.repeat(40), '/s/db-url': 'postgres://from-file@h/db\n', '/s/empty': '', '/s/short': 'short', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
 };
 const read = (p: string): string => {
   if (!(p in files)) throw new Error(`no file ${p}`);
@@ -68,6 +68,8 @@ describe('configuration', () => {
     assert.throws(() => loadConfig({ ...baseEnv, HEALTH_FIELD_KEY_FILE: '/s/source' }, read), /32 bytes/);
     assert.throws(() => loadConfig({ ...baseEnv, TOKEN_MINUTES: '120' }, read), /TOKEN_MINUTES/);
     assert.throws(() => loadConfig({ ...baseEnv, HEALTH_DATABASE_URL: '' }, read), /HEALTH_DATABASE_URL/);
+    assert.equal(loadConfig({ ...baseEnv, HEALTH_DATABASE_URL: undefined, HEALTH_DATABASE_URL_FILE: '/s/db-url' }, read).databaseUrl, 'postgres://from-file@h/db');
+    assert.throws(() => loadConfig({ ...baseEnv, HEALTH_DATABASE_URL_FILE: '/s/empty' }, read), /HEALTH_DATABASE_URL_FILE: the file is empty/);
     assert.throws(() => loadConfig({ ...baseEnv, MEDPLUM_URL: 'http://medplum' }, read), /MEDPLUM_CLIENT_FILE/);
   });
 });

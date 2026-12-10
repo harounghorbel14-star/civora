@@ -1,0 +1,28 @@
+# The health OpenBao (S7-3): the bridge's signing, encryption and patient-code keys (Transit) and its AppRole. Its own
+# instance in the health cluster, never the core's OpenBao (P7-C8). Chart 0.30.7, as the core's (tag openbao-0.30.7).
+# After the first sync its key custodians initialise it (M-of-N unseal shares), enable Transit and create the keys and
+# the AppRole as infra/compose/health-openbao/init.sh does in the dev cell (docs/phase-7/08 §3).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: health-openbao-staging-tn
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "-5" }
+spec:
+  project: civora-health-platform
+  sources:
+    - repoURL: https://openbao.github.io/openbao-helm
+      chart: openbao
+      targetRevision: 0.30.7
+      helm:
+        releaseName: health-openbao
+        valueFiles: ["$values/infra/argocd/health/values/health-openbao.yaml"]
+    - repoURL: https://github.com/harounghorbel14-star/civora.git
+      targetRevision: main
+      ref: values
+  destination: { server: https://kubernetes.default.svc, namespace: health-keys }
+  syncPolicy:
+    automated: { prune: false, selfHeal: true }   # never prune a key store automatically
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]
+    managedNamespaceMetadata:
+      labels: { pod-security.kubernetes.io/enforce: restricted, civora.io/zone: t0 }

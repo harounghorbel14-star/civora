@@ -1,0 +1,183 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $sel := dict "root" . }}
+{{- $mport := include "civora-health.medplumPort" . }}
+{{- if $np.defaultDenyNamespace }}
+# Default deny for every pod of the namespace (ADR-013; finding S7-6): nothing in, nothing out, unless a policy below
+# allows it. The core is in none of the allows: it cannot reach any workload here, and none here reaches it (P7-C8).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "default-deny") | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+{{- end }}
+# The gateway: from the cluster's load balancer or ingress only; to the bridge's API port only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "health-gateway") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-gateway") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  {{- if $np.gatewayFrom }}
+  ingress:
+    - from: {{- toYaml $np.gatewayFrom | nindent 8 }}
+      ports: [{ port: 9080, protocol: TCP }]
+  {{- else }}
+  ingress: []
+  {{- end }}
+  egress:
+    {{- include "civora-health.dnsEgress" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-bridge") | nindent 14 }}
+      ports: [{ port: 3100, protocol: TCP }]
+---
+# The bridge: its API from the gateway only, its metrics from Prometheus only; out to its database, the key service,
+# Medplum, the record source and the realms' keys.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "health-bridge") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-bridge") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-gateway") | nindent 14 }}
+      ports: [{ port: 3100, protocol: TCP }]
+    {{- if $np.metricsFrom }}
+    - from: {{- toYaml $np.metricsFrom | nindent 8 }}
+      ports: [{ port: 9464, protocol: TCP }]
+    {{- end }}
+  egress:
+    {{- include "civora-health.dnsEgress" . | nindent 4 }}
+    {{- include "civora-health.egressRule" $np.egress.database | nindent 4 }}
+    {{- include "civora-health.egressRule" $np.egress.keyService | nindent 4 }}
+    {{- include "civora-health.egressRule" $np.egress.oidc | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum") | nindent 14 }}
+      ports: [{ port: {{ $mport }}, protocol: TCP }]
+    {{- if .Values.simulatedSource.enabled }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-source-sim") | nindent 14 }}
+      ports: [{ port: 3110, protocol: TCP }]
+    {{- else }}
+    {{- include "civora-health.egressRule" $np.egress.recordSource | nindent 4 }}
+    {{- end }}
+---
+# Medplum: from the bridge and the provisioning job only, on the TLS port when TLS is on (its own port 8103 is then
+# reachable from inside its pod alone); out to its database and its cache.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: medplum
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "medplum") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-bridge") | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum-provision") | nindent 14 }}
+      ports: [{ port: {{ $mport }}, protocol: TCP }]
+  egress:
+    {{- include "civora-health.dnsEgress" . | nindent 4 }}
+    {{- include "civora-health.egressRule" $np.egress.database | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-valkey") | nindent 14 }}
+      ports: [{ port: 6379, protocol: TCP }]
+---
+# Medplum's cache: from Medplum only; out nowhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-valkey
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "health-valkey") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-valkey") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum") | nindent 14 }}
+      ports: [{ port: 6379, protocol: TCP }]
+  egress: []
+---
+# The migration job: out to the database only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-migrate
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "health-migrate") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-migrate") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "civora-health.dnsEgress" . | nindent 4 }}
+    {{- include "civora-health.egressRule" $np.egress.database | nindent 4 }}
+---
+# The provisioning job: out to Medplum and to the Kubernetes API (the one Secret) only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: medplum-provision
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "medplum-provision") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum-provision") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "civora-health.dnsEgress" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum") | nindent 14 }}
+      ports: [{ port: {{ $mport }}, protocol: TCP }]
+    {{- include "civora-health.egressRule" $np.egress.kubeApi | nindent 4 }}
+{{- if .Values.simulatedSource.enabled }}
+---
+# The simulated source: from the bridge only; out nowhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-source-sim
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" (dict "root" . "name" "health-source-sim") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-source-sim") | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "health-bridge") | nindent 14 }}
+      ports: [{ port: 3110, protocol: TCP }]
+  egress: []
+{{- end }}
+{{- end }}

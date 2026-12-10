@@ -237,6 +237,20 @@ jobs:
       - name: Chart failover on Kubernetes
         run: infra/tests/valkey-ha/k8s.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
+  health-chart-on-kubernetes:
+    name: Health cluster chart on Kubernetes (k3s) — hooks, Medplum over TLS, J6 through the gateway, NetworkPolicy isolation, upgrade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with: { version: v3.22.1 }
+      - name: Build the bridge image (also the migration, provisioning, TLS front and simulated source)
+        run: docker build -q -f services/health-bridge/Dockerfile -t civora-health-bridge:dev .
+      - name: Chart on k3s (images pinned by digest, pulled and verified)
+        run: infra/tests/health-k8s/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
   image-signature-enforcement:
     name: Image signatures enforced at admission (policy-controller, signed vs unsigned, private TLS registry)
     runs-on: ubuntu-24.04

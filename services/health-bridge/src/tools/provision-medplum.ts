@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { request as httpsRequest } from 'node:https';
 
 /**
  * Provisions the health cluster's FHIR store (Medplum, ADR-007 amendment, founder decision P7-DEC2) and checks the
@@ -16,13 +17,20 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
  *          update for the status), AuditEvent and Provenance (create, read, search): no clinical resource type, no
  *          delete; ValueSet and CodeSystem read-only, which terminology validation needs. A write or read of a
  *          clinical type with the bridge's client is refused.
- * The bridge's client is written to MEDPLUM_CLIENT_OUT (mode 0600) as {"clientId","clientSecret"}.
+ * The bridge's client is written as {"clientId","clientSecret"} to MEDPLUM_CLIENT_OUT (mode 0600; Docker Compose) or, in
+ * Kubernetes, to the Secret MEDPLUM_CLIENT_SECRET_NAME (key medplum-client.json) through the API with the job's own
+ * service account, which may create Secrets and read or change that one only (chart civora-health, S7-6). A client
+ * already in the project is reused (found by name, checked by signing in with it), so every run, and a run per
+ * upgrade, keeps one client.
  * Exit code 0 only when every check passes; each check is printed as PASS or FAIL.
  */
 const env = process.env;
 const BASE = (env.MEDPLUM_URL ?? '').replace(/\/+$/, '');
 const PROJECT = env.MEDPLUM_PROJECT_NAME ?? 'civora-health';
 const OUT = env.MEDPLUM_CLIENT_OUT ?? '';
+const K8S_SECRET = env.MEDPLUM_CLIENT_SECRET_NAME ?? '';
+const CLIENT_NAME = 'civora-health-bridge';
+const SA = '/var/run/secrets/kubernetes.io/serviceaccount';
 const ADMIN_EMAIL = (env.MEDPLUM_ADMIN_EMAIL ?? '').toLowerCase();
 const DEFAULT_EMAIL = 'admin@example.com';
 const DEFAULT_PASSWORD = 'medplum_admin';
@@ -88,9 +96,65 @@ function readJsonFile(path: string): { clientId?: string; clientSecret?: string 
   try { return JSON.parse(readFileSync(path, 'utf8')) as { clientId?: string; clientSecret?: string }; } catch { return null; }
 }
 
+type Client = { clientId?: string; clientSecret?: string };
+
+/** The Kubernetes API with the job's service account, trusting the cluster's own CA (the service account's ca.crt). */
+function kube(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const token = readFileSync(`${SA}/token`, 'utf8').trim();
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest({
+      host: env.KUBERNETES_SERVICE_HOST ?? 'kubernetes.default.svc', port: Number(env.KUBERNETES_SERVICE_PORT ?? 443), path, method,
+      ca: readFileSync(`${SA}/ca.crt`), timeout: 15_000,
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json',
+        ...(payload ? { 'content-type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json', 'content-length': Buffer.byteLength(payload) } : {}) },
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c)).on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed: any = null;
+        try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+        resolve({ status: res.statusCode ?? 0, body: parsed });
+      }).on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('the Kubernetes API did not answer'))).on('error', reject);
+    req.end(payload);
+  });
+}
+
+const secretPath = (): string => `/api/v1/namespaces/${readFileSync(`${SA}/namespace`, 'utf8').trim()}/secrets/${K8S_SECRET}`;
+
+async function loadClient(): Promise<Client | null> {
+  if (!K8S_SECRET) return existsSync(OUT) ? readJsonFile(OUT) : null;
+  const r = await kube('GET', secretPath());
+  if (r.status === 404) return null;
+  if (r.status !== 200) throw new Error(`could not read the Secret ${K8S_SECRET} (HTTP ${r.status})`);
+  const v = r.body?.data?.['medplum-client.json'];
+  try { return typeof v === 'string' ? (JSON.parse(Buffer.from(v, 'base64').toString('utf8')) as Client) : null; } catch { return null; }
+}
+
+async function saveClient(c: Client): Promise<void> {
+  const json = JSON.stringify({ clientId: c.clientId, clientSecret: c.clientSecret });
+  if (!K8S_SECRET) {
+    const tmp = `${OUT}.tmp`;
+    writeFileSync(tmp, json, { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, OUT);
+    return;
+  }
+  const data = { 'medplum-client.json': Buffer.from(json, 'utf8').toString('base64') };
+  const p = await kube('PATCH', secretPath(), { data });
+  if (p.status === 200) return;
+  if (p.status !== 404) throw new Error(`could not update the Secret ${K8S_SECRET} (HTTP ${p.status})`);
+  const ns = readFileSync(`${SA}/namespace`, 'utf8').trim();
+  const c2 = await kube('POST', `/api/v1/namespaces/${ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', type: 'Opaque',
+    metadata: { name: K8S_SECRET, labels: { 'app.kubernetes.io/part-of': 'civora-health', 'app.kubernetes.io/managed-by': 'provision-medplum' } }, data });
+  if (c2.status !== 201) throw new Error(`could not create the Secret ${K8S_SECRET} (HTTP ${c2.status})`);
+}
+
 async function main(): Promise<void> {
-  if (!BASE || !OUT || !env.MEDPLUM_ADMIN_CLIENT_FILE || !ADMIN_EMAIL) {
-    throw new Error('MEDPLUM_URL, MEDPLUM_ADMIN_CLIENT_FILE, MEDPLUM_ADMIN_EMAIL and MEDPLUM_CLIENT_OUT are required');
+  if (!BASE || !(OUT || K8S_SECRET) || !env.MEDPLUM_ADMIN_CLIENT_FILE || !ADMIN_EMAIL) {
+    throw new Error('MEDPLUM_URL, MEDPLUM_ADMIN_CLIENT_FILE, MEDPLUM_ADMIN_EMAIL and MEDPLUM_CLIENT_OUT or MEDPLUM_CLIENT_SECRET_NAME are required');
   }
   const admin = readJsonFile(env.MEDPLUM_ADMIN_CLIENT_FILE);
   if (!admin?.clientId || !admin.clientSecret) throw new Error('MEDPLUM_ADMIN_CLIENT_FILE: {"clientId","clientSecret"}');
@@ -153,12 +217,28 @@ async function main(): Promise<void> {
     policy = u.body;
   }
 
-  // The bridge's client: reuse the one on file when it still works and belongs to the project; otherwise make one.
-  let client = existsSync(OUT) ? readJsonFile(OUT) : null;
-  let bt = client?.clientId && client.clientSecret ? await clientToken(client.clientId, client.clientSecret) : null;
-  if (!bt || bt.status !== 200 || bt.body?.project?.reference !== `Project/${project.id}`) {
+  // The bridge's client: reuse the stored one when it still works and belongs to the project, else one of that name
+  // already in the project (the store was lost, or another cluster run); otherwise make one.
+  const works = async (c: Client | null): Promise<Res | null> => {
+    if (!c?.clientId || !c.clientSecret) return null;
+    const r = await clientToken(c.clientId, c.clientSecret);
+    return r.status === 200 && r.body?.project?.reference === `Project/${project.id}` ? r : null;
+  };
+  let client = await loadClient();
+  let bt = await works(client);
+  let store = false;
+  if (!bt) {
+    const known = await call('GET', `/fhir/R4/ClientApplication?name:exact=${encodeURIComponent(CLIENT_NAME)}&_sort=_lastUpdated&_count=20`, { token: su });
+    for (const e of (known.body?.entry ?? []) as { resource: { id?: string; secret?: string } }[]) {
+      const c = { clientId: e.resource.id, clientSecret: e.resource.secret };
+      bt = await works(c);
+      if (bt) { client = c; store = true; break; }
+    }
+  }
+  if (store && client) await saveClient(client);
+  if (!bt) {
     const c = await call('POST', `/admin/projects/${project.id}/client`, { token: su, contentType: 'application/json',
-      json: { name: 'civora-health-bridge', description: 'The health-bridge (Phase 7): Consent, AuditEvent, Provenance only', accessPolicy: { reference: `AccessPolicy/${policy.id}` } } });
+      json: { name: CLIENT_NAME, description: 'The health-bridge (Phase 7): Consent, AuditEvent, Provenance only', accessPolicy: { reference: `AccessPolicy/${policy.id}` } } });
     if (c.status !== 201 && c.status !== 200) throw new Error(`could not create the bridge client (HTTP ${c.status}: ${JSON.stringify(c.body).slice(0, 300)})`);
     // Only an id and a secret of the expected form are written (never the rest of the answer).
     const id: unknown = c.body?.id;
@@ -166,10 +246,7 @@ async function main(): Promise<void> {
     if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)
       || typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/.test(secret)) throw new Error('the bridge client answer has no id and secret of the expected form');
     client = { clientId: id, clientSecret: secret };
-    const tmp = `${OUT}.tmp`;
-    writeFileSync(tmp, JSON.stringify(client), { mode: 0o600 });
-    chmodSync(tmp, 0o600);
-    renameSync(tmp, OUT);
+    await saveClient(client);
     bt = await clientToken(client.clientId!, client.clientSecret!);
   }
   if (bt.status !== 200) throw new Error(`the bridge client was refused (HTTP ${bt.status})`);
@@ -193,7 +270,7 @@ async function main(): Promise<void> {
   record('P7-C4 bridge client cannot delete', del.status === 403 || del.status === 404, `HTTP ${del.status}`);
 
   const failed = results.filter((r) => !r.ok);
-  process.stdout.write(`${results.length - failed.length}/${results.length} checks passed; bridge client in ${OUT}\n`);
+  process.stdout.write(`${results.length - failed.length}/${results.length} checks passed; bridge client in ${K8S_SECRET ? `the Secret ${K8S_SECRET}` : OUT}\n`);
   if (failed.length) process.exit(1);
 }
 

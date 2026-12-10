@@ -1,0 +1,195 @@
+# Fixtures of the health-k8s test (run.sh): what a cell provides outside the chart, in namespaces of their own.
+#   health-data  pg-health: PostgreSQL 16 with TLS (a test CA), the accounts of infra/compose/postgres/health-init.sh.
+#                In a cell: the health cluster's own database nodes (Patroni, pgBackRest; ADR-003).
+#   health-keys  the health OpenBao: the dev cell's configuration (infra/compose/health-openbao/), one instance, file
+#                storage, static auto-unseal key; init.sh creates the Transit keys and the bridge's AppRole.
+#                In a cell: the openbao chart with Raft, TLS and an HSM/KMS seal (infra/argocd/health/).
+# Restricted Pod Security; synthetic data only. Secrets and ConfigMaps are created by run.sh. Test-only, never deployed:
+# CI's Checkov scan skips this directory (as infra/k8s/local).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pg-health
+  namespace: health-data
+  labels: { app.kubernetes.io/name: pg-health }
+spec:
+  selector: { app.kubernetes.io/name: pg-health }
+  ports: [{ name: pg, port: 5432, targetPort: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pg-health
+  namespace: health-data
+  labels: { app.kubernetes.io/name: pg-health }
+spec:
+  serviceName: pg-health
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: pg-health }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: pg-health }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          args: ["-c", "ssl=on", "-c", "ssl_cert_file=/etc/pg-tls/tls.crt", "-c", "ssl_key_file=/etc/pg-tls/tls.key", "-c", "ssl_min_protocol_version=TLSv1.3"]
+          env:
+            - { name: POSTGRES_USER, value: civora_health }
+            - { name: POSTGRES_DB, value: civora_health }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - { name: POSTGRES_INITDB_ARGS, value: "--auth-host=scram-sha-256 --data-checksums" }
+            - { name: POSTGRES_HOST_AUTH_METHOD, value: scram-sha-256 }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: pg-health, key: owner-password } }
+            - name: PG_HEALTH_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: pg-health, key: app-password } }
+            - name: MEDPLUM_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: pg-health, key: medplum-password } }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "civora_health", "-d", "civora_health"] }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+            - { name: tls, mountPath: /etc/pg-tls, readOnly: true }
+      volumes:
+        - { name: run, emptyDir: {} }
+        - name: init
+          configMap: { name: pg-health-init, items: [{ key: health-init.sh, path: 10-health.sh }] }
+        - name: tls   # PostgreSQL accepts a key owned by root and readable by its group (0640, group 70)
+          secret: { secretName: pg-health-tls, defaultMode: 0640 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-openbao
+  namespace: health-keys
+  labels: { app.kubernetes.io/name: openbao }
+spec:
+  selector: { app.kubernetes.io/name: openbao }
+  ports: [{ name: api, port: 8200, targetPort: 8200 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: health-openbao
+  namespace: health-keys
+  labels: { app.kubernetes.io/name: openbao }
+spec:
+  serviceName: health-openbao
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: openbao }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: openbao }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: openbao
+          image: openbao/openbao:2.4.1
+          imagePullPolicy: Never
+          command: ["bao", "server", "-config=/etc/health-openbao/health-openbao.hcl"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          ports: [{ containerPort: 8200 }]
+          readinessProbe:   # serving (unsealed or not): init.sh waits for the unseal itself
+            tcpSocket: { port: 8200 }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/health-openbao, readOnly: true }
+            - { name: unseal, mountPath: /run/secrets/health-openbao-unseal, subPath: key, readOnly: true }
+            - { name: data, mountPath: /openbao/file }
+      volumes:
+        - name: config
+          configMap: { name: health-openbao }
+        - name: unseal
+          secret: { secretName: health-openbao-unseal, defaultMode: 0440 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: health-openbao-init
+  namespace: health-keys
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: openbao-init }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: init
+          image: openbao/openbao:2.4.1
+          imagePullPolicy: Never
+          command: ["/bin/sh", "/etc/health-openbao/init.sh"]
+          env:
+            - { name: HOME, value: /home/openbao }
+            - { name: BAO_ADDR, value: "http://health-openbao:8200" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/health-openbao, readOnly: true }
+            - { name: approle, mountPath: /run/secrets/health-bridge-role-id, subPath: role-id, readOnly: true }
+            - { name: approle, mountPath: /run/secrets/health-bridge-secret-id, subPath: secret-id, readOnly: true }
+            - { name: home, mountPath: /home/openbao }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: health-openbao }
+        - name: approle
+          secret: { secretName: health-openbao-approle, defaultMode: 0440 }
+        - { name: home, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
