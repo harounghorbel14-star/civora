@@ -63,11 +63,25 @@ export interface Session {
   health?: { tokens: Tokens; dpop: DpopKey };
   /** Phase 7, citizen app: a consent just given; its patient code is shown once (never in a URL). */
   healthGranted?: { id: string; patientCode: string; practitionerName: string };
+  /** Phase 7, citizen app (finding PR-1): a health link through the national eID waiting for the eID's answer. */
+  healthEidAttempt?: { id: string; lang: string };
+  /**
+   * Phase 7, clinic app (finding PR-2): the patient the clinician looked up before an emergency access, shown for
+   * confirmation (name and year of birth only); one check opens one access, within 10 minutes.
+   */
+  clinicIdentityCheck?: ClinicIdentityCheck;
   /**
    * Phase 7, clinic app: the scoped token the bridge issued for one patient (15 minutes, or 30 for an emergency),
    * bound to this session's DPoP key; used for the record view and dropped when it ends or the clinician closes it.
    */
   clinicAccess?: ClinicAccess;
+}
+
+export interface ClinicIdentityCheck {
+  id: string;
+  name: string;
+  birthYear: number | null;
+  expiresAt: number;
 }
 
 export interface ClinicAccess {

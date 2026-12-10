@@ -6,8 +6,8 @@ import { loadConfig } from './config';
 import { healthPendingCookie } from './cookies';
 import { coreCall, NoCore } from './core';
 import {
-  accessLogOf, accessOf, consentsOf, emergenciesOf, fhirCall, AccessEnded, healthCall, healthLoginUrl, healthNotice, healthOidcConfig,
-  HealthSignInRequired, HealthStepUpRequired, HealthUnavailable, integrityOf, MANDATE_HEADER, recordLinesOf,
+  accessLogOf, accessOf, consentsOf, eidStartOf, emergenciesOf, fhirCall, AccessEnded, healthCall, healthLoginUrl, healthNotice, healthOidcConfig,
+  HealthSignInRequired, HealthStepUpRequired, HealthUnavailable, identityCheckOf, integrityOf, MANDATE_HEADER, meOf, recordLinesOf,
 } from './health';
 import { CATALOGUES } from './messages';
 import { NOTICES } from './notices';
@@ -205,10 +205,42 @@ describe('answers of the bridge', () => {
     ]);
     assert.equal(recordLinesOf({ resourceType: 'OperationOutcome' }), null);
   });
+  it('the link (finding PR-1): how the account is linked; the eID start is taken only with an http(s) address and a state', () => {
+    assert.deepEqual(meOf({ linked: false, syntheticLinks: false, eidLinks: true, link: null }), { linked: false, syntheticLinks: false, eidLinks: true, link: null });
+    assert.deepEqual(meOf({ linked: true, eidLinks: true, link: { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b' } })!.link,
+      { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b' });
+    assert.equal(meOf({ linked: true, link: { method: 'by-post', linkedAt: 'b' } })!.link, null);
+    assert.equal(meOf({ linked: true, link: { method: 'synthetic', loa: 'low', linkedAt: 'b' } })!.link!.loa, null);
+    assert.equal(meOf({ linked: 'yes' }), null);
+    const id = '0b6c3d2e-1f4a-4b5c-8d6e-7f8091a2b3c4';
+    const state = 'S'.repeat(43);
+    const authorizationUrl = `http://kc.test/realms/sim-national-eid/protocol/openid-connect/auth?client_id=civora-health-eid&state=${state}`;
+    assert.deepEqual(eidStartOf({ id, authorizationUrl }), { id, authorizationUrl });
+    assert.equal(eidStartOf({ id, authorizationUrl: 'javascript:alert(1)//?state=' + state }), null);
+    assert.equal(eidStartOf({ id, authorizationUrl: authorizationUrl.replace(state, 'short') }), null);
+    assert.equal(eidStartOf({ id: 'x', authorizationUrl }), null);
+    assert.equal(eidStartOf({ id, authorizationUrl: 'not a url' }), null);
+  });
+  it('the patient look-up (finding PR-2): name and year of birth only, within bounds', () => {
+    const identityCheckId = '0b6c3d2e-1f4a-4b5c-8d6e-7f8091a2b3c4';
+    const ok = { identityCheckId, name: 'Youssef Synthetic', birthYear: 1971, expiresAt: '2026-12-10T10:10:00.000Z' };
+    assert.deepEqual(identityCheckOf(ok), { id: identityCheckId, name: 'Youssef Synthetic', birthYear: 1971, expiresAt: Date.parse(ok.expiresAt) });
+    assert.equal(identityCheckOf({ ...ok, birthYear: null })!.birthYear, null);
+    assert.equal(identityCheckOf({ ...ok, birthYear: 'old' })!.birthYear, null);
+    assert.equal(identityCheckOf({ ...ok, identityCheckId: 'x' }), null);
+    assert.equal(identityCheckOf({ ...ok, name: '' }), null);
+    assert.equal(identityCheckOf({ ...ok, name: 'n'.repeat(201) }), null);
+    assert.equal(identityCheckOf({ ...ok, expiresAt: 'soon' }), null);
+  });
   it('every refusal of the bridge maps to a notice of the allow-list, with its text in all three languages', () => {
-    for (const code of ['no-linked-record', 'already-linked', 'licence-not-active', 'no-consent', 'types-not-granted', 'justification-required', 'supervisors-only', 'note-required', 'no-mandate-for-health']) {
+    for (const code of ['no-linked-record', 'already-linked', 'licence-not-active', 'no-consent', 'types-not-granted', 'justification-required', 'supervisors-only', 'note-required', 'no-mandate-for-health',
+      'no-record', 'record-linked-elsewhere', 'eid-rejected', 'eid-unavailable', 'no-such-link-attempt', 'code-and-state-required', 'too-many-link-attempts',
+      'identity-check-required', 'identity-check-not-found', 'identity-check-used']) {
       const n = healthNotice(403, { code }, 'x');
       assert.ok(NOTICES[n], `${code} -> ${n}`);
+      for (const lang of ['ar', 'fr', 'en'] as const) assert.ok(CATALOGUES[lang][NOTICES[n]!.key], `${lang} ${n}`);
+    }
+    for (const n of ['healthEidLinked', 'clinicIdentityShown', 'clinicIdentityCancelled', 'clinicIdentityCheckEnded']) {
       for (const lang of ['ar', 'fr', 'en'] as const) assert.ok(CATALOGUES[lang][NOTICES[n]!.key], `${lang} ${n}`);
     }
     assert.equal(healthNotice(201, {}, 'healthGranted'), 'healthGranted');
@@ -218,6 +250,7 @@ describe('answers of the bridge', () => {
   it('page titles of the health pages', () => {
     assert.equal(titleKeyOf('/ar/health'), 'health.title');
     assert.equal(titleKeyOf('/fr/health/access-log'), 'health.log.title');
+    assert.equal(titleKeyOf('/ar/health/privacy'), 'health.privacy.title');
     assert.equal(titleKeyOf('/en/clinic'), 'clinic.title');
     assert.equal(titleKeyOf('/en/clinic/supervision'), 'supervision.title');
   });

@@ -2,13 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect as navigate } from 'next/navigation';
-import { healthNotice, HealthStepUpRequired, isUuid, PRACTITIONER_ID, RESOURCE_TYPES, SYNTHETIC_NATIONAL_ID } from '@/lib/health';
+import { eidStartOf, healthNotice, HealthStepUpRequired, isUuid, PRACTITIONER_ID, RESOURCE_TYPES, SYNTHETIC_NATIONAL_ID } from '@/lib/health';
 import { isLang, type Lang } from '@/lib/locales';
 import { config, currentSession, loginUrl, store } from '@/server/context';
 import { health } from '@/server/health';
 
 /**
- * The patient's health actions (Phase 7, synthetic data only): link the account to a synthetic record, give a consent
+ * The patient's health actions (Phase 7, synthetic data only): link the account to the record (through the national eID,
+ * or to a synthetic record in dev and test), give a consent
  * to a named clinician, withdraw it, mark a notice read. POST from this site only (server actions), post/redirect/get
  * with a notice name. The bridge decides (Cedar policy, step-up for consents); nothing clinical passes through here.
  */
@@ -25,6 +26,24 @@ async function patient(page: string) {
   const s = await currentSession();
   if (!s) redirect(loginUrl(page));
   return s;
+}
+
+/**
+ * Finding PR-1: links this account to the patient's record through the national eID (SIMULATED in this prototype).
+ * The bridge starts an attempt bound to this account and builds the eID's authorization request (PKCE, nonce, a fresh
+ * sign-in); the attempt is kept in the session and completed by /health/eid/complete when the eID sends the browser back.
+ */
+export async function startHealthEidLink(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/health`;
+  const s = await patient(page);
+  const r = await health(s, '/v1/health/link/eid', page, { method: 'POST', body: { locale: lang } });
+  const started = r.status === 201 ? eidStartOf(r.body) : null;
+  if (started) {
+    store().update(s.id, { healthEidAttempt: { id: started.id, lang } });
+    navigate(started.authorizationUrl);
+  }
+  redirect(`${page}?notice=${healthNotice(r.status === 201 ? 502 : r.status, r.body, 'healthEidLinked')}`);
 }
 
 /** Dev and test only (decision P7-DEC1): links this account to the synthetic record with this synthetic national id. */

@@ -69,6 +69,12 @@ authority; a record source.
 {{- if not $v.database.medplum.tls -}}{{- fail "database.medplum.tls is required outside dev and test (TLS to databases from day one, ADR-013)" -}}{{- end -}}
 {{- if not (hasPrefix "https://" $v.bridge.publicUrl) -}}{{- fail "bridge.publicUrl must be https outside dev and test" -}}{{- end -}}
 {{- if not (hasPrefix "https://" $v.keyService.addr) -}}{{- fail "keyService.addr must be https outside dev and test" -}}{{- end -}}
+{{- if $v.bridge.eid.enabled -}}
+{{- range $k := list "issuer" "redirectUri" -}}
+{{- if not (hasPrefix "https://" (index $v.bridge.eid $k)) -}}{{- fail (printf "bridge.eid.%s must be https outside dev and test" $k) -}}{{- end -}}
+{{- end -}}
+{{- if and $v.bridge.eid.internalUrl (not (hasPrefix "https://" $v.bridge.eid.internalUrl)) -}}{{- fail "bridge.eid.internalUrl must be https outside dev and test" -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- if and (not $v.simulatedSource.enabled) (not $v.recordSource.url) -}}
 {{- fail "recordSource.url is required unless simulatedSource.enabled (dev and test)" -}}

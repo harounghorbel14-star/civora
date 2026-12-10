@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { HealthPolicyEngine } from '@civora/policies';
 import { calculateJwkThumbprint, createLocalJWKSet, exportJWK, generateKeyPair, type JWK, jwtVerify, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
+import { SimulatedEid } from './auth/eid';
 import { KeycloakVerifier } from './auth/keycloak';
 import { OwnTokens } from './auth/own-tokens';
 import { HealthBridge } from './bridge';
@@ -18,6 +19,7 @@ import { Repository } from './db/repository';
 import { keyService } from './keys';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
+import { LIMITS, RateLimiter } from './rate-limit';
 import { HttpRecordSource } from './source/record-source';
 import { capability as sourceCapability, startSimulatedSource } from './source/simulated-source';
 import { clinicalMarkers, patientOf, RECORDS, type FhirResource } from './source/synthetic-records';
@@ -128,6 +130,38 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   const SUPERVISOR = { realm: 'staff' as const, sub: randomUUID(), roles: ['health-supervisor'], tenant: SUPERVISOR_TENANT };
   const OTHER_SUPERVISOR = { realm: 'staff' as const, sub: randomUUID(), roles: ['health-supervisor'], tenant: CLINIC_A };
 
+  // PR-1: the SIMULATED national eID, as the bridge's relying-party code sees it. It checks the client's secret and the
+  // PKCE verifier against the challenge of the authorization URL, and signs ID tokens with the nonce of the attempt.
+  const EID_ISS = 'http://eid.test/realms/sim-national-eid';
+  const EID_SECRET = randomBytes(16).toString('hex');
+  let eidKey: CryptoKey;
+  let eidJwks: { keys: JWK[] };
+  const eidCodes = new Map<string, { nonce: string; challenge: string; nid: string; loa: string; badNonce?: boolean }>();
+  /** The person authenticates at the eID as `nid`; returns what the eID sends back to the app's callback. */
+  const eidAuthenticate = (authorizationUrl: string, nid: string, o: { loa?: string; badNonce?: boolean } = {}): { code: string; state: string } => {
+    const q = new URL(authorizationUrl).searchParams;
+    assert.equal(q.get('client_id'), 'civora-health-eid');
+    assert.equal(q.get('prompt'), 'login');
+    assert.equal(q.get('code_challenge_method'), 'S256');
+    const code = randomBytes(16).toString('base64url');
+    eidCodes.set(code, { nonce: q.get('nonce')!, challenge: q.get('code_challenge')!, nid, loa: o.loa ?? 'substantial', badNonce: o.badNonce });
+    return { code, state: q.get('state')! };
+  };
+  const eidFetch = (async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    assert.equal(String(url), `${EID_ISS}/protocol/openid-connect/token`);
+    const basic = Buffer.from(`civora-health-eid:${EID_SECRET}`).toString('base64');
+    if ((init?.headers as Record<string, string>).authorization !== `Basic ${basic}`) return new Response('{"error":"invalid_client"}', { status: 401 });
+    const b = new URLSearchParams(String(init?.body));
+    const c = eidCodes.get(b.get('code') ?? '');
+    eidCodes.delete(b.get('code') ?? '');
+    if (!c || createHash('sha256').update(b.get('code_verifier') ?? '').digest('base64url') !== c.challenge) return new Response('{"error":"invalid_grant"}', { status: 400 });
+    const now = Math.floor(clock.now().getTime() / 1000);
+    const idToken = await new SignJWT({ nonce: c.badNonce ? 'another-nonce' : c.nonce, auth_time: now - 5, loa: c.loa, national_id: c.nid, typ: 'ID', azp: 'civora-health-eid' })
+      .setProtectedHeader({ alg: 'ES256', kid: 'eid-test' }).setIssuer(EID_ISS).setAudience('civora-health-eid').setSubject(randomUUID())
+      .setIssuedAt(now).setExpirationTime(now + 60).sign(eidKey);
+    return new Response(JSON.stringify({ id_token: idToken, token_type: 'Bearer' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
   let consent: Record<string, any> = {};
   let scopedToken = '';
   let emergency: Record<string, any> = {};
@@ -170,13 +204,22 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
       audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
       keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
       medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,
+      eid: { issuer: EID_ISS, internalUrl: null, clientId: 'civora-health-eid', clientSecret: EID_SECRET, redirectUri: 'http://app.test/health/eid/callback', maxAuthAgeSeconds: 600 },
     };
+    const e = await generateKeyPair('ES256', { extractable: true });
+    eidKey = e.privateKey;
+    eidJwks = { keys: [{ ...(await exportJWK(e.publicKey)), kid: 'eid-test', alg: 'ES256', use: 'sig' }] };
+    const eid = new SimulatedEid(cfg.eid!, { keys: createLocalJWKSet(eidJwks), fetch: eidFetch, now: () => clock.now().getTime() });
     const repo = new Repository(pool);
     const keys = keyService(cfg.keys);
     const tokens = new OwnTokens(keys, cfg.selfIssuer);
     ownJwks = await tokens.jwks();
-    bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock);
-    server = createBridgeServer({ cfg, bridge, repo, verifier: new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile), tokens, keys, log: () => undefined });
+    bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock, eid);
+    // This suite tests the bridge's rules, with many emergency accesses by one clinician in a few seconds: the per-person
+    // limits are raised here and tested on their own (unit.test.ts, "per-person limits at the HTTP layer"); the journeys
+    // run with the real limits.
+    const roomy = Object.fromEntries(Object.keys(LIMITS).map((k) => [k, { max: 1_000_000, windowMs: 60_000 }])) as typeof LIMITS;
+    server = createBridgeServer({ cfg, bridge, repo, verifier: new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile), tokens, keys, log: () => undefined, limiter: new RateLimiter(roomy) });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
@@ -223,6 +266,70 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal((await call('POST', '/v1/health/link', { token: await kc(P2), body: { nationalId: '99000002' } })).status, 201);
     // A staff token is not a patient.
     assert.equal((await call('POST', '/v1/health/link', { token: await kc(DR_KARIM), body: { nationalId: '99000003' } })).status, 403);
+    // The link says how it was made, and the patient sees it in their log.
+    assert.equal((await call('GET', '/v1/health/me', { token: t1 })).body.link.method, 'synthetic');
+    const log = (await call('GET', '/v1/health/access-log', { token: t1 })).body.entries as { action: string; outcome: string }[];
+    assert.ok(log.some((x) => x.action === 'account-linked' && x.outcome === 'allowed'));
+  });
+
+  it('PR-1: links an account through the national eID (simulated): verified, bound to the account, once, no identifier kept', async () => {
+    const P3 = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };
+    const t3 = await kc(P3);
+    const me = (await call('GET', '/v1/health/me', { token: t3 })).body;
+    assert.equal(me.linked, false);
+    assert.equal(me.eidLinks, true);
+    assert.equal((await call('POST', '/v1/health/link/eid', { token: t3, body: { locale: 'de' } })).status, 400);
+    assert.equal((await call('POST', '/v1/health/link/eid', { token: await kc(DR_KARIM), body: {} })).status, 403);
+    const start = await call('POST', '/v1/health/link/eid', { token: t3, body: { locale: 'ar' } });
+    assert.equal(start.status, 201);
+    assert.equal(new URL(start.body.authorizationUrl).searchParams.get('ui_locales'), 'ar');
+    const back = eidAuthenticate(start.body.authorizationUrl, '99000003');
+    const done = `/v1/health/link/eid/${start.body.id}:complete`;
+    // Another account cannot complete it, nor can a wrong state.
+    assert.equal((await call('POST', done, { token: await kc(P2), body: back })).status, 404);
+    assert.equal((await call('POST', done, { token: t3, body: { ...back, state: randomBytes(32).toString('base64url') } })).status, 404);
+    assert.equal((await call('POST', done, { token: t3, body: { code: back.code } })).status, 400);
+    const ok = await call('POST', done, { token: t3, body: back });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.method, 'eid-simulated');
+    assert.equal(ok.body.loa, 'substantial');
+    assert.ok(!JSON.stringify(ok.body).includes('99000003'));
+    // Used once.
+    assert.equal((await call('POST', done, { token: t3, body: back })).status, 404);
+    const linked = (await call('GET', '/v1/health/me', { token: t3 })).body;
+    assert.equal(linked.link.method, 'eid-simulated');
+    assert.equal(linked.link.loa, 'substantial');
+    // A keyed digest of the national identifier, never the identifier.
+    const row = (await owner.query("select nid_digest, method from health.patient_link where source_patient_id = 'sim-99000003'")).rows[0];
+    assert.match(row.nid_digest, /^[0-9a-f]{64}$/);
+    assert.notEqual(row.nid_digest, createHash('sha256').update('99000003').digest('hex'));
+    const attempts = (await owner.query('select row_to_json(a)::text as j from health.link_attempt a')).rows.map((r) => r.j as string).join('\n');
+    assert.ok(!attempts.includes('99000003'));
+    assert.equal((await call('POST', '/v1/health/link/eid', { token: t3, body: {} })).body.code, 'already-linked');
+    // The same national identity cannot link a second account; the record's patient sees the refused attempt.
+    const P4 = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };
+    const t4 = await kc(P4);
+    const s4 = await call('POST', '/v1/health/link/eid', { token: t4, body: {} });
+    const conflict = await call('POST', `/v1/health/link/eid/${s4.body.id}:complete`, { token: t4, body: eidAuthenticate(s4.body.authorizationUrl, '99000003') });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.body.code, 'record-linked-elsewhere');
+    const log = (await call('GET', '/v1/health/access-log', { token: t3 })).body.entries as { action: string; outcome: string; reason: string | null }[];
+    assert.ok(log.some((x) => x.action === 'account-linked' && x.outcome === 'allowed'));
+    assert.ok(log.some((x) => x.action === 'account-linked' && x.outcome === 'refused' && x.reason === 'record-linked-elsewhere'));
+    // An eID answer that fails verification (another nonce) links nothing; no record for the identity: nothing either.
+    const s5 = await call('POST', '/v1/health/link/eid', { token: t4, body: {} });
+    const bad = await call('POST', `/v1/health/link/eid/${s5.body.id}:complete`, { token: t4, body: eidAuthenticate(s5.body.authorizationUrl, '99000005', { badNonce: true }) });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.body.code, 'eid-rejected');
+    const s6 = await call('POST', '/v1/health/link/eid', { token: t4, body: {} });
+    const none = await call('POST', `/v1/health/link/eid/${s6.body.id}:complete`, { token: t4, body: eidAuthenticate(s6.body.authorizationUrl, '99009999') });
+    assert.equal(none.body.code, 'no-record');
+    assert.equal((await call('GET', '/v1/health/me', { token: t4 })).body.linked, false);
+    // Five attempts an hour per account.
+    for (let i = 0; i < 2; i++) assert.equal((await call('POST', '/v1/health/link/eid', { token: t4, body: {} })).status, 201);
+    const sixth = await call('POST', '/v1/health/link/eid', { token: t4, body: {} });
+    assert.equal(sixth.status, 429);
+    assert.equal(sixth.body.code, 'too-many-link-attempts');
   });
 
   it('J6 step 1: a patient grants a consent after a recent sign-in, with a signed receipt and a FHIR Consent', async () => {
@@ -330,7 +437,8 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const t2 = await kc(P2);
     assert.equal((await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: t2 })).status, 404);
     assert.equal((await call('GET', '/v1/health/consents', { token: t2 })).body.consents.length, 0);
-    assert.equal((await call('GET', '/v1/health/access-log', { token: t2 })).body.entries.length, 0);
+    // P2's log holds P2's own link only: nothing of P1's.
+    assert.deepEqual(((await call('GET', '/v1/health/access-log', { token: t2 })).body.entries as { action: string }[]).map((e) => e.action), ['account-linked']);
     const n1 = (await call('GET', '/v1/health/notices', { token: await kc(P1) })).body.notices[0];
     assert.equal((await call('POST', `/v1/health/notices/${n1.id}/read`, { token: t2 })).status, 404);
     assert.equal((await call('POST', `/v1/health/notices/${n1.id}/read`, { token: await kc(P1) })).status, 204);
@@ -394,13 +502,29 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
 
   it('J6 step 6: emergency access with a justification, the emergency dataset by explicit searches (P7-C3), notices', async () => {
     const open = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/health/emergency-access', { token: t, body }));
+    const check = (who: Parameters<typeof kc>[0], nationalId: string) =>
+      kc(who).then((t) => call('POST', '/v1/health/emergency-access/identity-checks', { token: t, body: { nationalId } }));
     const justification = 'Unconscious patient in the emergency room; Asthma (synthetic) suspected, no relative present.';
-    assert.equal((await open(DR_LEILA, { nationalId: '99000002', justification: 'urgent' })).body.code, 'justification-required');
-    assert.equal((await open(DR_SAMI, { nationalId: '99000002', justification })).body.code, 'licence');
-    assert.equal((await open(RECEPTION, { nationalId: '99000002', justification })).body.code, 'not-a-clinician');
-    assert.equal((await open(DR_LEILA, { nationalId: '12345678', justification })).status, 400);
-    const r = await open(DR_LEILA, { nationalId: '99000002', justification });
+    // PR-2: first the clinic confirms who the patient is: name and year of birth, nothing else.
+    assert.equal((await check(RECEPTION, '99000002')).body.code, 'not-a-clinician');
+    assert.equal((await check(DR_SAMI, '99000002')).body.code, 'licence');
+    assert.equal((await check(DR_LEILA, '12345678')).status, 400);
+    assert.equal((await check(DR_LEILA, '99009999')).body.code, 'unknown-patient');
+    const id = await check(DR_LEILA, '99000002');
+    assert.equal(id.status, 201);
+    assert.deepEqual(Object.keys(id.body).sort(), ['birthYear', 'expiresAt', 'identityCheckId', 'name']);
+    assert.equal(id.body.name, 'Youssef Synthetic');
+    assert.equal(id.body.birthYear, 1971);
+    const checkId = id.body.identityCheckId as string;
+    // Then the emergency access, for the confirmed patient only, by the clinician who looked them up.
+    assert.equal((await open(DR_LEILA, { nationalId: '99000002', justification })).body.code, 'identity-check-required');
+    assert.equal((await open(DR_LEILA, { identityCheckId: randomUUID(), justification })).body.code, 'identity-check-not-found');
+    assert.equal((await open(DR_KARIM, { identityCheckId: checkId, justification })).body.code, 'identity-check-not-found');
+    assert.equal((await open(DR_LEILA, { identityCheckId: checkId, justification: 'urgent' })).body.code, 'justification-required');
+    const r = await open(DR_LEILA, { identityCheckId: checkId, justification });
     assert.equal(r.status, 201);
+    // One check opens one emergency access.
+    assert.equal((await open(DR_LEILA, { identityCheckId: checkId, justification })).body.code, 'identity-check-not-found');
     emergency = r.body;
     assert.equal(emergency.purpose, 'ETREAT');
     assert.equal(emergency.patient, 'sim-99000002');
@@ -426,6 +550,10 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const mine = (await call('GET', '/v1/health/emergency-accesses', { token: await kc(P2) })).body.emergencyAccesses as { id: string; justification: string; practitionerId: string }[];
     assert.equal(mine[0]!.justification, justification);
     assert.equal(mine[0]!.practitionerId, 'PR-99000102');
+    // The patient's log shows the look-up and the access; the refused look-up by the suspended clinician too.
+    const plog = (await call('GET', '/v1/health/access-log', { token: await kc(P2) })).body.entries as { action: string; outcome: string; actor: { id: string } }[];
+    assert.ok(plog.some((x) => x.action === 'identity-shown' && x.outcome === 'allowed' && x.actor.id === 'PR-99000102'));
+    assert.ok(plog.some((x) => x.action === 'identity-shown' && x.outcome === 'refused' && x.actor.id === 'PR-99000103'));
     // The justification is encrypted at rest, bound to its row.
     const raw = (await owner.query('select justification from health.break_glass_event where id = $1', [emergency.id])).rows[0].justification as Buffer;
     assert.ok(!raw.toString('latin1').includes('Asthma'));
@@ -467,7 +595,12 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   it('P7-SEC4: bursts of emergency accesses and of refusals raise anomalies for the supervising authority', async () => {
     const justification = 'Patient arrived unconscious after a road accident; no consent can be asked.';
     for (const nid of ['99000003', '99000005']) {
-      assert.equal((await call('POST', '/v1/health/emergency-access', { token: await kc(DR_LEILA), body: { nationalId: nid, justification } })).status, 201);
+      const id = await call('POST', '/v1/health/emergency-access/identity-checks', { token: await kc(DR_LEILA), body: { nationalId: nid } });
+      assert.equal((await call('POST', '/v1/health/emergency-access', { token: await kc(DR_LEILA), body: { identityCheckId: id.body.identityCheckId, justification } })).status, 201);
+    }
+    // PR-2: identities looked up without any emergency access (five in an hour).
+    for (const nid of ['99000001', '99000002', '99000003', '99000004', '99000005']) {
+      assert.equal((await call('POST', '/v1/health/emergency-access/identity-checks', { token: await kc(DR_KARIM), body: { nationalId: nid } })).status, 201);
     }
     for (let i = 0; i < 5; i++) {
       assert.equal((await call('POST', '/v1/health/access-requests', { token: await kc(DR_UNREGISTERED), body: { patientCode: 'QQQQQQQQQQ' } })).status, 403);
@@ -475,6 +608,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const a = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.anomalies as { rule: string; practitionerId: string }[];
     assert.ok(a.some((x) => x.rule === 'emergency-burst' && x.practitionerId === 'PR-99000102'));
     assert.equal(a.filter((x) => x.rule === 'refusal-burst' && x.practitionerId === 'PR-99000104').length, 1);
+    assert.equal(a.filter((x) => x.rule === 'identity-lookup-burst' && x.practitionerId === 'PR-99000101').length, 1);
   });
 
   it('DPoP: a bound clinic token needs a fresh proof, and so does the scoped token issued from it', async () => {

@@ -76,10 +76,79 @@ export class Repository {
     return r.rowCount === 1;
   }
 
-  /** Links an account to a record; false when either side is already linked to something else. */
-  async createLink(id: string, issuer: string, subject: string, patient: string): Promise<boolean> {
-    const r = await this.pool.query('insert into health.patient_link (id, subject_issuer, subject, source_patient_id) values ($1, $2, $3, $4) on conflict do nothing', [id, issuer, subject, patient]);
-    return r.rowCount === 1;
+  /** How this account is linked (PR-1): the method, and for an eID link its assurance level and time. */
+  async linkOf(issuer: string, subject: string): Promise<{ method: string; loa: string | null; authenticatedAt: Date | null; createdAt: Date } | null> {
+    const r = await this.pool.query('select method, loa, authenticated_at, created_at from health.patient_link where subject_issuer = $1 and subject = $2', [issuer, subject]);
+    const row = r.rows[0] as { method: string; loa: string | null; authenticated_at: Date | null; created_at: Date } | undefined;
+    return row ? { method: row.method, loa: row.loa, authenticatedAt: row.authenticated_at, createdAt: row.created_at } : null;
+  }
+
+  /**
+   * Links an account to a record: 'linked', or which side is already linked ('already-linked': this account;
+   * 'record-linked-elsewhere': the record, or this national identity, to another account).
+   */
+  async createLink(q: Q, l: { id: string; issuer: string; subject: string; patient: string; method: 'synthetic' | 'eid-simulated';
+    eid?: { loa: string; authenticatedAt: Date; nidDigest: string } }): Promise<'linked' | 'already-linked' | 'record-linked-elsewhere'> {
+    const r = await q.query(`insert into health.patient_link (id, subject_issuer, subject, source_patient_id, method, loa, authenticated_at, nid_digest)
+                             values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+    [l.id, l.issuer, l.subject, l.patient, l.method, l.eid?.loa ?? null, l.eid?.authenticatedAt ?? null, l.eid?.nidDigest ?? null]);
+    if (r.rowCount === 1) return 'linked';
+    const mine = await q.query('select 1 from health.patient_link where subject_issuer = $1 and subject = $2', [l.issuer, l.subject]);
+    return mine.rowCount === 1 ? 'already-linked' : 'record-linked-elsewhere';
+  }
+
+  /** Starts a link attempt (PR-1); false when this account started `maxPerHour` attempts in the last hour. */
+  async startLinkAttempt(a: { id: string; issuer: string; subject: string; stateHash: string; nonce: string; codeVerifier: string; at: Date; expiresAt: Date },
+    maxPerHour: number): Promise<boolean> {
+    return this.tx(async (q) => {
+      // One account's attempts are counted and added one at a time.
+      await q.query('select pg_advisory_xact_lock(hashtext($1))', [`health.link_attempt|${a.issuer}|${a.subject}`]);
+      const n = await q.query('select count(*)::int as n from health.link_attempt where subject_issuer = $1 and subject = $2 and created_at > $3',
+        [a.issuer, a.subject, new Date(a.at.getTime() - 3600_000)]);
+      if ((n.rows[0].n as number) >= maxPerHour) return false;
+      await q.query(`insert into health.link_attempt (id, subject_issuer, subject, state_hash, nonce, code_verifier, created_at, expires_at)
+                     values ($1, $2, $3, $4, $5, $6, $7, $8)`, [a.id, a.issuer, a.subject, a.stateHash, a.nonce, a.codeVerifier, a.at, a.expiresAt]);
+      return true;
+    });
+  }
+
+  /** Uses a link attempt of this account with this state, once, before it expires; null otherwise (not distinguished). */
+  async claimLinkAttempt(id: string, issuer: string, subject: string, stateHash: string, now: Date): Promise<{ nonce: string; codeVerifier: string } | null> {
+    const r = await this.pool.query(`update health.link_attempt set used_at = $5
+                                     where id = $1 and subject_issuer = $2 and subject = $3 and state_hash = $4 and used_at is null and expires_at > $5
+                                     returning nonce, code_verifier`, [id, issuer, subject, stateHash, now]);
+    const row = r.rows[0] as { nonce: string; code_verifier: string } | undefined;
+    return row ? { nonce: row.nonce, codeVerifier: row.code_verifier } : null;
+  }
+
+  async setLinkOutcome(q: Q, id: string, outcome: string): Promise<void> {
+    await q.query('update health.link_attempt set outcome = $2 where id = $1 and outcome is null', [id, outcome]);
+  }
+
+  /** PR-2: the clinic was shown this patient's identity; the check is what an emergency access then opens. */
+  async insertIdentityCheck(q: Q, c: { id: string; practitionerId: string; clinic: string; patient: string; at: Date; expiresAt: Date }): Promise<void> {
+    await q.query(`insert into health.identity_check (id, practitioner_id, clinic_tenant, source_patient_id, created_at, expires_at) values ($1, $2, $3, $4, $5, $6)`,
+      [c.id, c.practitionerId, c.clinic, c.patient, c.at, c.expiresAt]);
+  }
+
+  /** An unused, unexpired identity check of this clinician at this clinic, locked for use; null otherwise. */
+  async identityCheckFor(q: Q, id: string, practitionerId: string, clinic: string, now: Date): Promise<string | null> {
+    const r = await q.query(`select source_patient_id from health.identity_check
+                             where id = $1 and practitioner_id = $2 and clinic_tenant = $3 and break_glass_id is null and expires_at > $4 for update`,
+    [id, practitionerId, clinic, now]);
+    return (r.rows[0]?.source_patient_id as string | undefined) ?? null;
+  }
+
+  async useIdentityCheck(q: Q, id: string, breakGlassId: string): Promise<void> {
+    const r = await q.query('update health.identity_check set break_glass_id = $2 where id = $1 and break_glass_id is null', [id, breakGlassId]);
+    if (r.rowCount !== 1) throw new Error('identity check already used');
+  }
+
+  /** Identity checks by this clinician since `since` that opened no emergency access (anomaly rule identity-lookup-burst). */
+  async unusedIdentityChecks(q: Q, practitionerId: string, since: Date): Promise<number> {
+    const r = await q.query('select count(*)::int as n from health.identity_check where practitioner_id = $1 and created_at > $2 and break_glass_id is null',
+      [practitionerId, since]);
+    return r.rows[0].n as number;
   }
 
   async insertGrant(q: Q, g: Omit<GrantRow, 'fhir_consent_id' | 'revoked_at' | 'fhir_inactive_at'>): Promise<void> {

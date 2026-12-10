@@ -37,6 +37,7 @@ secrets:
   keyService: civora-health-key-service   # role-id, secret-id (the bridge's AppRole on the health OpenBao, S7-3)
   gateway: civora-health-gateway          # secret (header proving a request came through the gateway, S7-5)
   source: civora-health-source            # secret (the bridge's credential at the record source)
+  eid: civora-health-eid                  # client-secret (the bridge's own client at the national eID; read when bridge.eid.enabled)
   medplumClient: civora-health-medplum-client   # medplum-client.json, written by the provisioning job
   ca: civora-health-ca                    # ca.crt: the cell CA (Medplum's TLS front, OpenBao, PostgreSQL, Keycloak); "" for none
   medplumTls: civora-health-medplum-tls   # tls.crt, tls.key for medplum.<namespace>.svc (cert-manager, see medplum.tls)
@@ -58,6 +59,16 @@ bridge:
   supervisorTenantId: ""       # the supervising authority's staff tenant (open question Q7-6); required
   stepUpMaxAge: 300
   syntheticLinks: false        # dev and test only (ADR-025)
+  # Links through the national eID (finding PR-1). Only the SIMULATED eID exists (register I-01, open question Q3-2):
+  # the bridge is a client of its own there (civora-health-eid, secret in secrets.eid), never the core's (P7-C8).
+  # Off: the patient's page offers no eID link. https outside dev and test (the bridge also refuses plain http).
+  eid:
+    enabled: false
+    issuer: https://id.civora-cell.invalid/realms/sim-national-eid
+    internalUrl: ""            # the eID's address inside the cell, when not reached at the issuer's
+    clientId: civora-health-eid
+    redirectUri: https://app.civora-cell.invalid/health/eid/callback   # the citizen web app's callback for health links
+    maxAuthAgeSeconds: 600
   codeKeyVersion: 1            # the health-code key version used for new patient codes (S7-3, record 08 §3)
   resources:
     requests: { cpu: 100m, memory: 192Mi }
@@ -149,6 +160,9 @@ networkPolicy:
           podSelector: { matchLabels: { app.kubernetes.io/name: openbao } }
       ports: [8200]
     oidc:                      # the realms' key endpoints (Keycloak): replaced per cell by its addresses
+      to: []
+      ports: [443]
+    eid:                       # the national eID's token and key endpoints (bridge.eid.enabled): per cell
       to: []
       ports: [443]
     recordSource:              # the authorised record source (none yet)

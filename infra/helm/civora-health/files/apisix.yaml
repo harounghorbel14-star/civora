@@ -50,6 +50,15 @@ routes:
       limit-count: { count: 600, time_window: 3600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
+  # Links through the national eID (finding PR-1): the start, then the completion when the eID has answered.
+  - id: link-eid
+    uris: [/v1/health/link/eid, /v1/health/link/eid/*]
+    methods: [POST]
+    vars: [["uri", "~~", "^/v1/health/link/eid(/[0-9a-f-]{36}:complete)?$"]]
+    plugins:
+      limit-count: { count: 600, time_window: 3600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
+    upstream_id: bridge
   - id: consent-changes
     uris: [/v1/health/consents, /v1/health/consents/*]
     methods: [POST]
@@ -72,6 +81,13 @@ routes:
     methods: [POST]
     plugins:
       limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
+    upstream_id: bridge
+  - id: emergency-identity-check   # the patient looked up before an emergency access (finding PR-2); logged each time
+    uri: /v1/health/emergency-access/identity-checks
+    methods: [POST]
+    plugins:
+      limit-count: { count: 60, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   - id: emergency-access

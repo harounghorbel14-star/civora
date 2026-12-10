@@ -1,4 +1,5 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
+import type { EidSettings } from './auth/eid';
 import type { OpenBaoSettings } from './keys/openbao';
 import { readFileSync } from 'node:fs';
 
@@ -45,6 +46,11 @@ export interface BridgeConfig {
   reviewHours: number;
   /** Dev and test only: a citizen may link their account to a synthetic record by its synthetic national id. */
   syntheticLinks: boolean;
+  /**
+   * The (SIMULATED) national eID the bridge is a relying party of, for verified links (finding PR-1); null: no eID in
+   * this cell, and accounts can be linked only through the synthetic link (dev and test).
+   */
+  eid: EidSettings | null;
   /**
    * Shared secret the health gateway sends with every request it forwards (S7-5); the bridge serves no API request
    * without it. Required outside dev and test; null in unit and database tests (no gateway).
@@ -107,6 +113,33 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   } else {
     throw new Error('HEALTH_KEYS: openbao or files');
   }
+  // The health database is reached over TLS with the server's certificate and name checked, outside dev and test
+  // (ASVS V12.3.1, V12.3.3): a plain or unverified connection would carry consents and the access log in clear.
+  const databaseUrl = env.HEALTH_DATABASE_URL_FILE ? secret('HEALTH_DATABASE_URL_FILE') : need('HEALTH_DATABASE_URL');
+  if (!devOrTest(environment)) {
+    let sslmode: string | null = null;
+    try {
+      sslmode = new URL(databaseUrl).searchParams.get('sslmode');
+    } catch {
+      throw new Error('HEALTH_DATABASE_URL: not a URL');
+    }
+    if (sslmode !== 'verify-full') throw new Error('HEALTH_DATABASE_URL: sslmode=verify-full is required outside dev and test');
+  }
+  let eid: EidSettings | null = null;
+  if (env.EID_ISSUER) {
+    const redirectUri = need('EID_REDIRECT_URI');
+    for (const u of [env.EID_ISSUER, env.EID_INTERNAL_URL ?? env.EID_ISSUER, redirectUri]) {
+      if (new URL(u).protocol !== 'https:' && !devOrTest(environment)) throw new Error(`${u}: https is required outside dev and test`);
+    }
+    eid = {
+      issuer: env.EID_ISSUER.replace(/\/+$/, ''),
+      internalUrl: env.EID_INTERNAL_URL ? env.EID_INTERNAL_URL.replace(/\/+$/, '') : null,
+      clientId: env.EID_CLIENT_ID ?? 'civora-health-eid',
+      clientSecret: secret('EID_CLIENT_SECRET_FILE'),
+      redirectUri,
+      maxAuthAgeSeconds: int(env, 'EID_MAX_AUTH_AGE_SECONDS', 600, 60, 3600),
+    };
+  }
   const gatewaySecret = env.GATEWAY_SECRET_FILE ? secret('GATEWAY_SECRET_FILE') : null;
   if (gatewaySecret !== null && gatewaySecret.length < 32) throw new Error('GATEWAY_SECRET_FILE: at least 32 characters');
   if (!gatewaySecret && !devOrTest(environment)) throw new Error('GATEWAY_SECRET_FILE is required outside dev and test: the API is served through the health gateway only (S7-5)');
@@ -122,7 +155,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     port,
     metricsPort,
     // From a file in a cluster (a mounted Secret, not an environment variable); from the variable in the dev cell.
-    databaseUrl: env.HEALTH_DATABASE_URL_FILE ? secret('HEALTH_DATABASE_URL_FILE') : need('HEALTH_DATABASE_URL'),
+    databaseUrl,
     issuers,
     jwksUrls,
     localJwksFile: env.OIDC_LOCAL_JWKS_FILE ?? null,
@@ -146,6 +179,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     tokenMinutes: int(env, 'TOKEN_MINUTES', 15, 1, 60),
     reviewHours: int(env, 'REVIEW_HOURS', 72, 1, 720),
     syntheticLinks,
+    eid,
     gatewaySecret,
   };
 }

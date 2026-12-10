@@ -55,6 +55,7 @@ export class OpenBaoKeys implements KeyService {
       method,
       headers: { 'content-type': 'application/json', ...(token ? { 'x-vault-token': token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: 'error',
       signal: AbortSignal.timeout(5_000),
     });
     // The path names the operation and the key, never a value; the body of an error is not kept.

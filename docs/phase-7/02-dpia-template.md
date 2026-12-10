@@ -176,19 +176,19 @@ named in Art. 14) is for counsel to confirm.
 | DR-10 | The prototype is taken for a health service | Demonstration outside its context (P7-RISK) | 2 | 2 | 4 |
 | DR-11 | The FHIR store is reached with a default or stolen credential | The first-boot administrator ([01](01-fhir-server-evaluation.md) M-3) | 1 | 3 | 3 |
 
-## B6. Measures (status as built, 6 Dec 2026)
+## B6. Measures (status as built, 6 Dec 2026; DR-3, DR-4, DR-7 and DR-9 updated 10 Dec 2026)
 
 | Risk | Measure | Evidence | Status |
 |---|---|---|---|
 | DR-1 | Cedar decides every read from the consent (kinds, period, clinician), the licence and the purpose; the FHIR store adds a per-client policy (P7-C4) | Authorisation matrix, 32 decisions (P7-T2); `bridge.db.test.ts`; journey J6 (nothing the consent does not name is shown) | **Tested** |
 | DR-2 | Justification required (20 to 1000 characters, encrypted); emergency dataset only; 30 minutes; immediate notice to the patient and the supervising authority; review within 72 h, overdue flagged; anomaly rule on repeated use | Break-glass audits (P7-T3); break-glass journey ([05](05-journeys-and-fhir-conformance.md) §3) | **Tested** |
-| DR-3 | Separate deployable, cluster, network; separate token audiences; no core credentials; bridge mode | T-48 probe; harness post-check of the core's database and logs (P7-AC3) | **Tested**. Keys from files (S7-3) |
-| DR-4 | Planned: a verified identity link (Phase 3), and the clinic seeing the patient's name and date of birth to confirm | Not built: linking is synthetic (dev and test only) and the clinic sees no identity | **Not built** (privacy findings PR-1, PR-2; Q7-11). Blocks real data |
+| DR-3 | Separate deployable, cluster, network; separate token audiences; no core credentials; bridge mode | T-48 probe; harness post-check of the core's database and logs (P7-AC3) | **Tested**. Keys in the health key service since 7 Dec (S7-3); NetworkPolicies on k3s (S7-6) |
+| DR-4 | The account is linked to the record through the national eID (the bridge is its relying party; one national identity, one account; a refused attempt is in the record's patient's log). Before an emergency access the clinic sees the patient's name and year of birth and confirms; one check opens one access; every look-up is in the patient's log ([09](09-verified-link-identity-check-and-privacy-notice.md)) | `bridge.db.test.ts`; `unit.test.ts` (14 refused ID tokens); the harness (a second account refused; a wrong patient looked up and cancelled) | **Tested against the SIMULATED eID** (PR-1, PR-2). Still blocks real data: the real eID (Q7-11) and the clinical adviser's decision on what confirms a patient (Q7-5) |
 | DR-5 | Every access passes through one bridge function that writes the log; append-only, hash-chained, signed checkpoints; mirrored to the FHIR store | `bridge.db.test.ts` (every access and refusal, tamper detection); journeys | **Tested** |
 | DR-6 | Notices carry only the kind of event and a reference; shown in the health area, **not sent by SMS or e-mail** | Schema (fixed kinds); journeys | **Tested** |
-| DR-7 | Plain wording in three languages; the consent screen shows the clinician, the kinds and the end date; refusing changes nothing else; withdrawing is one step | Journeys in Arabic and French; axe-core in three languages | **Built**. Native-speaker and counsel review **not done**; no health privacy notice (PR-3, PR-4) |
+| DR-7 | Plain wording in three languages; the consent screen shows the clinician, the kinds and the end date; refusing changes nothing else; withdrawing is one step | Journeys in Arabic and French; axe-core in three languages | **Built**. A health privacy notice **as a draft**, not in force, linked from the consent form (PR-3, [09](09-verified-link-identity-check-and-privacy-notice.md) §3). Native-speaker and counsel review **not done** (PR-4) |
 | DR-8 | No cache: clinical records are never kept. Retention of the other records set when Q7-9 is answered | P7-AC3 tests | **Tested** for clinical records; retention **open** (PR-5) |
-| DR-9 | No export route (P7-SEC3); anomaly rules on refusals, emergency use and reads after revocation (P7-SEC4) | `check-health-cluster.sh`; `bridge.db.test.ts` | **Tested**. Rate limits **not built** (S7-5) |
+| DR-9 | No export route (P7-SEC3); anomaly rules on refusals, emergency use and reads after revocation (P7-SEC4) | `check-health-cluster.sh`; `bridge.db.test.ts` | **Tested**. Rate limits per client address at the health gateway and per person in the bridge, tested at the HTTP layer since 10 Dec (S7-5, S7-12; [08](08-key-service-gateway-monitoring-and-deployment.md) §2) |
 | DR-10 | "Prototype, synthetic data, not a health service" on every health screen (P7-RISK) | Journeys check it on the patient's and the clinic's page | **Tested** |
 | DR-11 | Default administrator refused, generated credentials; only the bridge reaches the store | Provisioning checks (P7-C1); T-48 probe (P7-C8) | **Tested** |
 
@@ -196,7 +196,7 @@ named in Art. 14) is for counsel to confirm.
 
 | Right | How (design) |
 |---|---|
-| Information | The consent screen (built). A health privacy notice in three languages: **not written** (PR-3) |
+| Information | The consent screen (built). A health privacy notice in three languages: **a draft** that is not in force, with the controller, basis, retention and rights left to counsel (PR-3) |
 | Access | The patient's access log and their consents and emergency accesses, with who, when, what and why (built, tested). The clinical record itself stays with its source |
 | Rectification | Clinical content: at the source, which owns it. Consents: by the patient (withdraw and give again) |
 | Withdrawal | One step, after a recent sign-in; effective at the next request, even while the FHIR store is down (built, tested) |
@@ -206,7 +206,7 @@ named in Art. 14) is for counsel to confirm.
 
 | Field | Content |
 |---|---|
-| Residual risk | **For the synthetic prototype: low**, as it processes no real person's data. **For real data: not acceptable yet.** DR-4 (wrong patient) stays at 2 × 3 = 6 until a verified link and an identity confirmation exist; DR-7 at 2 × 2 until the notice and the wording review; DR-8 open until a retention period is set. DR-1, DR-2, DR-3, DR-5, DR-6, DR-9 (without rate limits), DR-10 and DR-11 have tested measures; their residual likelihood is for the DPO or counsel to judge |
+| Residual risk | **For the synthetic prototype: low**, as it processes no real person's data. **For real data: not acceptable yet.** DR-4 (wrong patient) stays at 2 × 3 = 6 until the link through the real eID and the clinical adviser's identity confirmation exist (both are built and tested on the simulated eID only); DR-7 at 2 × 2 until counsel completes the notice and the wording is reviewed; DR-8 open until a retention period is set. DR-1, DR-2, DR-3, DR-5, DR-6, DR-9, DR-10 and DR-11 have tested measures; their residual likelihood is for the DPO or counsel to judge |
 | INPDP | Counsel, Tier H. No filing is made for the prototype, which processes no real data |
 | DPO or counsel opinion | None yet. The engineering self-review is [06](06-privacy-review.md) |
 | Decision | None. Phase 7 cannot be accepted, and no real data can be used, until counsel answers (P7-DEC1) |

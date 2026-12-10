@@ -1,5 +1,6 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { HEALTH_RESOURCE_TYPES, type HealthPolicyEngine, type PractitionerFacts } from '@civora/policies';
+import { EidUnavailable, type NationalEid, SimulatedEid } from './auth/eid';
 import type { Caller } from './auth/keycloak';
 import { recentlyAuthenticated } from './auth/keycloak';
 import type { OwnTokens, ScopedClaims } from './auth/own-tokens';
@@ -23,6 +24,14 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PRACTITIONER = /^PR-[0-9]{8}$/;
 const SYNTHETIC_NID = /^99[0-9]{6}$/;
 const PATIENT_CODE = /^[A-HJ-NP-Z2-9]{10}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A link attempt lasts ten minutes; an account may start five an hour (PR-1). */
+const LINK_ATTEMPT_SECONDS = 600;
+const LINK_ATTEMPTS_PER_HOUR = 5;
+/** An identity check is valid for one emergency access within ten minutes (PR-2). */
+const IDENTITY_CHECK_SECONDS = 600;
+const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
+const opaque = (): string => randomBytes(32).toString('base64url');
 
 export interface Clock { now(): Date }
 const systemClock: Clock = { now: () => new Date() };
@@ -54,7 +63,13 @@ export class HealthBridge {
     private readonly tokens: OwnTokens,
     private readonly keys: KeyService,
     private readonly clock: Clock = systemClock,
-  ) {}
+    eid?: NationalEid | null,
+  ) {
+    this.eid = eid !== undefined ? eid : cfg.eid ? new SimulatedEid(cfg.eid) : null;
+  }
+
+  /** The (SIMULATED) national eID for verified links (PR-1); null when the cell has none. */
+  private readonly eid: NationalEid | null;
 
   // ---------------------------------------------------------------- patients (citizens realm)
 
@@ -80,20 +95,100 @@ export class HealthBridge {
 
   async me(c: Caller): Promise<Record<string, unknown>> {
     this.requireCitizen(c);
-    const patient = await this.repo.linkFor(c.issuer, c.subject);
-    return { linked: !!patient, syntheticLinks: this.cfg.syntheticLinks, source: this.source.label };
+    const link = await this.repo.linkOf(c.issuer, c.subject);
+    return {
+      linked: !!link,
+      link: link ? { method: link.method, loa: link.loa, authenticatedAt: link.authenticatedAt?.toISOString() ?? null, linkedAt: link.createdAt.toISOString() } : null,
+      eidLinks: !!this.eid, syntheticLinks: this.cfg.syntheticLinks, source: this.source.label,
+    };
   }
 
   /** Dev and test only (P7-DEC1): links the account to the synthetic record with this synthetic national id. */
-  async linkSynthetic(c: Caller, body: unknown): Promise<Record<string, unknown>> {
+  async linkSynthetic(c: Caller, body: unknown, requestId: string | null = null): Promise<Record<string, unknown>> {
     this.requireCitizen(c);
     if (!this.cfg.syntheticLinks) throw new Problem(404, 'not-found');
     const nid = (body as { nationalId?: unknown })?.nationalId;
     if (typeof nid !== 'string' || !SYNTHETIC_NID.test(nid)) throw new Problem(400, 'synthetic-national-id-required');
     const patient = await this.source.findPatientByNationalId(nid);
     if (!patient) throw new Problem(404, 'no-synthetic-record');
-    if (!(await this.repo.createLink(randomUUID(), c.issuer, c.subject, patient))) throw new Problem(409, 'already-linked');
-    return { linked: true };
+    const r = await this.repo.tx(async (q) => {
+      const out = await this.repo.createLink(q, { id: randomUUID(), issuer: c.issuer, subject: c.subject, patient, method: 'synthetic' });
+      if (out === 'linked') await this.repo.append(q, { patient, actorKind: 'patient', actorId: c.subject, action: 'account-linked', outcome: 'allowed', reason: 'synthetic', requestId });
+      return out;
+    });
+    if (r !== 'linked') throw new Problem(409, 'already-linked');
+    return { linked: true, method: 'synthetic' };
+  }
+
+  /**
+   * PR-1, step 1: starts linking this account through the (SIMULATED) national eID. The browser goes to the eID for a
+   * fresh authentication and comes back to the web app's callback with a code and the state; the attempt belongs to
+   * this account, lasts ten minutes and is used once.
+   */
+  async startEidLink(c: Caller, body: unknown): Promise<Record<string, unknown>> {
+    this.requireCitizen(c);
+    if (!this.eid) throw new Problem(404, 'not-found');
+    const locale = (body as { locale?: unknown } | undefined)?.locale;
+    if (locale !== undefined && (typeof locale !== 'string' || !/^(ar|fr|en)$/.test(locale))) throw new Problem(400, 'invalid-locale');
+    if (await this.repo.linkFor(c.issuer, c.subject)) throw new Problem(409, 'already-linked');
+    const state = opaque();
+    const nonce = opaque();
+    const codeVerifier = opaque();
+    const id = randomUUID();
+    const now = this.clock.now();
+    const expiresAt = new Date(now.getTime() + LINK_ATTEMPT_SECONDS * 1000);
+    const started = await this.repo.startLinkAttempt({ id, issuer: c.issuer, subject: c.subject, stateHash: sha256hex(state), nonce, codeVerifier, at: now, expiresAt },
+      LINK_ATTEMPTS_PER_HOUR);
+    if (!started) throw new Problem(429, 'too-many-link-attempts', { 'retry-after': '3600' });
+    return {
+      id, status: 'pending', expiresAt: expiresAt.toISOString(),
+      authorizationUrl: this.eid.authorizationUrl({ state, nonce, codeChallenge: createHash('sha256').update(codeVerifier).digest('base64url'),
+        locale: typeof locale === 'string' ? locale : undefined }),
+    };
+  }
+
+  /**
+   * PR-1, step 2: the web app sends the code and state the eID returned. The bridge verifies the eID's signed answer,
+   * asks the record source for the record of that national identifier, and links the account to it. The identifier is
+   * kept only as a keyed digest; it is never logged or returned. One record, and one national identity, per account.
+   */
+  async completeEidLink(c: Caller, attemptId: string, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
+    this.requireCitizen(c);
+    if (!this.eid) throw new Problem(404, 'not-found');
+    const b = (body ?? {}) as { code?: unknown; state?: unknown };
+    if (!UUID_RE.test(attemptId) || typeof b.code !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,2048}$/.test(b.code)
+      || typeof b.state !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(b.state)) throw new Problem(400, 'code-and-state-required');
+    const claimed = await this.repo.claimLinkAttempt(attemptId, c.issuer, c.subject, sha256hex(b.state), this.clock.now());
+    // No such open attempt of this account, the wrong state, used or expired: not distinguished.
+    if (!claimed) throw new Problem(404, 'no-such-link-attempt');
+    let identity;
+    try {
+      identity = await this.eid.complete({ code: b.code, codeVerifier: claimed.codeVerifier, nonce: claimed.nonce });
+    } catch (e) {
+      const outcome = e instanceof EidUnavailable ? 'eid-unavailable' : 'eid-rejected';
+      await this.repo.setLinkOutcome(this.repo.pool, attemptId, outcome);
+      throw new Problem(outcome === 'eid-unavailable' ? 503 : 422, outcome);
+    }
+    const patient = await this.source.findPatientByNationalId(identity.nationalId);
+    if (!patient) {
+      await this.repo.setLinkOutcome(this.repo.pool, attemptId, 'no-record');
+      throw new Problem(404, 'no-record');
+    }
+    // A keyed digest (the health code key, with its own purpose prefix): never the identifier itself.
+    const nidDigest = await this.keys.codeHash(`national-id-link\0${identity.nationalId}`);
+    const out = await this.repo.tx(async (q) => {
+      const r = await this.repo.createLink(q, { id: randomUUID(), issuer: c.issuer, subject: c.subject, patient, method: 'eid-simulated',
+        eid: { loa: identity.loa, authenticatedAt: identity.authenticatedAt, nidDigest } });
+      await this.repo.setLinkOutcome(q, attemptId, r);
+      // The record's patient sees the link, and also a refused attempt to link their identity to another account.
+      if (r !== 'already-linked') {
+        await this.repo.append(q, { patient, actorKind: 'patient', actorId: c.subject, action: 'account-linked', outcome: r === 'linked' ? 'allowed' : 'refused',
+          reason: r === 'linked' ? 'eid-simulated' : r, requestId });
+      }
+      return r;
+    });
+    if (out !== 'linked') throw new Problem(409, out);
+    return { linked: true, method: 'eid-simulated', loa: identity.loa, authenticatedAt: identity.authenticatedAt.toISOString() };
   }
 
   async practitioner(c: Caller, id: string): Promise<Record<string, unknown>> {
@@ -284,17 +379,64 @@ export class HealthBridge {
       scope: types.map((t) => `patient/${t}.rs`).join(' '), patient: grant.source_patient_id, purpose: 'TREAT', fhirBase: this.tokens.fhirBase };
   }
 
-  /** J6 step 6: emergency access with a justification; the emergency dataset only; notices; review within 72 h. */
-  async emergencyAccess(c: Caller, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
+  /**
+   * PR-2, before an emergency access: the clinic types the national identifier and is shown the patient's name and
+   * year of birth, to confirm it has the right person before any health data is opened (DPIA B6). The look-up is in the
+   * patient's log; a clinician who looks up identities without opening emergency accesses is shown to the supervising
+   * authority. The answer is an identity check that one emergency access may then use, within ten minutes.
+   */
+  async emergencyIdentityCheck(c: Caller, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
     const who = this.clinician(c);
-    const b = (body ?? {}) as { nationalId?: unknown; justification?: unknown };
-    if (typeof b.nationalId !== 'string' || !SYNTHETIC_NID.test(b.nationalId)) throw new Problem(400, 'synthetic-national-id-required');
-    const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
-    if (justification.length > 1000) throw new Problem(400, 'justification-too-long');
-    const patient = await this.source.findPatientByNationalId(b.nationalId);
-    if (!patient) throw new Problem(404, 'unknown-patient');
+    const nid = (body as { nationalId?: unknown } | undefined)?.nationalId;
+    if (typeof nid !== 'string' || !SYNTHETIC_NID.test(nid)) throw new Problem(400, 'synthetic-national-id-required');
+    const found = await this.source.identify(nid);
+    if (!found) throw new Problem(404, 'unknown-patient');
     const facts = await this.facts(who);
     const now = this.clock.now();
+    // The precondition of the emergency access itself (an active licence, the clinician role); the justification comes next.
+    const d = this.policy.breakGlassDecision({ practitioner: facts, patient: found.patient, justificationGiven: true });
+    if (!d.allowed) {
+      const reason = facts.licenceActive ? 'policy' : 'licence';
+      await this.repo.tx(async (q) => {
+        await this.repo.append(q, { patient: found.patient, actorKind: 'practitioner', actorId: who.id, clinic: who.clinic, action: 'identity-shown', purpose: 'ETREAT',
+          outcome: 'refused', reason, requestId });
+        await this.afterRefusal(q, who.id, null);
+      });
+      throw new Problem(403, reason);
+    }
+    const id = randomUUID();
+    const expiresAt = new Date(now.getTime() + IDENTITY_CHECK_SECONDS * 1000);
+    await this.repo.tx(async (q) => {
+      await this.repo.insertIdentityCheck(q, { id, practitionerId: who.id, clinic: who.clinic, patient: found.patient, at: now, expiresAt });
+      await this.repo.append(q, { patient: found.patient, actorKind: 'practitioner', actorId: who.id, clinic: who.clinic, action: 'identity-shown', purpose: 'ETREAT',
+        outcome: 'allowed', requestId });
+      const since = new Date(now.getTime() - 3600_000);
+      const unused = await this.repo.unusedIdentityChecks(q, who.id, since);
+      if (unused >= 5 && !(await this.repo.hasAnomaly(q, 'identity-lookup-burst', who.id, since))) {
+        const aid = randomUUID();
+        await this.repo.insertAnomaly(q, { id: aid, rule: 'identity-lookup-burst', practitionerId: who.id, refId: id, details: { lookupsWithoutEmergencyAccessInLastHour: unused }, at: now });
+        await this.repo.insertNotice(q, { id: randomUUID(), recipient: 'supervisor', patient: null, kind: 'anomaly', refId: aid, at: now });
+      }
+    });
+    return { identityCheckId: id, name: found.name, birthYear: found.birthYear, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * J6 step 6: emergency access with a justification, for the patient the clinic confirmed (an identity check, PR-2);
+   * the emergency dataset only; notices; review within 72 h.
+   */
+  async emergencyAccess(c: Caller, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
+    const who = this.clinician(c);
+    const b = (body ?? {}) as { identityCheckId?: unknown; justification?: unknown };
+    if (typeof b.identityCheckId !== 'string' || !UUID_RE.test(b.identityCheckId)) throw new Problem(400, 'identity-check-required');
+    const checkId = b.identityCheckId;
+    const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
+    if (justification.length > 1000) throw new Problem(400, 'justification-too-long');
+    const now = this.clock.now();
+    // An identity check of this clinician at this clinic, unused and unexpired (not distinguished).
+    const patient = await this.repo.identityCheckFor(this.repo.pool, checkId, who.id, who.clinic, now);
+    if (!patient) throw new Problem(404, 'identity-check-not-found');
+    const facts = await this.facts(who);
     const d = this.policy.breakGlassDecision({ practitioner: facts, patient, justificationGiven: justification.length >= 20 });
     if (!d.allowed) {
       const reason = !facts.licenceActive ? 'licence' : justification.length < 20 ? 'justification-required' : 'policy';
@@ -311,11 +453,14 @@ export class HealthBridge {
     const token = await this.tokens.issueScoped({ jti, practitionerId: who.id, clientId: who.clientId, patient, resourceTypes: EMERGENCY_TYPES, purpose: 'ETREAT', expiresAt, jkt: c.jkt }, now);
     const sealed = await this.keys.seal(justification, `break_glass_event.justification:${id}`);
     await this.repo.tx(async (q) => {
+      // The check is used here, once: a second emergency access needs a new look-up.
+      if (!(await this.repo.identityCheckFor(q, checkId, who.id, who.clinic, now))) throw new Problem(409, 'identity-check-used');
       await this.repo.insertBreakGlass(q, { id, practitioner_id: who.id, clinic_tenant: who.clinic, client_id: who.clientId, source_patient_id: patient,
         justification: sealed, resource_types: EMERGENCY_TYPES,
         started_at: now, expires_at: expiresAt, supervisor_notified_at: now, patient_notified_at: now, review_due_at: reviewDueAt });
       await this.repo.insertToken(q, { id: jti, kind: 'emergency', grant_id: null, break_glass_id: id, practitioner_id: who.id, clinic_tenant: who.clinic, client_id: who.clientId,
         source_patient_id: patient, resource_types: EMERGENCY_TYPES, purpose: 'ETREAT', issued_at: now, expires_at: expiresAt });
+      await this.repo.useIdentityCheck(q, checkId, id);
       await this.repo.insertAccessRequest(q, { id: randomUUID(), practitionerId: who.id, clinic: who.clinic, clientId: who.clientId, patient, purpose: 'ETREAT',
         resourceTypes: EMERGENCY_TYPES, outcome: 'granted', refusal: null, grantId: null, tokenId: jti, at: now });
       await this.repo.append(q, { patient, actorKind: 'practitioner', actorId: who.id, clinic: who.clinic, action: 'emergency-access-opened', purpose: 'ETREAT', outcome: 'allowed',

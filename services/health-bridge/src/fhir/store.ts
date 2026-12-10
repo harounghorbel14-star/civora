@@ -97,7 +97,7 @@ export class MedplumStore implements FhirStore {
     const res = await this.fetchFn(`${this.base}/oauth2/token`, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'client_credentials', client_id: this.clientId, client_secret: this.secret }).toString(),
-      signal: AbortSignal.timeout(10_000),
+      redirect: 'error', signal: AbortSignal.timeout(10_000),
     });
     if (res.status !== 200) throw new FhirStoreError('FHIR store refused the bridge client', res.status);
     const j = (await res.json()) as { access_token: string; expires_in?: number };
@@ -108,7 +108,7 @@ export class MedplumStore implements FhirStore {
   private async call(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<Record<string, unknown>> {
     const res = await this.fetchFn(`${this.base}/fhir/R4/${path}`, {
       method, headers: { authorization: `Bearer ${await this.accessToken()}`, 'content-type': 'application/fhir+json', accept: 'application/fhir+json', ...extra },
-      body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+      body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10_000),
     });
     const text = await res.text();
     if (res.status >= 300) throw new FhirStoreError(`FHIR store answered ${res.status} to ${method} ${path.split('/')[0]}`, res.status);

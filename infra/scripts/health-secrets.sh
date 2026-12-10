@@ -29,5 +29,8 @@ rm -f .generated/health-signing.pem .generated/health-field.key
 printf %s "$HEALTH_GATEWAY_SECRET" > .generated/health-gateway.secret
 # Shared secret between the bridge and the SIMULATED record source.
 [ -s .generated/health-source.secret ] || rnd > .generated/health-source.secret
+# The bridge's own client at the SIMULATED national eID (finding PR-1; never the core's client, P7-C8): set on the
+# Keycloak client civora-health-eid by dev-cell-up.sh and by the realms test harness.
+[ -s .generated/health-eid-client.secret ] || printf %s "$(rnd)$(rnd)" > .generated/health-eid-client.secret
 # The containers run as UID 10001 (the bridge) and 100 (OpenBao) and must read them; the dev cell is local only.
-chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-gateway.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id
+chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-eid-client.secret .generated/health-gateway.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id

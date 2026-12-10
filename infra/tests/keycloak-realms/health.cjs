@@ -3,18 +3,24 @@
  * Phase 7 week 9 (P7-AC1; doc phase-7/02): journey J6 and its break-glass variant end to end, through the citizen web
  * app (APP_MODE=citizen with a health bridge) and the clinic demo app (APP_MODE=clinic), against the real realms and
  * the health cluster (Medplum, the bridge, the SIMULATED record source). Synthetic data only (decision P7-DEC1).
- *   J6: a citizen links their account to synthetic record 99000001, gives Dr Karim (PR-99000101) 24 hours of access to
+ *   J6: a citizen links their account to record 99000001 through the SIMULATED national eID (finding PR-1: a fresh
+ *       sign-in at the eID, the bridge's own client), gives Dr Karim (PR-99000101) 24 hours of access to
  *       allergies and prescriptions (step-up: a sign-in older than 30 s is asked again), passes the code shown once; the
  *       clinician asks for access with it and sees the allergies and medicines, not the conditions; the citizen sees the
  *       notice and the reads in the access log (hash chain verified); withdraws the consent; the clinic's next view
  *       says the access ended; the same code is refused afterwards.
- *   Break-glass: a citizen links record 99000004; Dr Leila (PR-99000102) opens an emergency access with a justification
- *       and sees the emergency dataset; the citizen is told at once and sees the justification; a member of the
+ *       Another account that proves the same identity at the eID is refused (the record is linked already), and the
+ *       first citizen sees that refused attempt in their access log.
+ *   Break-glass: a citizen links record 99000004 with a synthetic number (dev and test only); Dr Leila (PR-99000102)
+ *       looks up a patient and sees the name and year of birth only (finding PR-2), cancels when it is not the patient
+ *       in her care, looks up the right one, opens an emergency access with a justification and sees the emergency
+ *       dataset; each look-up is in that patient's access log; the citizen is told at once and sees the justification; a member of the
  *       supervising authority reviews it as justified (log integrity shown); the citizen sees the review.
  *   Refusals: a code given to another clinician; a code of the wrong form; a consent to a suspended licence; a clinician
  *       on the supervision page; a supervisor opening an emergency access; the clinic app has no citizen pages and the
  *       citizen app no clinic pages.
- *   axe-core (WCAG 2.2 A and AA) on the patient's pages, the clinic page and the supervision page in every language of
+ *   axe-core (WCAG 2.2 A and AA) on the patient's pages (with the draft privacy notice), the clinic page (with the
+ *   patient confirmation) and the supervision page in every language of
  *   the cell; no Content Security Policy violation.
  * Run by run.sh (WEB_URL, CLINIC_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR).
  */
@@ -22,7 +28,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
-const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp } = lib;
+const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp, pw, pageLanguage } = lib;
 
 const WEB = process.env.WEB_URL;
 const CLINIC = process.env.CLINIC_URL;
@@ -156,6 +162,39 @@ async function link(who, nid) {
   return send(who.x.page, '[data-testid=health-link]');
 }
 
+/** A synthetic identity at the SIMULATED national eID (sim-national-eid realm): a national number, substantial level. */
+async function eidIdentity(nid) {
+  const u = { username: `eid.health.${tag()}`, password: pw() };
+  await admin('POST', 'sim-national-eid/users', { username: u.username, enabled: true, attributes: { national_id: [nid], loa: ['substantial'] },
+    credentials: [{ type: 'password', value: u.password, temporary: false }] });
+  return u;
+}
+
+/**
+ * Links the citizen's account through the SIMULATED national eID (finding PR-1): the button on the health page, the
+ * sign-in at the eID (always asked again, prompt=login), back to the health page. Returns the notice and the eID page's language.
+ */
+async function eidLink(who, eidUser) {
+  const { page } = who.x;
+  const ready = await open(who, `${WEB}/${who.lang}/health`, '[data-testid=health-eid-link-form], [data-testid=health-consents-empty], [data-testid=health-consents]');
+  if (!ready || !(await visible(page, '[data-testid=health-eid-link-form]'))) return { notice: null, eidLang: null };
+  await Promise.all([page.waitForURL((u) => u.href.startsWith(KC), { timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=health-eid-link]').click()]);
+  await waitFor(() => visible(page, '#username'), 10000);
+  const eidLang = (await pageLanguage(page)).lang;
+  await page.locator('#username').fill(eidUser.username);
+  await page.locator('#password').fill(eidUser.password);
+  await Promise.all([page.waitForURL((u) => u.href.startsWith(WEB) && u.searchParams.has('notice'), { timeout: 20000 }).catch(() => undefined), submit(page)]);
+  return { notice: await waitFor(() => notice(page), 10000), eidLang };
+}
+
+/** The clinic's first step of an emergency access (finding PR-2): the patient looked up by their synthetic number. */
+async function lookUp(who, nid) {
+  const { page } = who.x;
+  if (!(await visible(page, '[data-testid=clinic-identity-form]'))) await open(who, `${CLINIC}/${who.lang}/clinic`, '[data-testid=clinic-identity-form]');
+  await page.locator('[data-testid=clinic-identity-form] #nationalId').fill(nid);
+  return send(page, '[data-testid=clinic-identity-check]');
+}
+
 /** The consent form: a licence number, kinds of record, a duration. */
 const grantForm = (who, licence, types, hours = '24') => async () => {
   const { page } = who.x;
@@ -196,14 +235,21 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     for (const m of [karim, leila, sup]) watch(m.x);
 
     // ------------------------------------------------------------------------------------------------ J6 (consent)
-    stamp(`[${L1}] J6: a citizen links the synthetic record ${J6_PATIENT} and gives Dr Karim access to allergies and prescriptions`);
+    stamp(`[${L1}] J6: a citizen links record ${J6_PATIENT} through the SIMULATED national eID and gives Dr Karim access to allergies and prescriptions`);
     const amira = await citizen(browser, L1);
     watch(amira.x);
     check(`[${L1}] the citizen is signed in to the web app (password and authenticator app)`, amira.ok);
-    let n = await link(amira, J6_PATIENT);
-    check(`[${L1}] the health area signs in to the health client silently and links the account to the synthetic record (healthLinked)`, n === 'healthLinked', String(n));
+    const amiraEid = await eidIdentity(J6_PATIENT);
+    const linked = await eidLink(amira, amiraEid);
+    let n = linked.notice;
+    check(`[${L1}] the health area signs in to the health client silently; the eID asks for a sign-in in ${L1}; the account is linked through the eID (healthEidLinked)`,
+      n === 'healthEidLinked' && linked.eidLang === L1, JSON.stringify(linked));
+    check(`[${L1}] the health page says how the account is linked (national eID, simulated)`, (await attr(amira.x.page, '[data-testid=health-link-method]', 'data-method')) === 'eid-simulated');
     check(`[${L1}] no consent yet`, await visible(amira.x.page, '[data-testid=health-consents-empty]'));
     check(`[${L1}] the health page says it is a prototype on synthetic data, not a health service (P7-RISK)`, await visible(amira.x.page, '[data-testid=health-synthetic]'));
+    check(`[${L1}] the consent form links the health privacy notice, marked as a draft not in force (finding PR-3)`, (await visible(amira.x.page, '[data-testid=health-grant-form] [data-testid=health-privacy-link]'))
+      && !!(await open(amira, `${WEB}/${L1}/health/privacy`, '[data-testid=health-privacy-draft]')) && (await visible(amira.x.page, '[data-testid=health-privacy-basis]')));
+    await open(amira, `${WEB}/${L1}/health`, '[data-testid=health-consents-empty]');
     const wait = amira.signedInAt + (STEP_UP + 2) * 1000 - Date.now();
     if (wait > 0) { info(`waiting ${Math.ceil(wait / 1000)} s so that the sign-in is older than the step-up limit (${STEP_UP} s)`); await sleep(wait); }
     let r = await withStepUp(amira, grantForm(amira, KARIM, ['AllergyIntolerance', 'MedicationRequest']), '[data-testid=health-grant]');
@@ -264,19 +310,37 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     check(`[${L1}] the code is refused after the withdrawal`, n !== 'clinicAccessGranted' && !(await visible(karim.x.page, '[data-testid=clinic-record]')), String(n));
 
     // ----------------------------------------------------------------------------------------------- break-glass
-    stamp(`[${L2}] break-glass: a citizen links record ${BG_PATIENT}; Dr Leila opens an emergency access with a justification`);
+    stamp(`[${L2}] break-glass: another account proving the identity of ${J6_PATIENT} at the eID is refused; it links record ${BG_PATIENT} instead`);
     const hedi = await citizen(browser, L2);
     watch(hedi.x);
+    n = (await eidLink(hedi, amiraEid)).notice;
+    check(`[${L2}] a record already linked to another account is not linked again (healthLinkedElsewhere)`, n === 'healthLinkedElsewhere', String(n));
+    await open(amira, `${WEB}/${L1}/health/access-log`, '[data-testid=health-log-entries]');
+    const links = await amira.x.page.locator('[data-testid=health-log-entries] tr[data-action=account-linked]').evaluateAll((rs) => rs.map((r) => r.getAttribute('data-outcome')));
+    check(`[${L1}] the first citizen's access log shows their link and the refused attempt of the other account`, links.includes('allowed') && links.includes('refused'), links.join(','));
+    stamp(`[${L2}] break-glass: Dr Leila looks the patient up, confirms, and opens an emergency access with a justification`);
     n = await link(hedi, BG_PATIENT);
     check(`[${L2}] the second citizen links the synthetic record ${BG_PATIENT} (healthLinked)`, n === 'healthLinked', String(n));
     check(`[${L2}] no emergency access yet`, await visible(hedi.x.page, '[data-testid=health-emergencies-empty]'));
-    await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-emergency-form]');
-    await leila.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill(BG_PATIENT);
+    await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-identity-form]');
+    check(`[${L2}] the emergency form asks for the patient first: no justification before a look-up`, !(await visible(leila.x.page, '[data-testid=clinic-emergency-form]')));
+    n = await lookUp(leila, '99000005');
+    const other = await text(leila.x.page, '[data-testid=clinic-identity-name]');
+    check(`[${L2}] the look-up shows the name and year of birth of the patient found (clinicIdentityShown), and nothing of the record`,
+      n === 'clinicIdentityShown' && /Nour/.test(other) && (await text(leila.x.page, '[data-testid=clinic-identity-birth-year]')).trim() === '2001'
+      && !(await visible(leila.x.page, '[data-testid=clinic-record]')), `${n} ${other}`);
+    n = await send(leila.x.page, '[data-testid=clinic-identity-cancel]');
+    check(`[${L2}] not the patient in her care: cancelled, nothing opened (clinicIdentityCancelled)`, n === 'clinicIdentityCancelled'
+      && (await visible(leila.x.page, '[data-testid=clinic-identity-form]')) && !(await visible(leila.x.page, '[data-testid=clinic-record]')), String(n));
+    n = await lookUp(leila, BG_PATIENT);
+    check(`[${L2}] the right patient: Hedi, born 1962`, n === 'clinicIdentityShown' && /Hedi/.test(await text(leila.x.page, '[data-testid=clinic-identity-name]'))
+      && (await text(leila.x.page, '[data-testid=clinic-identity-birth-year]')).trim() === '1962', String(n));
+    a11y.push(...await audit(leila.x.page, `${L2} clinic patient confirmation`));
     await leila.x.page.locator('#justification').fill('too short');
     await leila.x.page.locator('[data-testid=clinic-emergency-form]').evaluate((f) => { f.noValidate = true; });
     n = await send(leila.x.page, '[data-testid=clinic-emergency]');
-    check(`[${L2}] a justification under 20 characters is refused by the server (clinicJustification)`, n === 'clinicJustification', String(n));
-    await leila.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill(BG_PATIENT);
+    check(`[${L2}] a justification under 20 characters is refused by the server (clinicJustification); the confirmed patient is kept`,
+      n === 'clinicJustification' && (await visible(leila.x.page, '[data-testid=clinic-identity]')), String(n));
     await leila.x.page.locator('#justification').fill(JUSTIFICATION);
     n = await send(leila.x.page, '[data-testid=clinic-emergency]');
     check(`[${L2}] emergency access opened (clinicEmergencyOpened), purpose ETREAT, review date shown`, n === 'clinicEmergencyOpened'
@@ -304,13 +368,15 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
       n = await send(sup.x.page, `[data-testid=review-submit-${itemId}]`);
       check(`[${L2}] reviewed as justified (clinicReviewed)`, n === 'clinicReviewed', String(n));
     }
-    await open(sup, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-emergency-form]');
-    await sup.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill('99000005');
-    await sup.x.page.locator('#justification').fill(JUSTIFICATION);
-    n = await send(sup.x.page, '[data-testid=clinic-emergency]');
-    check(`[${L2}] a supervisor cannot open an emergency access (clinicNotClinician)`, n === 'clinicNotClinician', String(n));
+    await open(sup, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-identity-form]');
+    n = await lookUp(sup, '99000005');
+    check(`[${L2}] a supervisor cannot look a patient up for an emergency access (clinicNotClinician)`, n === 'clinicNotClinician' && !(await visible(sup.x.page, '[data-testid=clinic-identity]')), String(n));
     await open(hedi, `${WEB}/${L2}/health`, `[data-testid=emergency-${LEILA}]`);
     const hkinds2 = await hedi.x.page.locator('[data-testid=health-notices] li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-kind')));
+    await open(hedi, `${WEB}/${L2}/health/access-log`, '[data-testid=health-log-entries]');
+    const shown = await hedi.x.page.locator('[data-testid=health-log-entries] tr[data-action=identity-shown]').evaluateAll((rs) => rs.map((r) => `${r.getAttribute('data-actor')}:${r.getAttribute('data-outcome')}`));
+    check(`[${L2}] the patient's access log shows Dr Leila's look-up of their identity before the emergency access`, shown.includes(`${LEILA}:allowed`), shown.join(','));
+    await open(hedi, `${WEB}/${L2}/health`, `[data-testid=emergency-${LEILA}]`);
     check(`[${L2}] the citizen sees the review (reviewed, notice review-done)`, (await attr(hedi.x.page, `[data-testid=emergency-${LEILA}]`, 'data-reviewed')) === 'yes' && hkinds2.includes('review-done'), hkinds2.join(','));
 
     // --------------------------------------------------------------------------------------- separation of the apps
@@ -328,6 +394,8 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
       else a11y.push(`${lang} health: page not shown`);
       if (await open(amira, `${WEB}/${lang}/health/access-log`, '[data-testid=health-log-entries]')) a11y.push(...await audit(amira.x.page, `${lang} access log`));
       else a11y.push(`${lang} access log: page not shown`);
+      if (await open(amira, `${WEB}/${lang}/health/privacy`, '[data-testid=health-privacy-draft]')) a11y.push(...await audit(amira.x.page, `${lang} privacy notice`));
+      else a11y.push(`${lang} privacy notice: page not shown`);
       if (await open(hedi, `${WEB}/${lang}/health`, '[data-testid=health-emergencies]')) a11y.push(...await audit(hedi.x.page, `${lang} health (emergency)`));
       else a11y.push(`${lang} health (emergency): page not shown`);
       if (await open(leila, `${CLINIC}/${lang}/clinic`, '[data-testid=clinic-record]')) a11y.push(...await audit(leila.x.page, `${lang} clinic`));

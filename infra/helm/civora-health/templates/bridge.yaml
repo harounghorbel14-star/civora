@@ -81,6 +81,18 @@ spec:
             {{- if .Values.bridge.syntheticLinks }}
             - { name: SYNTHETIC_LINKS, value: "on" }
             {{- end }}
+            {{- with .Values.bridge.eid }}
+            {{- if .enabled }}
+            - { name: EID_ISSUER, value: {{ .issuer | quote }} }
+            {{- if .internalUrl }}
+            - { name: EID_INTERNAL_URL, value: {{ .internalUrl | quote }} }
+            {{- end }}
+            - { name: EID_CLIENT_ID, value: {{ .clientId | quote }} }
+            - { name: EID_CLIENT_SECRET_FILE, value: /run/secrets/civora-health/eid/client-secret }
+            - { name: EID_REDIRECT_URI, value: {{ .redirectUri | quote }} }
+            - { name: EID_MAX_AUTH_AGE_SECONDS, value: {{ .maxAuthAgeSeconds | quote }} }
+            {{- end }}
+            {{- end }}
             {{- include "civora-health.caEnv" . | nindent 12 }}
           startupProbe:
             httpGet: { path: /health/live, port: api }
@@ -106,6 +118,9 @@ spec:
             {{- if .Values.bridge.oidc.localJwksSecret }}
             - { name: oidc, mountPath: /run/secrets/civora-health/oidc, readOnly: true }
             {{- end }}
+            {{- if .Values.bridge.eid.enabled }}
+            - { name: eid, mountPath: /run/secrets/civora-health/eid, readOnly: true }
+            {{- end }}
             {{- include "civora-health.caMount" . | nindent 12 }}
       volumes:
         - name: tmp
@@ -123,6 +138,10 @@ spec:
         {{- if .Values.bridge.oidc.localJwksSecret }}
         - name: oidc
           secret: { secretName: {{ .Values.bridge.oidc.localJwksSecret }}, items: [{ key: jwks.json, path: jwks.json }], defaultMode: 0440 }
+        {{- end }}
+        {{- if .Values.bridge.eid.enabled }}
+        - name: eid
+          secret: { secretName: {{ .Values.secrets.eid }}, items: [{ key: client-secret, path: client-secret }], defaultMode: 0440 }
         {{- end }}
         {{- include "civora-health.caVolume" . | nindent 8 }}
       {{- include "civora-health.placement" . | nindent 6 }}
