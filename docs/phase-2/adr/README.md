@@ -16,7 +16,7 @@
 | [ADR-004](ADR-004-country-cell-deployment-model.md) | Country-cell deployment model; no cross-cell data flows | Phase 0 | R-5, D9 |
 | [ADR-005](ADR-005-keycloak-identity-broker.md) | Keycloak as identity broker; passkeys first; SMS OTP fallback only | Phase 0 | O-A2 |
 | [ADR-006](ADR-006-policy-engine-for-abac.md) | Policy engine for ABAC: Cedar (OPA evaluated) | Phase 0 | O-A7 |
-| [ADR-007](ADR-007-fhir-server-choice-deferred.md) | FHIR server choice — deferred to Phase 7 | Phase 0 | R-3 (health domain boundary only) |
+| [ADR-007](ADR-007-fhir-server-choice-deferred.md) | FHIR server choice — deferred to Phase 7. **Amended 5 Dec 2026: Medplum, approved by the founder (P7-DEC2) under eight conditions P7-C1–C8** | Phase 0 | R-3 (health domain boundary only) |
 | [ADR-008](ADR-008-outbox-and-bullmq.md) | Transactional outbox + BullMQ; broker abstraction | Phase 0 | O-A4 |
 | [ADR-009](ADR-009-verifiable-credentials-standards.md) | Verifiable credentials: W3C VC 2.0, SD-JWT VC, OpenID4VCI/VP; ISO mDL for licences | Phase 0 | Division D (Identity), Phase 4 |
 | [ADR-010](ADR-010-rag-assistant-and-model-gateway.md) | RAG-only assistant with citation enforcement; model gateway with location policy | Phase 0 | Division E; D10 |
@@ -42,4 +42,6 @@
 | [ADR-030](ADR-030-api-gateway-apache-apisix.md) | Edge API gateway and Kubernetes ingress: Apache APISIX (replaces the retired community ingress-nginx; amends Phase 0 §8 only if approved) | New (20 Nov 2026) | O-D6, O-AC1, R-2; Phase 0 §8 gateway row |
 
 **Design-only ADRs (nothing built before their phase):** ADR-007 (Phase 7), ADR-009 (Phase 4), ADR-010 and ADR-026 (Phase 10).
+
+**Amendments approved after 21 Nov 2026:** ADR-007, 5 Dec 2026, decision P7-DEC2 (the founder): Medplum as the Phase 7 FHIR server, under conditions P7-C1 to P7-C8, which are Phase 7 implementation and acceptance requirements.
 

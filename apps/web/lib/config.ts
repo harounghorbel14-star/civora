@@ -17,8 +17,17 @@ export interface WebConfig {
   clientKeyPem: string;
   /** Key id of that key in the client's key set (OIDC_CLIENT_KEY_ID). */
   clientKeyId: string;
-  /** civora-core as this server reaches it. */
+  /** civora-core as this server reaches it ('' in clinic mode, which never calls the core: P7-C8). */
   coreUrl: string;
+  /**
+   * The health bridge (Phase 7) as this server reaches it (HEALTH_URL), or null when this deployment has no health
+   * pages. Required in clinic mode. The core is never given this address (P7-C8).
+   */
+  healthUrl: string | null;
+  /** The health client of the citizens realm (HEALTH_CLIENT_ID, default civora-health-web): tokens for the bridge only. */
+  healthClientId: string;
+  /** Where the sign-in comes back to; set on the derived configuration of the health client (/auth/health/callback). */
+  redirectPath?: string;
   /** Cookies marked Secure (https, or localhost, which browsers treat as a secure context). */
   secureCookies: boolean;
   /** __Host- prefix on cookie names (https only). */
@@ -30,9 +39,11 @@ export interface WebConfig {
    * staff (staff realm, its own client) with the verifier pages (P4-D3; doc phase-4/09). `editor`: deployed for the
    * cell operator's staff (staff realm) with the editors' screens of the services directory (P5-D2; doc phase-5/07).
    * `workspace`: deployed for an institution's officers and supervisors (staff realm) with the Workspace: queues, cases,
-   * dashboards and alerts (P6-D1; doc phase-6/07).
+   * dashboards and alerts (P6-D1; doc phase-6/07). `clinic`: the clinic demo app of the health prototype (P7-D6,
+   * staff realm, client civora-clinic, synthetic data only): access requests, the record view, emergency access and
+   * supervision; it talks to the health bridge only, never to the core (P7-C8).
    */
-  appMode: 'citizen' | 'verifier' | 'editor' | 'workspace';
+  appMode: 'citizen' | 'verifier' | 'editor' | 'workspace' | 'clinic';
   /** The institution's registered verifier (VERIFIER_CLIENT_ID); required in verifier mode. */
   verifierClientId: string | null;
   /** Issuers whose credentials citizens can add to their wallet from this app (WALLET_ISSUERS, slugs, comma separated). */
@@ -64,7 +75,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
   };
   const appOrigin = need('APP_ORIGIN');
   const issuer = need('OIDC_ISSUER');
-  const coreUrl = need('CORE_URL');
+  const clinic = env.APP_MODE === 'clinic';
+  if (clinic && env.CORE_URL) throw new Error('CORE_URL must not be set when APP_MODE=clinic (the clinic app has no route to the core, P7-C8)');
+  const coreUrl = clinic ? '' : need('CORE_URL');
+  const healthUrl = env.HEALTH_URL ? env.HEALTH_URL.replace(/\/$/, '') : null;
+  if (clinic && !healthUrl) throw new Error('HEALTH_URL is required when APP_MODE=clinic');
+  if (healthUrl) {
+    const u = new URL(healthUrl);
+    if (u.origin !== healthUrl) throw new Error('HEALTH_URL must be an origin (scheme, host, optional port), no path');
+    if (u.protocol !== 'https:' && !(devOrTest(env) && u.protocol === 'http:')) throw new Error('HEALTH_URL must use https (http only in dev and test)');
+  }
+  const healthClientId = env.HEALTH_CLIENT_ID ?? 'civora-health-web';
+  if (!/^[a-z0-9][a-z0-9-]{2,62}$/.test(healthClientId)) throw new Error('HEALTH_CLIENT_ID: a client id');
   const app = new URL(appOrigin);
   if (app.origin !== appOrigin) throw new Error('APP_ORIGIN must be an origin (scheme, host, optional port), no path');
   for (const [name, value] of [['APP_ORIGIN', appOrigin], ['OIDC_ISSUER', issuer]] as const) {
@@ -80,6 +102,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
     clientKeyPem,
     clientKeyId: env.OIDC_CLIENT_KEY_ID ?? 'civora-web-1',
     coreUrl,
+    healthUrl,
+    healthClientId,
     secureCookies: app.protocol === 'https:' || isLocal(app),
     hostPrefix: app.protocol === 'https:',
     sessionIdleSeconds: idle,
@@ -91,7 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 'verifierClientId' | 'walletIssuers'> {
   const mode = env.APP_MODE ?? 'citizen';
-  if (mode !== 'citizen' && mode !== 'verifier' && mode !== 'editor' && mode !== 'workspace') throw new Error('APP_MODE: citizen, verifier, editor or workspace');
+  if (mode !== 'citizen' && mode !== 'verifier' && mode !== 'editor' && mode !== 'workspace' && mode !== 'clinic') throw new Error('APP_MODE: citizen, verifier, editor, workspace or clinic');
   const verifierClientId = (env.VERIFIER_CLIENT_ID ?? '').trim() || null;
   if (mode === 'verifier' && !verifierClientId) throw new Error('VERIFIER_CLIENT_ID is required when APP_MODE=verifier');
   if (verifierClientId && !/^[a-z0-9][a-z0-9.-]{2,252}$/.test(verifierClientId)) throw new Error('VERIFIER_CLIENT_ID: a registered verifier client identifier');

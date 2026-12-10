@@ -1,0 +1,346 @@
+'use strict';
+/**
+ * Phase 7 week 9 (P7-AC1; doc phase-7/02): journey J6 and its break-glass variant end to end, through the citizen web
+ * app (APP_MODE=citizen with a health bridge) and the clinic demo app (APP_MODE=clinic), against the real realms and
+ * the health cluster (Medplum, the bridge, the SIMULATED record source). Synthetic data only (decision P7-DEC1).
+ *   J6: a citizen links their account to synthetic record 99000001, gives Dr Karim (PR-99000101) 24 hours of access to
+ *       allergies and prescriptions (step-up: a sign-in older than 30 s is asked again), passes the code shown once; the
+ *       clinician asks for access with it and sees the allergies and medicines, not the conditions; the citizen sees the
+ *       notice and the reads in the access log (hash chain verified); withdraws the consent; the clinic's next view
+ *       says the access ended; the same code is refused afterwards.
+ *   Break-glass: a citizen links record 99000004; Dr Leila (PR-99000102) opens an emergency access with a justification
+ *       and sees the emergency dataset; the citizen is told at once and sees the justification; a member of the
+ *       supervising authority reviews it as justified (log integrity shown); the citizen sees the review.
+ *   Refusals: a code given to another clinician; a code of the wrong form; a consent to a suspended licence; a clinician
+ *       on the supervision page; a supervisor opening an emergency access; the clinic app has no citizen pages and the
+ *       citizen app no clinic pages.
+ *   axe-core (WCAG 2.2 A and AA) on the patient's pages, the clinic page and the supervision page in every language of
+ *   the cell; no Content Security Policy violation.
+ * Run by run.sh (WEB_URL, CLINIC_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR).
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const lib = require('./lib.cjs');
+const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp } = lib;
+
+const WEB = process.env.WEB_URL;
+const CLINIC = process.env.CLINIC_URL;
+const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
+// Synthetic tenants of the staff realm: a clinic, and the supervising authority the bridge is configured with (Q7-6).
+const CLINIC_TENANT = 'c1a1c000-0000-4000-8000-000000000071';
+const SUPERVISOR_TENANT = '7a1d0000-0000-4000-8000-000000000007';
+const KARIM = 'PR-99000101';
+const LEILA = 'PR-99000102';
+const SAMI = 'PR-99000103'; // licence suspended in the synthetic register
+const J6_PATIENT = '99000001';
+const BG_PATIENT = '99000004';
+const JUSTIFICATION = 'Unconscious patient brought in by ambulance, no relative present (synthetic test)';
+const STEP_UP = Number(process.env.STEP_UP_MAX_AGE_SECONDS || 30);
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
+const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
+const attr = (page, sel, name) => page.locator(sel).first().getAttribute(name).catch(() => null);
+const text = (page, sel) => page.locator(sel).first().innerText().catch(() => '');
+
+/** The apps' callbacks registered on their clients (deployment settings, like the production URLs). */
+async function registerApps() {
+  const add = async (realm, clientId, uri) => {
+    const c = (await admin('GET', `${realm}/clients?clientId=${clientId}`))[0];
+    await admin('PUT', `${realm}/clients/${c.id}`, { ...c, redirectUris: [...new Set([...c.redirectUris, uri])] });
+  };
+  await add('civora-citizens', 'civora-web', `${WEB}/auth/callback`);
+  await add('civora-citizens', 'civora-health-web', `${WEB}/auth/health/callback`);
+  await add('civora-staff', 'civora-clinic', `${CLINIC}/auth/callback`);
+}
+
+/** A staff account made by the cell operator (attributes and realm roles), activated with a security key first. */
+async function staff(browser, kind, attributes, roles) {
+  const email = `health.${kind}.${tag()}@example.invalid`;
+  const id = await admin('POST', 'civora-staff/users', { username: email, email, enabled: true, attributes });
+  for (const r of roles) await admin('POST', `civora-staff/users/${id}/role-mappings/realm`, [await admin('GET', `civora-staff/roles/${r}`)]);
+  await admin('PUT', `civora-staff/users/${id}/execute-actions-email?lifespan=3600&client_id=civora-workspace&redirect_uri=${encodeURIComponent(WS_CB)}`,
+    ['VERIFY_EMAIL', 'webauthn-register', 'UPDATE_PASSWORD']);
+  const x = await newContext(browser, 'fr');
+  await addAuthenticator(x.page, 'usb');
+  const act = await activate(x.page, (await activationMail(email)).link);
+  return { email, password: act.password, seen: act.seen, x };
+}
+
+/** Answers Keycloak's sign-in pages (password, authenticator app code, security key) until the browser leaves them. */
+async function keycloak(page, who, ms = 30000) {
+  const until = Date.now() + ms;
+  const done = new Set();
+  while (Date.now() < until && page.url().startsWith(KC)) {
+    if (!done.has('password') && await visible(page, '#password')) {
+      if (await visible(page, '#username')) await page.locator('#username').fill(who.email);
+      await page.locator('#password').fill(who.password);
+      done.add('password');
+      await submit(page);
+    } else if (!done.has('otp') && who.secret && await visible(page, '#otp')) {
+      await page.locator('#otp').fill(await freshTotp(who.secret));
+      done.add('otp');
+      await submit(page);
+    } else if (!done.has('key') && await visible(page, '#authenticateWebAuthnButton')) {
+      done.add('key');
+      await page.locator('#authenticateWebAuthnButton').click();
+    } else await sleep(250);
+  }
+  return !page.url().startsWith(KC);
+}
+
+/** Opens a page of one of the apps; signs in on Keycloak's pages when sent there; waits for `ready`. */
+async function open(who, url, ready) {
+  const { page } = who.x;
+  const res = await page.goto(url);
+  await waitFor(async () => page.url().startsWith(KC) || (await visible(page, ready)), 8000);
+  if (page.url().startsWith(KC)) await keycloak(page, who);
+  return (await waitFor(() => visible(page, ready), 20000)) ? (res ?? true) : null;
+}
+
+/** A citizen registered through the core, with an authenticator app, signed in to the citizen web app. */
+async function citizen(browser, lang) {
+  const email = `health.${lang}.${tag()}@example.invalid`;
+  await core(undefined, '/v1/registrations', json('POST', { email, locale: PACK[lang] }));
+  const x = await newContext(browser, lang);
+  const act = await activate(x.page, (await activationMail(email)).link);
+  const who = { email, password: act.password, secret: act.secret, x, lang };
+  await x.page.goto(`${WEB}/${lang}`);
+  await x.page.locator('[data-testid=sign-in]').first().click();
+  await waitFor(() => x.page.url().startsWith(KC), 10000);
+  await keycloak(x.page, who);
+  who.signedInAt = Date.now();
+  who.ok = await waitFor(() => visible(x.page, '[data-testid=sign-out]'), 15000);
+  return who;
+}
+
+/**
+ * Submits a form of the page (server action, post/redirect/get) and returns the notice it leads to. The notice of an
+ * earlier action is taken out of the address first, so only the answer to this submission counts (it may be the same).
+ */
+async function send(page, button, ms = 20000) {
+  await page.evaluate(() => {
+    const u = new URL(location.href);
+    if (u.searchParams.has('notice')) { u.searchParams.delete('notice'); history.replaceState(history.state, '', u.pathname + u.search); }
+  });
+  await Promise.all([page.waitForURL((u) => u.searchParams.has('notice'), { timeout: ms }).catch(() => undefined), page.locator(button).click()]);
+  return waitFor(async () => (new URL(page.url()).searchParams.has('notice') ? notice(page) : null), 10000);
+}
+
+/**
+ * Sends a consent change from the patient's page; when the bridge asks for a recent sign-in, follows the step-up link,
+ * signs in again (password and authenticator app) and sends it once more. Returns the final notice and whether step-up was asked.
+ */
+async function withStepUp(who, fill, button) {
+  const { page } = who.x;
+  let stepUp = false;
+  for (let i = 0; i < 2; i++) {
+    await fill();
+    const n = await send(page, button);
+    if (n !== 'healthStepUp' || i === 1) return { notice: n, stepUp };
+    stepUp = true;
+    await Promise.all([page.waitForURL((u) => u.href.startsWith(KC), { timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=health-step-up]').click()]);
+    await keycloak(page, who);
+    who.signedInAt = Date.now();
+    await waitFor(() => visible(page, '[data-testid=health]'), 15000);
+  }
+  return { notice: null, stepUp };
+}
+
+/** Links the citizen's account to a synthetic record from the health page. */
+async function link(who, nid) {
+  const ready = await open(who, `${WEB}/${who.lang}/health`, '[data-testid=health-link-form], [data-testid=health-consents-empty], [data-testid=health-consents]');
+  if (!ready || !(await visible(who.x.page, '[data-testid=health-link-form]'))) return null;
+  await who.x.page.locator('#nationalId').fill(nid);
+  return send(who.x.page, '[data-testid=health-link]');
+}
+
+/** The consent form: a licence number, kinds of record, a duration. */
+const grantForm = (who, licence, types, hours = '24') => async () => {
+  const { page } = who.x;
+  if (!(await visible(page, '[data-testid=health-grant-form]'))) await open(who, `${WEB}/${who.lang}/health`, '[data-testid=health-grant-form]');
+  await page.locator('#practitionerId').fill(licence);
+  for (const t of types) await page.locator(`[data-testid=grant-type-${t}]`).check();
+  await page.locator('#hours').selectOption(hours);
+};
+
+/** axe-core on the page as it is now; returns the violations as lines. */
+async function audit(page, label) {
+  await page.evaluate(AXE);
+  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
+  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
+  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
+  return out;
+}
+
+/** The record lines the clinic page shows for a kind of record. */
+const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li`).allInnerTexts().catch(() => []);
+
+(async () => {
+  await lib.refreshAdmin();
+  await registerApps();
+  const browser = await chromium.launch({ args: ['--no-proxy-server'] });
+  const csp = [];
+  const watch = (x) => x.page.on('console', (msg) => { if (/Content Security Policy/i.test(msg.text())) csp.push(`${x.page.url()}: ${msg.text()}`); });
+  const a11y = [];
+  const L1 = LOCALES[0];
+  const L2 = LOCALES[1] ?? LOCALES[0];
+  try {
+    stamp('the cell operator: two clinicians of a synthetic clinic and a member of the supervising authority, security key first');
+    const karim = await staff(browser, 'karim', { tenant_id: [CLINIC_TENANT], practitioner_id: [KARIM] }, ['clinician']);
+    const leila = await staff(browser, 'leila', { tenant_id: [CLINIC_TENANT], practitioner_id: [LEILA] }, ['clinician']);
+    const sup = await staff(browser, 'supervisor', { tenant_id: [SUPERVISOR_TENANT] }, ['health-supervisor']);
+    check('two clinicians and a supervisor enrolled a security key before a password',
+      [karim, leila, sup].every((m) => m.seen.join('>') === 'SECURITY-KEY>PASSWORD'), [karim, leila, sup].map((m) => m.seen.join('>')).join(' / '));
+    for (const m of [karim, leila, sup]) watch(m.x);
+
+    // ------------------------------------------------------------------------------------------------ J6 (consent)
+    stamp(`[${L1}] J6: a citizen links the synthetic record ${J6_PATIENT} and gives Dr Karim access to allergies and prescriptions`);
+    const amira = await citizen(browser, L1);
+    watch(amira.x);
+    check(`[${L1}] the citizen is signed in to the web app (password and authenticator app)`, amira.ok);
+    let n = await link(amira, J6_PATIENT);
+    check(`[${L1}] the health area signs in to the health client silently and links the account to the synthetic record (healthLinked)`, n === 'healthLinked', String(n));
+    check(`[${L1}] no consent yet`, await visible(amira.x.page, '[data-testid=health-consents-empty]'));
+    check(`[${L1}] the health page says it is a prototype on synthetic data, not a health service (P7-RISK)`, await visible(amira.x.page, '[data-testid=health-synthetic]'));
+    const wait = amira.signedInAt + (STEP_UP + 2) * 1000 - Date.now();
+    if (wait > 0) { info(`waiting ${Math.ceil(wait / 1000)} s so that the sign-in is older than the step-up limit (${STEP_UP} s)`); await sleep(wait); }
+    let r = await withStepUp(amira, grantForm(amira, KARIM, ['AllergyIntolerance', 'MedicationRequest']), '[data-testid=health-grant]');
+    check(`[${L1}] a consent needs a recent sign-in: step-up asked, signed in again, consent given (healthGranted)`, r.stepUp && r.notice === 'healthGranted', JSON.stringify(r));
+    const code = (await text(amira.x.page, '[data-testid=patient-code]')).trim();
+    check(`[${L1}] the code for the clinician is shown once (10 characters, no 0/O/1/I)`, /^[A-HJ-NP-Z2-9]{10}$/.test(code), code);
+    check(`[${L1}] the consent is listed as active, for ${KARIM}`, (await attr(amira.x.page, `[data-testid=consent-${KARIM}]`, 'data-status')) === 'active');
+    await amira.x.page.reload();
+    check(`[${L1}] the code box is not shown again on reload (never in a URL)`, !(await visible(amira.x.page, '[data-testid=health-code-box]')) && !amira.x.page.url().includes(code));
+    check(`[${L1}] the code is nowhere on the page after reload: not listed, kept only as a keyed hash (PR-6)`, !(await amira.x.page.content()).includes(code));
+    r = await withStepUp(amira, grantForm(amira, SAMI, ['AllergyIntolerance']), '[data-testid=health-grant]');
+    check(`[${L1}] a consent to a clinician whose licence is suspended is refused (healthLicenceInactive)`, r.notice === 'healthLicenceInactive', JSON.stringify(r));
+
+    stamp(`[${L1}] J6: Dr Karim asks for access in the clinic app with the code and reads what the consent names`);
+    check(`[${L1}] the clinician signs in to the clinic app (password and security key)`, !!(await open(karim, `${CLINIC}/${L1}/clinic`, '[data-testid=clinic-request-form]')));
+    check(`[${L1}] the clinic app says it is a prototype on synthetic data, not a health service (P7-RISK)`, await visible(karim.x.page, '[data-testid=clinic-synthetic]'));
+    await karim.x.page.locator('#patientCode').fill('abc');
+    n = await send(karim.x.page, '[data-testid=clinic-request]');
+    check(`[${L1}] a code of the wrong form is refused before the bridge (clinicInvalidCode)`, n === 'clinicInvalidCode', String(n));
+    // Another clinician with this patient's code: the code is bound to the clinician the patient named.
+    check(`[${L1}] Dr Leila signs in to the clinic app`, !!(await open(leila, `${CLINIC}/${L1}/clinic`, '[data-testid=clinic-request-form]')));
+    await leila.x.page.locator('#patientCode').fill(code);
+    n = await send(leila.x.page, '[data-testid=clinic-request]');
+    check(`[${L1}] the patient's code is refused to another clinician (clinicNoConsent), no record shown`, n === 'clinicNoConsent' && !(await visible(leila.x.page, '[data-testid=clinic-record]')), String(n));
+    await karim.x.page.locator('#patientCode').fill(code);
+    n = await send(karim.x.page, '[data-testid=clinic-request]');
+    check(`[${L1}] access granted with the code (clinicAccessGranted), purpose TREAT`, n === 'clinicAccessGranted' && (await attr(karim.x.page, '[data-testid=clinic-record]', 'data-purpose')) === 'TREAT', String(n));
+    const allergies = (await lines(karim.x.page, 'AllergyIntolerance')).join(' | ');
+    const meds = (await lines(karim.x.page, 'MedicationRequest')).join(' | ');
+    check(`[${L1}] the clinician sees the allergies (penicillin, peanut)`, /penicillin/i.test(allergies) && /peanut/i.test(allergies), allergies);
+    check(`[${L1}] and the prescriptions (metformin, amlodipine)`, /metformin/i.test(meds) && /amlodipine/i.test(meds), meds);
+    check(`[${L1}] and nothing the consent does not name (no conditions)`, !(await visible(karim.x.page, '[data-testid=clinic-type-Condition]'))
+      && !/Diabetes|Hypertensive/i.test(await text(karim.x.page, '[data-testid=clinic-record]')));
+
+    stamp(`[${L1}] J6: the citizen sees the notice and the reads in the access log, then withdraws the consent`);
+    await open(amira, `${WEB}/${L1}/health`, '[data-testid=health-consents]');
+    const kinds = await amira.x.page.locator('[data-testid=health-notices] li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-kind')));
+    check(`[${L1}] the citizen is told of the access (notice access-granted)`, kinds.includes('access-granted'), kinds.join(','));
+    await open(amira, `${WEB}/${L1}/health/access-log`, '[data-testid=health-access-log]');
+    const rows = await amira.x.page.locator('[data-testid=health-log-entries] tbody tr').evaluateAll((trs) => trs.map((t) => `${t.getAttribute('data-action')}/${t.getAttribute('data-outcome')}/${t.getAttribute('data-actor')}/${t.getAttribute('data-type')}`));
+    // The clinic reads each kind of record with a FHIR search by patient (logged as "search", with the kind and the count).
+    check(`[${L1}] the access log shows the consent, the request, the reads of allergies and prescriptions by ${KARIM}, and the refusal to ${LEILA}`,
+      rows.some((x) => x.startsWith('consent-granted/allowed/')) && rows.some((x) => x.startsWith(`access-requested/allowed/${KARIM}/`))
+      && rows.includes(`search/allowed/${KARIM}/AllergyIntolerance`) && rows.includes(`search/allowed/${KARIM}/MedicationRequest`)
+      && !rows.some((x) => x.startsWith(`search/allowed/${KARIM}/Condition`)) && rows.some((x) => x.includes(`/refused/${LEILA}/`)), rows.join(' '));
+    check(`[${L1}] its hash chain is verified`, (await attr(amira.x.page, '[data-testid=health-log-chain]', 'data-verified')) === 'yes');
+    await open(amira, `${WEB}/${L1}/health`, '[data-testid=health-consents]');
+    r = await withStepUp(amira, async () => {
+      if (!(await visible(amira.x.page, `[data-testid=revoke-${KARIM}]`))) await open(amira, `${WEB}/${L1}/health`, `[data-testid=revoke-${KARIM}]`);
+    }, `[data-testid=revoke-${KARIM}]`);
+    check(`[${L1}] the consent is withdrawn (healthRevoked) and listed as revoked`, r.notice === 'healthRevoked'
+      && (await attr(amira.x.page, `[data-testid=consent-${KARIM}]`, 'data-status')) === 'revoked', JSON.stringify(r));
+    await karim.x.page.goto(`${CLINIC}/${L1}/clinic`);
+    n = await waitFor(() => notice(karim.x.page), 15000);
+    check(`[${L1}] the clinic's next view says the access ended (clinicAccessEnded), no record shown`, n === 'clinicAccessEnded' && !(await visible(karim.x.page, '[data-testid=clinic-record]')), String(n));
+    await karim.x.page.locator('#patientCode').fill(code);
+    n = await send(karim.x.page, '[data-testid=clinic-request]');
+    check(`[${L1}] the code is refused after the withdrawal`, n !== 'clinicAccessGranted' && !(await visible(karim.x.page, '[data-testid=clinic-record]')), String(n));
+
+    // ----------------------------------------------------------------------------------------------- break-glass
+    stamp(`[${L2}] break-glass: a citizen links record ${BG_PATIENT}; Dr Leila opens an emergency access with a justification`);
+    const hedi = await citizen(browser, L2);
+    watch(hedi.x);
+    n = await link(hedi, BG_PATIENT);
+    check(`[${L2}] the second citizen links the synthetic record ${BG_PATIENT} (healthLinked)`, n === 'healthLinked', String(n));
+    check(`[${L2}] no emergency access yet`, await visible(hedi.x.page, '[data-testid=health-emergencies-empty]'));
+    await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-emergency-form]');
+    await leila.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill(BG_PATIENT);
+    await leila.x.page.locator('#justification').fill('too short');
+    await leila.x.page.locator('[data-testid=clinic-emergency-form]').evaluate((f) => { f.noValidate = true; });
+    n = await send(leila.x.page, '[data-testid=clinic-emergency]');
+    check(`[${L2}] a justification under 20 characters is refused by the server (clinicJustification)`, n === 'clinicJustification', String(n));
+    await leila.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill(BG_PATIENT);
+    await leila.x.page.locator('#justification').fill(JUSTIFICATION);
+    n = await send(leila.x.page, '[data-testid=clinic-emergency]');
+    check(`[${L2}] emergency access opened (clinicEmergencyOpened), purpose ETREAT, review date shown`, n === 'clinicEmergencyOpened'
+      && (await attr(leila.x.page, '[data-testid=clinic-record]', 'data-purpose')) === 'ETREAT' && (await visible(leila.x.page, '[data-testid=clinic-record] [role=note]')), String(n));
+    const dataset = await text(leila.x.page, '[data-testid=clinic-record]');
+    check(`[${L2}] the emergency dataset: the allergy (peanut), the medicine (amlodipine), the active condition (hypertension)`,
+      /peanut/i.test(dataset) && /amlodipine/i.test(dataset) && /Hypertensive/i.test(dataset), dataset.replace(/\s+/g, ' ').slice(0, 300));
+    check(`[${L2}] and only this patient's record (nothing of ${J6_PATIENT}: no penicillin, no metformin)`, !/penicillin|metformin/i.test(dataset));
+
+    stamp(`[${L2}] break-glass: the citizen is told at once; the supervising authority reviews it`);
+    await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-emergencies]');
+    const hkinds = await hedi.x.page.locator('[data-testid=health-notices] li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-kind')));
+    check(`[${L2}] the citizen has a notice of the emergency access`, hkinds.includes('emergency-access'), hkinds.join(','));
+    check(`[${L2}] and sees who, the justification and that the review is pending`, (await attr(hedi.x.page, `[data-testid=emergency-${LEILA}]`, 'data-reviewed')) === 'no'
+      && (await text(hedi.x.page, `[data-testid=emergency-${LEILA}]`)).includes(JUSTIFICATION));
+    check(`[${L2}] Dr Karim is not a supervisor: the supervision page refuses him`, !!(await open(karim, `${CLINIC}/${L2}/clinic/supervision`, '[data-testid=supervision-forbidden]')));
+    check(`[${L2}] the supervisor signs in to the supervision page`, !!(await open(sup, `${CLINIC}/${L2}/clinic/supervision`, '[data-testid=supervision-list]')));
+    check(`[${L2}] the access log's hash chain and signed checkpoints are verified`, (await attr(sup.x.page, '[data-testid=supervision-integrity]', 'data-chain')) === 'ok'
+      && (await attr(sup.x.page, '[data-testid=supervision-integrity]', 'data-checkpoints')) === 'ok');
+    const item = sup.x.page.locator('[data-testid=supervision-list] > li', { hasText: LEILA }).filter({ hasText: JUSTIFICATION }).first();
+    const itemId = ((await item.getAttribute('data-testid').catch(() => '')) || '').replace(/^review-/, '');
+    check(`[${L2}] the emergency access is listed with its justification, to review`, /^[0-9a-f-]{36}$/.test(itemId), itemId);
+    if (itemId) {
+      await sup.x.page.locator(`#j-${itemId}`).check();
+      n = await send(sup.x.page, `[data-testid=review-submit-${itemId}]`);
+      check(`[${L2}] reviewed as justified (clinicReviewed)`, n === 'clinicReviewed', String(n));
+    }
+    await open(sup, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-emergency-form]');
+    await sup.x.page.locator('[data-testid=clinic-emergency-form] #nationalId').fill('99000005');
+    await sup.x.page.locator('#justification').fill(JUSTIFICATION);
+    n = await send(sup.x.page, '[data-testid=clinic-emergency]');
+    check(`[${L2}] a supervisor cannot open an emergency access (clinicNotClinician)`, n === 'clinicNotClinician', String(n));
+    await open(hedi, `${WEB}/${L2}/health`, `[data-testid=emergency-${LEILA}]`);
+    const hkinds2 = await hedi.x.page.locator('[data-testid=health-notices] li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-kind')));
+    check(`[${L2}] the citizen sees the review (reviewed, notice review-done)`, (await attr(hedi.x.page, `[data-testid=emergency-${LEILA}]`, 'data-reviewed')) === 'yes' && hkinds2.includes('review-done'), hkinds2.join(','));
+
+    // --------------------------------------------------------------------------------------- separation of the apps
+    let res = await karim.x.page.goto(`${CLINIC}/${L1}/requests`);
+    const res2 = await karim.x.page.goto(`${CLINIC}/${L1}/health`);
+    check('the clinic app has no citizen pages (requests, health: 404)', res?.status() === 404 && res2?.status() === 404, `${res?.status()} ${res2?.status()}`);
+    res = await amira.x.page.goto(`${WEB}/${L1}/clinic`);
+    check('the citizen app has no clinic page (404)', res?.status() === 404, String(res?.status()));
+
+    // ---------------------------------------------------------------------------------------------- accessibility
+    stamp('axe-core (WCAG 2.2 A and AA) on the patient\'s pages, the clinic page with a record and the supervision page, in every language');
+    await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-record]');
+    for (const lang of LOCALES) {
+      if (await open(amira, `${WEB}/${lang}/health`, '[data-testid=health-consents]')) a11y.push(...await audit(amira.x.page, `${lang} health`));
+      else a11y.push(`${lang} health: page not shown`);
+      if (await open(amira, `${WEB}/${lang}/health/access-log`, '[data-testid=health-log-entries]')) a11y.push(...await audit(amira.x.page, `${lang} access log`));
+      else a11y.push(`${lang} access log: page not shown`);
+      if (await open(hedi, `${WEB}/${lang}/health`, '[data-testid=health-emergencies]')) a11y.push(...await audit(hedi.x.page, `${lang} health (emergency)`));
+      else a11y.push(`${lang} health (emergency): page not shown`);
+      if (await open(leila, `${CLINIC}/${lang}/clinic`, '[data-testid=clinic-record]')) a11y.push(...await audit(leila.x.page, `${lang} clinic`));
+      else a11y.push(`${lang} clinic: page not shown`);
+      if (await open(sup, `${CLINIC}/${lang}/clinic/supervision?filter=all`, '[data-testid=supervision-list]')) a11y.push(...await audit(sup.x.page, `${lang} supervision`));
+      else a11y.push(`${lang} supervision: page not shown`);
+    }
+    check(`axe-core: no WCAG 2.2 A/AA violation on the health pages in ${LOCALES.join(', ')}`, a11y.length === 0, a11y.slice(0, 8).join('\n       '));
+    check('no Content Security Policy violation in the browser console', csp.length === 0, csp.slice(0, 3).join('\n       '));
+  } catch (e) {
+    check('health journeys ran to the end', false, e.stack);
+  } finally {
+    await browser.close();
+  }
+  process.exit(lib.failures() ? 1 : 0);
+})();

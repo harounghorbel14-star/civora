@@ -19,7 +19,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const pending = store().takePending(jar.get(pc.name)?.value);
   const q = req.nextUrl.searchParams;
   const lang = pending?.returnTo.split('/')[1] ?? 'ar';
-  if (!pending || q.get('state') !== pending.state) return interstitial(`/${lang}?notice=signInFailed`, [clearPending]);
+  // A pending sign-in of the health client (Phase 7) is completed by its own callback only.
+  if (!pending || pending.health || q.get('state') !== pending.state) return interstitial(`/${lang}?notice=signInFailed`, [clearPending]);
   const back = (notice: string) => `${pending.returnTo}${pending.returnTo.includes('?') ? '&' : '?'}notice=${notice}`;
   const code = q.get('code');
   if (!code) return interstitial(back(q.get('kc_action_status') === 'cancelled' ? 'cancelled' : 'signInFailed'), [clearPending]);

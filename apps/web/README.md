@@ -20,9 +20,9 @@ proof for that method and URL. A token copied out of the server is useless witho
 
 | Path | |
 |---|---|
-| `lib/` | Framework-independent parts, unit tested: configuration, cookies, sessions, OIDC, calls to the core, languages, messages, notices |
+| `lib/` | Framework-independent parts, unit tested: configuration, cookies, sessions, OIDC, calls to the core and to the health bridge, languages, messages, notices |
 | `server/` | Server-only helpers (current session, calls to the core, the page that continues after another site) |
-| `app/auth/*` | Sign-in, callback (new session id every time) |
+| `app/auth/*` | Sign-in, callback (new session id every time); `app/auth/health/*` the health client (Phase 7) |
 | `app/identity/eid/*` | Return from the (simulated) eID |
 | `app/[lang]/*` | Pages and server actions, in `ar`, `fr`, `en` |
 
@@ -46,10 +46,33 @@ dev-only key, `infra/compose/.generated/web-client.pem`). Settings:
 | `OIDC_CLIENT_ID` | Default `civora-web` |
 | `SESSION_IDLE_SECONDS`, `SESSION_MAX_SECONDS` | Defaults 1800 and 28800 |
 | `SERVER_ACTION_ORIGINS`, `CSP_FORM_ACTION_EXTRA` | Behind a reverse proxy |
+| `APP_MODE` | `citizen` (default), `verifier`, `editor`, `workspace`, or `clinic` (Phase 7, below) |
+| `HEALTH_URL` | Phase 7: the health bridge as this server reaches it. Optional in the citizen app (the health pages appear only when it is set); required in `clinic` mode |
+| `HEALTH_CLIENT_ID` | Phase 7: the citizens realm's health client (default `civora-health-web`) |
 
 The core must be told the URLs it is reached under (`CORE_PUBLIC_URLS`) so it can check the proofs' `htu`.
 
 Sessions live in the process memory: **one replica only** until the shared store of pilot gate PG-7.
+
+## Health records (Phase 7, prototype on synthetic data only)
+
+Decision P7-DEC1: synthetic data only; nothing here is a health service. Founder condition P7-C8: no route between the
+core and the health cluster, so the web app holds **separate tokens** for the health bridge:
+
+- **Citizen app** (`HEALTH_URL` set): the pages `/[lang]/health` (link a synthetic record, give and withdraw consents,
+  the code to give the clinician, notices, emergency accesses) and `/[lang]/health/access-log`. They sign the person in
+  to the realm's `civora-health-web` client (`app/auth/health/*`): silently from the Keycloak session (`prompt=none`),
+  with a fresh sign-in for a consent given or withdrawn (step-up), with the same key as `civora-web` and its own
+  callback `APP_ORIGIN/auth/health/callback` (a redirect URI of that client). The tokens (audience `civora-health`
+  only) are bound to their own DPoP key and never sent to the core; the ID token must name the session's person.
+- **Clinic app** (`APP_MODE=clinic`, staff realm, `OIDC_CLIENT_ID=civora-clinic`, its own key `civora-clinic-1`, no
+  `CORE_URL`: the configuration refuses one and every core call fails before the network): `/[lang]/clinic` (access
+  with the patient's code, the record view through the bridge's FHIR proxy, emergency access with a justification and
+  the emergency dataset) and `/[lang]/clinic/supervision` (review of emergency accesses, anomalies, log integrity).
+  The scoped token of an access stays on the server, bound to the session's DPoP key, for its life (15 minutes, 30 for
+  an emergency); records are fetched for each view and never kept.
+
+The bridge's public URL must be in its `HEALTH_PUBLIC_URLS` (or reached under the host it checks) for the proofs' `htu`.
 
 ## Tests
 

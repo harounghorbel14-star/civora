@@ -1,0 +1,148 @@
+{{- $m := dict "root" . "name" "health-migrate" }}
+{{- $p := dict "root" . "name" "medplum-provision" }}
+# The bridge's schema, as the owner role of pg-health (migrate-url), before the bridge starts or changes (Helm
+# pre-install/pre-upgrade; Argo CD PreSync).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: health-migrate
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $m | nindent 4 }}
+  annotations:
+    {{- include "civora-health.checkovSkips" . | nindent 4 }}
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ .Values.jobs.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $m | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-health.podSecurity" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          # The owner's URL is read from a file (a mounted Secret) and exported to node-pg-migrate only.
+          command: ["sh", "-c", "export DATABASE_URL=\"$(cat /run/secrets/civora-health/database/migrate-url)\" && exec node node_modules/node-pg-migrate/bin/node-pg-migrate.js up --migrations-dir migrations --migration-file-language sql --migrations-table schema_migrations --check-order"]
+          {{- with (include "civora-health.caEnv" .) }}
+          env: {{- . | nindent 12 }}
+          {{- end }}
+          resources: {{- toYaml .Values.jobs.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: database, mountPath: /run/secrets/civora-health/database, readOnly: true }
+            {{- include "civora-health.caMount" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        - name: database
+          secret: { secretName: {{ .Values.secrets.database }}, items: [{ key: migrate-url, path: migrate-url }], defaultMode: 0440 }
+        {{- include "civora-health.caVolume" . | nindent 8 }}
+      {{- include "civora-health.placement" . | nindent 6 }}
+---
+# Medplum provisioning (project, access policy, the bridge's client) and the P7-C1, P7-C2 and P7-C4 checks; fails when
+# one fails. It writes the bridge's client into secrets.medplumClient through the API: its service account may create
+# Secrets in this namespace and read or change that one Secret only. Runs once Medplum is up (Helm post-install and
+# post-upgrade; Argo CD a Sync hook in wave 1, between Medplum and the bridge, which waits for the Secret).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: medplum-provision
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $p | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: medplum-provision
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $p | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]          # create cannot be limited to a name; the job creates only secrets.medplumClient
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.secrets.medplumClient | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: medplum-provision
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $p | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: medplum-provision }
+subjects:
+  - { kind: ServiceAccount, name: medplum-provision, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: medplum-provision
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $p | nindent 4 }}
+  annotations:
+    {{- include "civora-health.checkovSkips" . | nindent 4 }}
+    checkov.io/skip4: CKV_K8S_38=Needs its token to write the bridge's Medplum client Secret; its Role allows creating Secrets and reading or changing that one Secret only
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6              # Medplum may still be starting on a first install
+  activeDeadlineSeconds: {{ .Values.jobs.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $p | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: medplum-provision
+      automountServiceAccountToken: true   # the Kubernetes API, for the one Secret above
+      securityContext: {{- include "civora-health.podSecurity" (dict "uid" 10001) | nindent 8 }}
+      initContainers:          # waits for Medplum (a first start migrates its database)
+        - name: wait-for-medplum
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          command: ["node", "-e", "const u=process.env.MEDPLUM_URL+'/healthcheck';const t=Date.now();(async()=>{for(;;){try{const r=await fetch(u);if(r.ok)process.exit(0)}catch{}if(Date.now()-t>600000){console.error('Medplum did not answer at '+u);process.exit(1)}await new Promise(r=>setTimeout(r,3000))}})()"]
+          env:
+            - { name: MEDPLUM_URL, value: {{ include "civora-health.medplumUrl" . | quote }} }
+            {{- include "civora-health.caEnv" . | nindent 12 }}
+          resources: {{- toYaml .Values.jobs.resources | nindent 12 }}
+          volumeMounts: {{- include "civora-health.caMount" . | default "[]" | nindent 12 }}
+      containers:
+        - name: provision
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          command: ["node", "dist/src/tools/provision-medplum.js"]
+          env:
+            - { name: MEDPLUM_URL, value: {{ include "civora-health.medplumUrl" . | quote }} }
+            - { name: MEDPLUM_ADMIN_CLIENT_FILE, value: /run/secrets/civora-health/medplum-admin/client.json }
+            - { name: MEDPLUM_ADMIN_EMAIL, value: {{ .Values.medplum.adminEmail | quote }} }
+            - { name: MEDPLUM_PROJECT_NAME, value: {{ .Values.medplum.projectName | quote }} }
+            - { name: MEDPLUM_CLIENT_SECRET_NAME, value: {{ .Values.secrets.medplumClient | quote }} }
+            {{- include "civora-health.caEnv" . | nindent 12 }}
+          resources: {{- toYaml .Values.jobs.resources | nindent 12 }}
+          volumeMounts:
+            - { name: medplum-admin, mountPath: /run/secrets/civora-health/medplum-admin, readOnly: true }
+            {{- include "civora-health.caMount" . | nindent 12 }}
+      volumes:
+        - name: medplum-admin
+          secret: { secretName: {{ .Values.secrets.medplumAdmin }}, items: [{ key: client.json, path: client.json }], defaultMode: 0440 }
+        {{- include "civora-health.caVolume" . | nindent 8 }}
+      {{- include "civora-health.placement" . | nindent 6 }}

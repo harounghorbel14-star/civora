@@ -15,6 +15,13 @@ export interface CoreResult<T = unknown> {
 
 const REFRESH_MARGIN_MS = 30_000;
 
+/** The clinic app (APP_MODE=clinic) has no core address: any call to the core fails here, before the network (P7-C8). */
+export class NoCore extends Error {}
+function coreBase(cfg: WebConfig): string {
+  if (!cfg.coreUrl) throw new NoCore('this deployment does not call civora-core');
+  return cfg.coreUrl;
+}
+
 /** The browser this call is made for (adaptive controls, doc phase-3/15): its device id (cookie) and User-Agent. */
 export interface BrowserContext {
   deviceId: string | null;
@@ -61,6 +68,7 @@ export async function coreFetch(
   fetchFn: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<Response> {
+  const base = coreBase(cfg);
   if (session.tokens.accessExpiresAt - REFRESH_MARGIN_MS <= now) {
     try {
       const tokens = await refreshTokens(cfg, session.tokens, session.dpop, fetchFn, now);
@@ -73,8 +81,8 @@ export async function coreFetch(
   }
   // DPoP (RFC 9449): the token is bound to the session's key; every call carries a fresh proof for this method and URL.
   const method = init.method ?? 'GET';
-  const proof = await dpopProof(session.dpop, method, cfg.coreUrl + path, session.tokens.accessToken);
-  const res = await fetchFn(cfg.coreUrl + path, {
+  const proof = await dpopProof(session.dpop, method, base + path, session.tokens.accessToken);
+  const res = await fetchFn(base + path, {
     method,
     headers: {
       authorization: `DPoP ${session.tokens.accessToken}`,
@@ -101,7 +109,7 @@ export async function coreFetch(
 /** Public endpoints of the core (no session), e.g. the customer status page. */
 /** A public GET on civora-core (no session): the services directory's search (doc phase-5/03). */
 export async function publicCoreGet<T = unknown>(cfg: WebConfig, path: string, correlationId?: string, fetchFn: typeof fetch = fetch): Promise<CoreResult<T>> {
-  const res = await fetchFn(cfg.coreUrl + path, {
+  const res = await fetchFn(coreBase(cfg) + path, {
     headers: { accept: 'application/json', ...(correlationId ? { 'x-request-id': correlationId } : {}) },
     signal: AbortSignal.timeout(15_000),
     cache: 'no-store',
@@ -113,7 +121,7 @@ export async function publicCoreGet<T = unknown>(cfg: WebConfig, path: string, c
 }
 
 export async function publicCoreCall<T = unknown>(cfg: WebConfig, path: string, body: unknown, correlationId?: string, fetchFn: typeof fetch = fetch): Promise<CoreResult<T>> {
-  const res = await fetchFn(cfg.coreUrl + path, {
+  const res = await fetchFn(coreBase(cfg) + path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', ...(correlationId ? { 'x-request-id': correlationId } : {}) },
     body: JSON.stringify(body),

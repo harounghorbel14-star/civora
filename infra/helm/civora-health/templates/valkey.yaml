@@ -1,0 +1,70 @@
+{{- $c := dict "root" . "name" "health-valkey" }}
+# Medplum's cache and job queues (the dev cell's health-valkey): not the core's Valkey and not a system of record. One
+# instance with an append-only file; Medplum reconnects after a restart. The password is read from a file (a mounted
+# Secret): to the server on standard input, not on the command line; to the probe in REDISCLI_AUTH of its own shell.
+apiVersion: v1
+kind: Service
+metadata:
+  name: health-valkey
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: valkey, port: 6379, targetPort: valkey }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: health-valkey
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+  annotations: {{- include "civora-health.checkovSkips" . | nindent 4 }}
+spec:
+  serviceName: health-valkey
+  replicas: 1
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $c | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10999       # a high UID (as the core's valkey-ha chart); the image needs no particular user
+        runAsGroup: 10999
+        fsGroup: 10999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          image: {{ include "civora-health.image" (dict "root" . "name" "valkey") }}
+          imagePullPolicy: {{ .Values.images.valkey.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          command: ["tini", "-g", "--", "sh", "-c", "printf 'requirepass \"%s\"\\n' \"$(cat /run/secrets/civora-health/valkey/password)\" | valkey-server - --appendonly yes --dir /data"]
+          ports:
+            - { name: valkey, containerPort: 6379 }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "REDISCLI_AUTH=\"$(cat /run/secrets/civora-health/valkey/password)\" valkey-cli ping | grep -q PONG"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", "REDISCLI_AUTH=\"$(cat /run/secrets/civora-health/valkey/password)\" valkey-cli ping | grep -q PONG"] }
+            periodSeconds: 15
+          resources: {{- toYaml .Values.valkey.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: password, mountPath: /run/secrets/civora-health/valkey, readOnly: true }
+      volumes:
+        - name: password
+          secret: { secretName: {{ .Values.secrets.valkey }}, items: [{ key: password, path: password }], defaultMode: 0440 }
+      {{- include "civora-health.placement" . | nindent 6 }}
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.valkey.storage.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ .Values.valkey.storage.size }} } }

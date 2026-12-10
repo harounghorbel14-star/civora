@@ -1,0 +1,32 @@
+{
+  "name": "@civora/health-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "civora-health-bridge (Phase 7): consent-based, logged access to health records on synthetic data. A separate deployable on its own cluster, keys and network segment (ADR-001, ADR-003, ADR-007).",
+  "main": "dist/src/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/src/main.js",
+    "test": "node --test \"dist/src/**/*.test.js\"",
+    "migrate": "node-pg-migrate up --migrations-dir migrations --migration-file-language sql --migrations-table schema_migrations --check-order"
+  },
+  "dependencies": {
+    "@civora/policies": "workspace:*",
+    "jose": "6.2.15",
+    "node-pg-migrate": "8.0.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.10",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.map",
+    "migrations"
+  ]
+}

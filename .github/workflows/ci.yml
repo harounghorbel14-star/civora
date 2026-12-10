@@ -94,6 +94,8 @@ jobs:
         run: pnpm arch:check
       - name: OpenAPI contract is up to date
         run: pnpm --filter @civora/core run openapi:check
+      - name: Health bridge OpenAPI description is valid OpenAPI 3.1 with the house rules (Phase 7; routes matched by its PostgreSQL test)
+        run: node services/core/scripts/validate-openapi.mjs services/health-bridge/openapi/health-bridge.openapi.json
       - name: Dependency audit (production dependencies, high and critical)
         run: pnpm audit --prod --audit-level high
 
@@ -189,10 +191,14 @@ jobs:
             --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 > rendered/directory-staging.yaml
           helm template pg-router infra/helm/pg-router --kube-version 1.33.4 -n civora-tn -f infra/helm/pg-router/values-staging.yaml > rendered/pg-router-staging.yaml
           helm template valkey-ha infra/helm/valkey-ha --kube-version 1.33.4 -n civora-tn -f infra/helm/valkey-ha/values-staging.yaml > rendered/valkey-staging.yaml
+          # The health cluster's chart (Phase 7, S7-6) with the values the release pipeline and the founder supply (Q7-6).
+          helm template civora-health infra/helm/civora-health --kube-version 1.33.4 -n civora-health -f infra/helm/civora-health/values-staging.yaml \
+            --set images.bridge.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set bridge.supervisorTenantId=7a1d0000-0000-4000-8000-000000000007 --set recordSource.url=https://records.staging.civora.invalid > rendered/health-staging.yaml
           docker run --rm -v "$PWD:/repo:ro" "$CHECKOV_IMAGE" \
-            -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile \
+            -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile -f /repo/services/health-bridge/Dockerfile \
             --framework kubernetes,helm,dockerfile,terraform,ansible,github_actions \
-            --skip-path /repo/infra/k8s/local --compact --quiet --skip-download
+            --skip-path /repo/infra/k8s/local --skip-path /repo/infra/tests/health-k8s --compact --quiet --skip-download
 
   policy-engine-spike:
     name: ABAC conformance (Cedar vs OPA decision table)
@@ -206,6 +212,133 @@ jobs:
       - working-directory: spikes/policy-engine
         run: npm ci --ignore-scripts && ./build-opa-wasm.sh && node run.mjs --iterations 2000
 
+  health-cluster:
+    # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
+    # record source, the bridge), then its checks: Medplum provisioning with P7-C1/C2/C4 proved on the running server, the
+    # FHIR store contract against it, and isolation from the core's place on the network (P7-C8, threat T-48).
+    # The whole dev cell, with the probe run from inside the real core container, is the nightly rehearsal.
+    name: health cluster (Medplum provisioning, store contract, T-48 isolation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/health-bridge..."
+      - run: pnpm --filter "@civora/health-bridge..." run build
+      - name: Health cluster up from scratch + checks
+        run: infra/scripts/health-cluster-up.sh --fresh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Logs (on failure)
+        if: failure()
+        working-directory: infra/compose
+        run: docker compose -p civora-health -f health.compose.yaml logs --no-color --tail 200
+
+  medplum-image:
+    # Phase 7, finding S7-4: the Medplum image the health cluster runs, checked on its pinned digest (provenance from the
+    # released upstream tag, SBOM, fixable HIGH/CRITICAL vulnerabilities with dated exceptions and live controls).
+    # Medplum does not sign its images; on main the verified digest is mirrored to CIVORA's registry (same digest) and
+    # signed there (keyless, like CIVORA's own images), with the SBOM attached. Re-signing with the CIVORA release key
+    # for the cell registry follows the release signing path (ADR-027).
+    name: third-party image medplum (provenance, SBOM, vulnerabilities; signed mirror on main)
+    needs: [secret-scan, iac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write       # keyless signing (Sigstore)
+    env:
+      MIRROR: ghcr.io/${{ github.repository }}/mirror/medplum-server
+      OUT: ${{ github.workspace }}/medplum-verification
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Verify the pinned Medplum image
+        run: infra/scripts/verify-medplum-image.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: medplum-verification
+          path: |
+            medplum-verification/*.json
+            medplum-verification/checks.txt
+          retention-days: 90
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Mirror the verified digest (the copy keeps the digest)
+        id: mirror
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          ref="$(grep -oE 'medplum/medplum-server:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}' infra/compose/health.compose.yaml | sort -u)"
+          version="${ref#*:}"; version="${version%@*}"; digest="${ref#*@}"
+          docker buildx imagetools create --tag "$MIRROR:$version" "docker.io/medplum/medplum-server@$digest"
+          docker buildx imagetools inspect "$MIRROR@$digest" >/dev/null
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: steps.mirror.outcome == 'success'
+      - name: Sign the mirrored digest and attach the SBOM (keyless)
+        if: steps.mirror.outcome == 'success'
+        env: { DIGEST: "${{ steps.mirror.outputs.digest }}" }
+        run: |
+          cosign sign --yes "$MIRROR@$DIGEST"
+          cosign attest --yes --type spdxjson --predicate "$OUT/sbom-linux-amd64.spdx.json" "$MIRROR@$DIGEST"
+
+  fhir-conformance:
+    # Phase 7, P7-T1: what the health bridge emits, checked with the official HL7 FHIR validator against FHIR R4 (4.0.1),
+    # terminology included. Samples: every FHIR body the bridge answers in its end-to-end test on PostgreSQL, every
+    # resource it writes to the FHIR store, the SIMULATED source's synthetic records and capability. Fails on any error.
+    name: fhir conformance (HL7 validator, FHIR R4, P7-T1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: civora_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: civora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U civora_test" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.fhir/packages
+          key: fhir-validator-${{ hashFiles('infra/tests/fhir-conformance/pom.xml') }}
+      - run: pnpm install --frozen-lockfile --filter "@civora/health-bridge..."
+      - run: pnpm --filter "@civora/health-bridge..." run build
+      - name: Samples from the bridge's end-to-end test (synthetic data only)
+        env:
+          TEST_DATABASE_URL: postgres://civora_test:ci-only-not-a-secret@localhost:5432/civora_test
+          FHIR_SAMPLES_DIR: ${{ runner.temp }}/fhir-samples
+        working-directory: services/health-bridge
+        run: node --test dist/src/bridge.db.test.js && ls "$FHIR_SAMPLES_DIR" | wc -l
+      - name: HL7 FHIR validator 7.0.9 (Maven Central, checksums checked) on the samples
+        run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}" PATH="${JAVA_HOME_21_X64:-$JAVA_HOME}/bin:$PATH"
+          infra/tests/fhir-conformance/run.sh "$RUNNER_TEMP/fhir-samples" "$RUNNER_TEMP/fhir-validation" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validator report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fhir-validation
+          path: |
+            ${{ runner.temp }}/fhir-samples
+            ${{ runner.temp }}/fhir-validation
+          retention-days: 14
+
   image:
     # The core's check keeps its name; every other image is named after itself (Phase 5 doc 06: civora-directory).
     name: ${{ matrix.image == 'core' && 'container image (scan, SBOM, sign, provenance)' || format('container image {0} (scan, SBOM, sign, provenance)', matrix.image) }}
@@ -218,6 +351,7 @@ jobs:
         include:
           - { image: core, dockerfile: services/core/Dockerfile }
           - { image: directory, dockerfile: apps/directory/Dockerfile }
+          - { image: health-bridge, dockerfile: services/health-bridge/Dockerfile }
     permissions:
       contents: read
       packages: write

@@ -1,0 +1,36 @@
+# Accepted vulnerability findings in the pinned Medplum image (finding S7-4; docs/phase-7/08 §6). Read by
+# infra/scripts/verify-medplum-image.sh. Each entry: the exact package, why it does not apply to the health cluster, and
+# an expiry. After the expiry the finding counts again and the check fails: then upgrade Medplum or assess again.
+# These are engineering assessments for the SYNTHETIC prototype (decision P7-DEC1). The independent security review
+# (condition P7-C7) re-assesses them before any real health data; they are not a risk acceptance by the founder.
+# Image: medplum/medplum-server:5.2.18 (the latest upstream release on 2026-12-06), linux/amd64.
+vulnerabilities:
+  # OpenSSL 3.5.7 (Docker Hardened Images Debian 13 base). Both are denials of service in QUIC handling. Medplum is a
+  # Node.js HTTP server: it serves plain HTTP on the health network (no TLS, no HTTP/3, no QUIC listener) and its
+  # outbound calls (its database, Valkey) are TCP. No QUIC code path is reachable.
+  - id: CVE-2026-107494
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3%2Bdhi0?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/openssl-provider-legacy@3.5.7-1~deb13u3%2Bdhi0?arch=amd64&distro=debian-13.7"
+    statement: "QUIC frame-queueing DoS; Medplum has no QUIC listener or client (plain HTTP on the health network)."
+    expired_at: 2027-03-31
+  - id: CVE-2026-124709
+    purls:
+      - "pkg:deb/debian/libssl3t64@3.5.7-1~deb13u3%2Bdhi0?arch=amd64&distro=debian-13.7"
+      - "pkg:deb/debian/openssl-provider-legacy@3.5.7-1~deb13u3%2Bdhi0?arch=amd64&distro=debian-13.7"
+    statement: "QUIC stream memory-leak DoS; Medplum has no QUIC listener or client (plain HTTP on the health network)."
+    expired_at: 2027-03-31
+  # cross-spawn 7.0.6 (a dependency in Medplum's node_modules). All three are command or argument injection on Windows
+  # only (batch files, command resolution, backslash quoting). The image runs on Linux.
+  - id: CVE-2026-137197
+    paths: ["usr/src/medplum/node_modules/cross-spawn/package.json"]
+    statement: "Windows-only command injection; the image is Linux."
+    expired_at: 2027-03-31
+  - id: CVE-2026-137198
+    paths: ["usr/src/medplum/node_modules/cross-spawn/package.json"]
+    statement: "Windows-only argument injection; the image is Linux."
+    expired_at: 2027-03-31
+  - id: CVE-2026-137199
+    paths: ["usr/src/medplum/node_modules/cross-spawn/package.json"]
+    statement: "Windows-only command injection via batch files; the image is Linux."
+    expired_at: 2027-03-31

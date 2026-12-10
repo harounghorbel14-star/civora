@@ -1,0 +1,183 @@
+{{- $c := dict "root" . "name" "medplum" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: medplum
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+automountServiceAccountToken: false
+---
+# Medplum (ADR-007, founder decision P7-DEC2): Consent, AuditEvent and Provenance only, never clinical records. Its own
+# database on pg-health and its own cache (health-valkey). P7-C1: no default credentials (the first-boot super admin's
+# password and client come from secrets.medplumAdmin; self-registration and new projects are off; the provisioning job
+# checks all three on the running server). Outside dev and test it is reached over TLS only (the tls-front container).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: medplum
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+  annotations:
+    {{- include "civora-health.checkovSkips" . | nindent 4 }}
+    checkov.io/skip4: CKV_K8S_35=Medplum reads its settings, database and cache passwords included, from MEDPLUM_* variables only (args env); values come from Secrets, none is written in the chart
+spec:
+  replicas: {{ .Values.medplum.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-health.labels" $c | nindent 8 }}
+      annotations: {{- include "civora-health.checkovSkips" . | nindent 8 }}
+    spec:
+      serviceAccountName: medplum
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-health.podSecurity" (dict "uid" 10100) | nindent 8 }}
+      {{- include "civora-health.spread" $c | nindent 6 }}
+      containers:
+        - name: medplum
+          image: {{ include "civora-health.image" (dict "root" . "name" "medplum") }}
+          imagePullPolicy: {{ .Values.images.medplum.pullPolicy }}
+          securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          args: ["env"]          # settings from MEDPLUM_* variables (no config file in the image)
+          ports:
+            - { name: http, containerPort: 8103 }
+          env:
+            - { name: MEDPLUM_PORT, value: "8103" }
+            - { name: MEDPLUM_BASE_URL, value: {{ printf "%s/" (include "civora-health.medplumUrl" .) | quote }} }
+            - { name: MEDPLUM_APP_BASE_URL, value: {{ printf "%s/" (include "civora-health.medplumUrl" .) | quote }} }
+            {{- with .Values.database.medplum }}
+            - { name: MEDPLUM_DATABASE_HOST, value: {{ .host | quote }} }
+            - { name: MEDPLUM_DATABASE_PORT, value: {{ .port | quote }} }
+            - { name: MEDPLUM_DATABASE_DBNAME, value: {{ .name | quote }} }
+            - { name: MEDPLUM_DATABASE_USERNAME, value: {{ .user | quote }} }
+            {{- end }}
+            - name: MEDPLUM_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.database }}, key: medplum-password } }
+            {{- if .Values.database.medplum.tls }}
+            # TLS to pg-health, the server checked against the cell CA (Medplum's database.ssl settings).
+            - { name: MEDPLUM_DATABASE_SSL_REJECT_UNAUTHORIZED, value: "true" }
+            - name: MEDPLUM_DATABASE_SSL_CA
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.ca }}, key: ca.crt } }
+            {{- end }}
+            - { name: MEDPLUM_REDIS_HOST, value: health-valkey }
+            - { name: MEDPLUM_REDIS_PORT, value: "6379" }
+            - name: MEDPLUM_REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.valkey }}, key: password } }
+            - { name: MEDPLUM_BINARY_STORAGE, value: "file:./binary/" }
+            - { name: MEDPLUM_SUPPORT_EMAIL, value: {{ .Values.medplum.supportEmail | quote }} }
+            - { name: MEDPLUM_DEFAULT_SUPER_ADMIN_EMAIL, value: {{ .Values.medplum.adminEmail | quote }} }
+            - name: MEDPLUM_DEFAULT_SUPER_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.medplumAdmin }}, key: password } }
+            - name: MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.medplumAdmin }}, key: client-id } }
+            - name: MEDPLUM_DEFAULT_SUPER_ADMIN_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.medplumAdmin }}, key: client-secret } }
+            - { name: MEDPLUM_REGISTER_ENABLED, value: "false" }
+            - { name: MEDPLUM_NEW_PROJECT_REGISTRATION_ENABLED, value: "false" }
+          # The first start migrates Medplum's database: allow it up to 10 minutes.
+          startupProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources: {{- toYaml .Values.medplum.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: binary, mountPath: /usr/src/medplum/binary }   # no Binary resources are used; nothing kept
+        {{- if .Values.medplum.tls.enabled }}
+        # TLS in front of Medplum (services/health-bridge/src/tools/tls-front.ts): passes bytes to 127.0.0.1:8103.
+        - name: tls-front
+          image: {{ include "civora-health.image" (dict "root" . "name" "bridge") }}
+          imagePullPolicy: {{ .Values.images.bridge.pullPolicy }}
+          securityContext:
+            {{- include "civora-health.containerSecurity" . | nindent 12 }}
+            runAsUser: 10001
+            runAsGroup: 10001
+          command: ["node", "dist/src/tools/tls-front.js"]
+          env:
+            - { name: TLS_PORT, value: {{ .Values.medplum.tls.port | quote }} }
+            - { name: UPSTREAM_PORT, value: "8103" }
+            - { name: TLS_CERT_FILE, value: /etc/civora-health/tls/tls.crt }
+            - { name: TLS_KEY_FILE, value: /etc/civora-health/tls/tls.key }
+          ports:
+            - { name: https, containerPort: {{ .Values.medplum.tls.port }} }
+          readinessProbe:
+            tcpSocket: { port: https }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: https }
+            periodSeconds: 15
+          resources: {{- toYaml .Values.medplum.tlsFrontResources | nindent 12 }}
+          volumeMounts:
+            - { name: tls, mountPath: /etc/civora-health/tls, readOnly: true }
+        {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: binary
+          emptyDir: { sizeLimit: 16Mi }
+        {{- if .Values.medplum.tls.enabled }}
+        # The pod's fsGroup (10100) may read the key: the TLS front (user 10001) runs with that supplemental group.
+        - name: tls
+          secret: { secretName: {{ .Values.secrets.medplumTls }}, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }], defaultMode: 0440 }
+        {{- end }}
+      {{- include "civora-health.placement" . | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: medplum
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-health.selector" $c | nindent 4 }}
+  ports:
+    {{- if .Values.medplum.tls.enabled }}
+    - { name: https, port: {{ .Values.medplum.tls.port }}, targetPort: https }
+    {{- else }}
+    - { name: http, port: 8103, targetPort: http }
+    {{- end }}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.medplum.replicaCount) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: medplum
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+{{- end }}
+{{- if and .Values.medplum.tls.enabled .Values.medplum.tls.certificate.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: medplum-tls
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  secretName: {{ .Values.secrets.medplumTls }}
+  duration: {{ .Values.medplum.tls.certificate.duration }}
+  renewBefore: {{ .Values.medplum.tls.certificate.renewBefore }}
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  dnsNames:
+    - medplum.{{ .Release.Namespace }}.svc
+    - medplum.{{ .Release.Namespace }}.svc.cluster.local
+  usages: ["server auth"]
+  issuerRef: {{- toYaml .Values.medplum.tls.certificate.issuerRef | nindent 4 }}
+{{- end }}

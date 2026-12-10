@@ -1,0 +1,42 @@
+# Staging health cluster (TN). Applied by the health cluster's own Argo CD (infra/argocd/health/). NOT DEPLOYED: the
+# hosting provider is not selected (Phase 1 evidence E-07), the health cluster is not provisioned, and no real health
+# data may be processed before the independent security review (founder condition P7-C7) and counsel's opinion on
+# Q1(d)/Q9. Registry, domains and addresses are placeholders; images are set by digest by the release pipeline.
+environment: staging
+images:
+  bridge:
+    repository: registry.staging.civora.invalid/civora/health-bridge
+    digest: ""               # set by the release pipeline to the signed image digest (the chart refuses none)
+  medplum:                   # CIVORA's signed mirror of the verified upstream image (S7-4; mirror-medplum job on main)
+    repository: registry.staging.civora.invalid/mirror/medplum-server
+  gateway:
+    repository: registry.staging.civora.invalid/mirror/apisix
+  valkey:
+    repository: registry.staging.civora.invalid/mirror/valkey
+bridge:
+  publicUrl: https://health.staging.civora.invalid
+  oidc:
+    citizens:
+      issuer: https://id.staging.civora.invalid/realms/civora-citizens
+      jwksUrl: https://id.staging.civora.invalid/realms/civora-citizens/protocol/openid-connect/certs
+    staff:
+      issuer: https://id.staging.civora.invalid/realms/civora-staff
+      jwksUrl: https://id.staging.civora.invalid/realms/civora-staff/protocol/openid-connect/certs
+  supervisorTenantId: ""     # open question Q7-6: the founder names the supervising authority (the chart refuses none)
+recordSource:
+  url: ""                    # none: no authorised source until counsel's opinion (ADR-028); the chart refuses none
+medplum:
+  tls:
+    certificate: { enabled: true, issuerRef: { kind: ClusterIssuer, name: civora-health-cell-ca } }
+serviceMonitor:
+  enabled: true
+networkPolicy:
+  gatewayFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: health-ingress } }
+  egress:
+    oidc:                    # the cell's Keycloak (its load balancer address, provider-specific)
+      to: [{ ipBlock: { cidr: 192.0.2.10/32 } }]     # placeholder (TEST-NET-1) until the cell exists
+      ports: [443]
+    kubeApi:
+      to: [{ ipBlock: { cidr: 192.0.2.20/32 } }]     # placeholder: the API server's address
+      ports: [443, 6443]

@@ -1,0 +1,30 @@
+# The health workloads (chart infra/helm/civora-health): migration (PreSync), Medplum with its TLS front, the
+# provisioning job (Sync, wave 1), the bridge (wave 2), the gateway (wave 3), Valkey, NetworkPolicies (default deny).
+# Images by digest (the chart refuses a tag outside dev and test); the release pipeline updates the digests in
+# values-staging.yaml by pull request and Argo CD syncs after merge. Production: manual sync, two approvals.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: civora-health-staging-tn
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "0" }
+  finalizers: ["resources-finalizer.argocd.argoproj.io"]
+spec:
+  project: civora-health
+  source:
+    repoURL: https://github.com/harounghorbel14-star/civora.git
+    targetRevision: main
+    path: infra/helm/civora-health
+    helm:
+      valueFiles: ["values.yaml", "values-staging.yaml"]
+  destination: { server: https://kubernetes.default.svc, namespace: civora-health }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+        civora.io/cell: tn
+        civora.io/zone: t0
+        civora.tn/image-policy: enforced      # registry + digest admission policy (ADR-027)
+        policy.sigstore.dev/include: "true"   # signature enforcement (ADR-027)

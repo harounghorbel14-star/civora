@@ -308,6 +308,31 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  services/health-bridge:
+    dependencies:
+      '@civora/policies':
+        specifier: workspace:*
+        version: link:../../packages/policies
+      jose:
+        specifier: 6.2.15
+        version: 6.2.15
+      node-pg-migrate:
+        specifier: 8.0.4
+        version: 8.0.4(@types/pg@8.23.1)(pg@8.23.1)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.10
+        version: 26.6.10
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
 packages:
 
   '@borewit/text-codec@0.2.3':

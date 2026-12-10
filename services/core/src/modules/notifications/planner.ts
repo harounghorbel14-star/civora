@@ -26,7 +26,8 @@ export interface PlannedMessage {
  * - A case's public status: received, being examined, information needed (SMS), decided (SMS). Internal steps that
  *   keep the public status (assignment, a second review) send nothing.
  * - A document of the case not accepted.
- * - An appointment booked, moved or cancelled; by SMS too when the office moved or cancelled it.
+ * - An appointment booked, moved or cancelled; by SMS too when the office moved or cancelled it. A remote appointment
+ *   (P7-F4) has its own wording.
  * - A case past its deadline: to the office's supervisors, in the Workspace only.
  */
 const CASE_STATUS: Record<string, { key: string; sms: boolean }> = {
@@ -89,7 +90,9 @@ export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
     const kind = e.type.replace(/^appointment\./, '');
     if (!['booked', 'rescheduled', 'cancelled'].includes(kind)) return [];
     const params = { reference: str(p.reference), office: p.office ?? null, at: str(p.startsAt), timeZone: str(p.timeZone) ?? o.timeZone };
-    return toPerson(uuid(p.personId), 'appointment', `appointment.${kind}`, params, kind !== 'booked' && p.actorKind === 'staff');
+    // P7-F4: a remote appointment's messages say so and do not send the applicant to the office.
+    const remote = p.mode === 'remote' ? '-remote' : '';
+    return toPerson(uuid(p.personId), 'appointment', `appointment.${kind}${remote}`, params, kind !== 'booked' && p.actorKind === 'staff');
   }
   return [];
 }

@@ -146,3 +146,95 @@ export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'c
 export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];
 export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
 export type FiguresAction = typeof FIGURES_ACTIONS[number];
+
+// ---- Health (Phase 7, Tier T0). Loaded only by the health-bridge: PolicyEngine.loadHealth(). ----
+
+/** The FHIR resource types a consent can grant (P7-F1). The emergency dataset (P7-F3, Q7-5) is the same list for now. */
+export const HEALTH_RESOURCE_TYPES = ['AllergyIntolerance', 'MedicationRequest', 'MedicationStatement', 'Condition'] as const;
+export type HealthResourceType = typeof HEALTH_RESOURCE_TYPES[number];
+export const HEALTH_READ_ACTIONS = ['health:read', 'health:write', 'health:export'] as const;
+export type HealthReadAction = typeof HEALTH_READ_ACTIONS[number];
+export interface PractitionerFacts { id: string; clinic: string; licenceActive: boolean; roles: string[] }
+export interface GrantFacts { id: string; patient: string; practitioner: string; resourceTypes: string[]; purpose: string; active: boolean }
+export interface BreakGlassFacts { id: string; patient: string; practitioner: string; resourceTypes: string[]; active: boolean }
+
+export class HealthPolicyEngine {
+  private constructor(private readonly engine: PolicyEngine) {}
+
+  /** The health policies and schema only (health.cedar, health.cedarschema), validated in strict mode. */
+  static load(dir: string = POLICY_DIR): HealthPolicyEngine {
+    return new HealthPolicyEngine(PolicyEngine.load(dir, {
+      policies: readFileSync(join(dir, 'health.cedar'), 'utf8'),
+      schema: readFileSync(join(dir, 'health.cedarschema'), 'utf8'),
+    }));
+  }
+
+  get cedarVersion(): string { return this.engine.cedarVersion; }
+
+  private practitioner(p: PractitionerFacts): EntityJson[] {
+    return [
+      { uid: { type: 'Clinic', id: p.clinic }, attrs: {}, parents: [] },
+      { uid: { type: 'Practitioner', id: p.id }, attrs: { clinic: ref('Clinic', p.clinic), licenceActive: p.licenceActive, roles: p.roles }, parents: [] },
+    ];
+  }
+
+  /** Someone the facts name who is not the caller: known by identity only (no licence, no role). */
+  private other(id: string, known: Set<string>): EntityJson[] {
+    if (known.has(id)) return [];
+    known.add(id);
+    return [{ uid: { type: 'Practitioner', id }, attrs: { clinic: ref('Clinic', '-'), licenceActive: false, roles: [] }, parents: [] }];
+  }
+
+  /**
+   * May this clinician read (write, export) this resource type of this patient, for this purpose, under this consent or
+   * this emergency access (P7-C4)? The caller gives the facts as the database holds them now.
+   */
+  readDecision(input: { action: HealthReadAction; practitioner: PractitionerFacts; patient: string; resourceType: string; purpose: string; grant?: GrantFacts; breakGlass?: BreakGlassFacts }): Decision {
+    if (!HEALTH_READ_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const known = new Set([input.practitioner.id]);
+    const entities: EntityJson[] = [...this.practitioner(input.practitioner), { uid: { type: 'Clinic', id: '-' }, attrs: {}, parents: [] }];
+    const patients = new Set([input.patient, ...(input.grant ? [input.grant.patient] : []), ...(input.breakGlass ? [input.breakGlass.patient] : [])]);
+    for (const p of patients) entities.push({ uid: { type: 'Patient', id: p }, attrs: {}, parents: [] });
+    const context: Record<string, unknown> = { purpose: input.purpose };
+    if (input.grant) {
+      const g = input.grant;
+      entities.push(...this.other(g.practitioner, known));
+      entities.push({ uid: { type: 'Grant', id: g.id }, attrs: { patient: ref('Patient', g.patient), practitioner: ref('Practitioner', g.practitioner), resourceTypes: g.resourceTypes, purpose: g.purpose, active: g.active }, parents: [] });
+      context.grant = ref('Grant', g.id);
+    }
+    if (input.breakGlass) {
+      const b = input.breakGlass;
+      entities.push(...this.other(b.practitioner, known));
+      entities.push({ uid: { type: 'BreakGlass', id: b.id }, attrs: { patient: ref('Patient', b.patient), practitioner: ref('Practitioner', b.practitioner), resourceTypes: b.resourceTypes, active: b.active }, parents: [] });
+      context.breakGlass = ref('BreakGlass', b.id);
+    }
+    entities.push({ uid: { type: 'HealthRecord', id: 'record' }, attrs: { patient: ref('Patient', input.patient), resourceType: input.resourceType }, parents: [] });
+    return this.engine.decide({ principal: { type: 'Practitioner', id: input.practitioner.id }, action: input.action, resource: { type: 'HealthRecord', id: 'record' }, context, entities });
+  }
+
+  /** May this clinician open an emergency access to this patient (P7-D4)? */
+  breakGlassDecision(input: { practitioner: PractitionerFacts; patient: string; justificationGiven: boolean }): Decision {
+    const entities: EntityJson[] = [...this.practitioner(input.practitioner), { uid: { type: 'Patient', id: input.patient }, attrs: {}, parents: [] }];
+    return this.engine.decide({ principal: { type: 'Practitioner', id: input.practitioner.id }, action: 'health:break-glass', resource: { type: 'Patient', id: input.patient },
+      context: { justificationGiven: input.justificationGiven }, entities });
+  }
+
+  /** May this citizen manage the consents of, or read the access log of, this patient? */
+  citizenDecision(input: { action: 'consent:manage' | 'accesslog:read'; citizen: string; linkedPatient: string | null; patient: string; actingUnderMandate: boolean }): Decision {
+    if (!['consent:manage', 'accesslog:read'].includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const patients = new Set([input.patient, ...(input.linkedPatient ? [input.linkedPatient] : [])]);
+    const entities: EntityJson[] = [...patients].map((p) => ({ uid: { type: 'Patient', id: p }, attrs: {}, parents: [] }));
+    entities.push({ uid: { type: 'Citizen', id: input.citizen }, attrs: input.linkedPatient ? { patient: ref('Patient', input.linkedPatient) } : {}, parents: [] });
+    return this.engine.decide({ principal: { type: 'Citizen', id: input.citizen }, action: input.action, resource: { type: 'Patient', id: input.patient },
+      context: { actingUnderMandate: input.actingUnderMandate }, entities });
+  }
+
+  /** May this member of staff review emergency accesses (P7-SEC2)? */
+  reviewDecision(input: { supervisor: string; roles: string[] }): Decision {
+    return this.engine.decide({ principal: { type: 'Supervisor', id: input.supervisor }, action: 'breakglass:review', resource: { type: 'BreakGlassEvent', id: 'event' },
+      context: { actingUnderMandate: false }, entities: [
+        { uid: { type: 'Supervisor', id: input.supervisor }, attrs: { roles: input.roles }, parents: [] },
+        { uid: { type: 'BreakGlassEvent', id: 'event' }, attrs: {}, parents: [] },
+      ] });
+  }
+}

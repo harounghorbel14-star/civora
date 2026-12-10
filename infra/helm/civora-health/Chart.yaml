@@ -1,0 +1,10 @@
+apiVersion: v2
+name: civora-health
+description: The health cluster's workloads (Phase 7, ADR-007, ADR-028; finding S7-6) — civora-health-bridge, Medplum with TLS in front, the health gateway, Medplum's cache, the schema migration and Medplum provisioning, the simulated record source (dev and test only) — with restricted Pod Security and default-deny network policies. Deployed on the health cluster only, never on a core cluster (founder condition P7-C8).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+annotations:
+  civora.io/phase: "7"
+  civora.io/data-classification: "T0 health metadata (consents, access log, links); no clinical record is stored. Synthetic data only until founder condition P7-C7 is met (independent security review) and counsel's opinion Q1(d)/Q9 is received."

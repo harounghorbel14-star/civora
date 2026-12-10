@@ -3,6 +3,11 @@
 # Start: infra/scripts/dev-cell-up.sh   (generates .env with random dev-only secrets; nothing is committed)
 name: civora-dev
 
+# The health cluster (Phase 7): its own database, Medplum, record source and bridge, on networks the core is not on
+# (founder condition P7-C8, threat T-48). See health.compose.yaml.
+include:
+  - health.compose.yaml
+
 x-pg: &pg
   image: postgres:16-alpine
   restart: unless-stopped
@@ -104,6 +109,8 @@ services:
       # The SMS sign-in step may use the SIMULATED channel (synthetic numbers, the mail catcher): dev cell only (doc 17).
       CIVORA_SIMULATED_SMS: allowed
     ports: ["127.0.0.1:8080:8080"]
+    # health-edge: the health-bridge reads the realms' keys here; Keycloak is the only cell service it shares a network with.
+    networks: [default, health-edge]
     # Realms imported on first start; infra/scripts/dev-cell-up.sh then applies the post-import policy and checks
     # the live realms (infra/keycloak/apply-realm-policy.py, infra/scripts/check-realm-security.py --live).
     volumes:

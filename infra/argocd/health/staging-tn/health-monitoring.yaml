@@ -1,0 +1,18 @@
+# The health alert rules (infra/k8s/monitoring/civora-health-alerts.yaml, S7-8) on the health cluster's own
+# Prometheus. The core's monitoring app excludes this file (P7-C8: no health workload or rule in the core cluster).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: health-monitoring-staging-tn
+  namespace: argocd
+  annotations: { argocd.argoproj.io/sync-wave: "1" }
+spec:
+  project: civora-health-platform
+  source:
+    repoURL: https://github.com/harounghorbel14-star/civora.git
+    targetRevision: main
+    path: infra/k8s/monitoring
+    directory: { include: "civora-health-alerts.yaml" }
+  destination: { server: https://kubernetes.default.svc, namespace: observability }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

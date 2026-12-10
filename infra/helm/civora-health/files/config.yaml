@@ -1,0 +1,21 @@
+# The health gateway (finding S7-5): Apache APISIX 3.19.0, data plane only, in front of civora-health-bridge.
+# Routes come from apisix.yaml (this directory); there is no admin API. The same settings as the cell's edge gateway
+# (ADR-030, infra/tests/api-gateway), on a gateway of the health cluster's own: no core route passes through it.
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+apisix:
+  node_listen: 9080
+  enable_server_tokens: false      # "Server: APISIX" without a version
+  enable_ipv6: false
+  enable_admin: false
+nginx_config:
+  envs:
+    - HEALTH_GATEWAY_SECRET        # read by apisix.yaml (the header that proves a request came through this gateway)
+  error_log_level: warn
+plugins:                           # only what the health gateway uses is loaded
+  - client-control
+  - request-id
+  - proxy-rewrite
+  - limit-count

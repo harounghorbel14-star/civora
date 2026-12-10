@@ -1,0 +1,602 @@
+import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { HealthPolicyEngine } from '@civora/policies';
+import { calculateJwkThumbprint, createLocalJWKSet, exportJWK, generateKeyPair, type JWK, jwtVerify, SignJWT } from 'jose';
+import { Client, Pool } from 'pg';
+import { KeycloakVerifier } from './auth/keycloak';
+import { OwnTokens } from './auth/own-tokens';
+import { HealthBridge } from './bridge';
+import type { BridgeConfig } from './config';
+import { Repository } from './db/repository';
+import { keyService } from './keys';
+import { FhirStoreError, MemoryStore } from './fhir/store';
+import { createBridgeServer } from './http';
+import { HttpRecordSource } from './source/record-source';
+import { capability as sourceCapability, startSimulatedSource } from './source/simulated-source';
+import { clinicalMarkers, patientOf, RECORDS, type FhirResource } from './source/synthetic-records';
+
+/**
+ * Phase 7 end to end, through HTTP, on a real PostgreSQL (the health schema as civora_health_app), the SIMULATED record
+ * source in-process and an in-memory FHIR store with the Medplum store's contract. Synthetic data only (P7-DEC1).
+ * Covers J6 (consent, access request, scoped reads, emergency access, review), founder conditions P7-C3 (the emergency
+ * dataset includes a MedicationStatement-only medicine), P7-C4 (fine-grained authorisation), P7-C5 (hash chain, signed
+ * checkpoints, tamper detection), P7-C6 (patient isolation), P7-AC2 (every access in the patient's log) and P7-AC3 (no
+ * clinical content in the bridge's database or the FHIR store). Runs only with TEST_DATABASE_URL.
+ */
+const adminUrl = process.env.TEST_DATABASE_URL;
+const pkg = resolve(__dirname, '..', '..');
+const ISS_C = 'http://kc.test/realms/civora-citizens';
+const ISS_S = 'http://kc.test/realms/civora-staff';
+const CLINIC_A = randomUUID();
+const CLINIC_B = randomUUID();
+const SUPERVISOR_TENANT = randomUUID();
+const ALL_TYPES = ['AllergyIntolerance', 'MedicationRequest', 'MedicationStatement', 'Condition'];
+
+/** The FHIR store, which can be made unreachable (P7-DB1: a revocation never waits for it). */
+class FlakyStore extends MemoryStore {
+  down = false;
+  override async createConsent(...a: Parameters<MemoryStore['createConsent']>): Promise<string> {
+    if (this.down) throw new FhirStoreError('down', 503);
+    return super.createConsent(...a);
+  }
+  override async setConsentInactive(id: string): Promise<void> {
+    if (this.down) throw new FhirStoreError('down', 503);
+    return super.setConsentInactive(id);
+  }
+}
+
+interface Res { status: number; body: Record<string, any>; headers: Headers }
+
+/**
+ * P7-T1: with FHIR_SAMPLES_DIR set, every FHIR body the bridge answers in these tests, every resource it writes to the
+ * FHIR store, the source's synthetic records and its capability are written there, one JSON file each, for the official
+ * HL7 FHIR validator (infra/tests/fhir-conformance/run.sh, CI job "fhir conformance").
+ */
+const SAMPLES = process.env.FHIR_SAMPLES_DIR;
+let sampleSeq = 0;
+const sampleShapes = new Set<string>();
+const VOLATILE = new Set(['id', 'fullUrl', 'reference', 'value', 'data', 'recorded', 'dateTime', 'timestamp', 'start', 'end', 'when', 'name', 'text', 'total']);
+function sample(name: string, resource: unknown): void {
+  if (!SAMPLES) return;
+  // Only a FHIR resource is written (a JSON object naming its resource type), into the directory the run chose.
+  const type = (resource as { resourceType?: unknown } | null)?.resourceType;
+  if (typeof resource !== 'object' || Array.isArray(resource) || typeof type !== 'string' || !/^[A-Z][A-Za-z]{1,63}$/.test(type)) return;
+  // One file per shape: the same resource with other ids, times or values adds nothing to the validator's run.
+  const shape = JSON.stringify(resource, (k, v) => (VOLATILE.has(k) && typeof v !== 'object' ? '*' : v));
+  if (sampleShapes.has(shape)) return;
+  sampleShapes.add(shape);
+  mkdirSync(SAMPLES, { recursive: true });
+  const slug = name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
+  writeFileSync(join(SAMPLES, `${String(++sampleSeq).padStart(3, '0')}-${slug}.json`), JSON.stringify(resource, null, 2));
+}
+
+describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+  let dbName = '';
+  let owner: Client;
+  let app: Client;
+  let pool: Pool;
+  let source: Server;
+  let server: Server;
+  let base = '';
+  let tmp = '';
+  let bridge: HealthBridge;
+  let kcKey: CryptoKey;
+  let dpopKey: { privateKey: CryptoKey; jwk: JWK; jkt: string };
+  let ownJwks: { keys: JWK[] };
+  const store = new FlakyStore();
+  let offsetMs = 0;
+  const clock = { now: () => new Date(Date.now() + offsetMs) };
+
+  const kc = async (o: { realm: 'citizens' | 'staff'; sub: string; roles?: string[]; tenant?: string; practitionerId?: string; authAgo?: number; jkt?: string; azp?: string }): Promise<string> => {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({
+      typ: o.jkt ? 'DPoP' : 'Bearer', azp: o.azp ?? 'civora-test', realm_access: { roles: o.roles ?? [] }, auth_time: now - (o.authAgo ?? 10), acr: '1',
+      ...(o.tenant ? { tenant_id: o.tenant } : {}), ...(o.practitionerId ? { practitioner_id: o.practitionerId } : {}), ...(o.jkt ? { cnf: { jkt: o.jkt } } : {}),
+    }).setProtectedHeader({ alg: 'ES256', kid: 'kc-test', typ: 'JWT' }).setIssuer(o.realm === 'citizens' ? ISS_C : ISS_S).setAudience('civora-health')
+      .setSubject(o.sub).setIssuedAt(now).setExpirationTime(now + 300).sign(kcKey);
+  };
+  const proof = async (method: string, path: string, token: string): Promise<string> => new SignJWT({
+    htm: method, htu: base + path, ath: createHash('sha256').update(token, 'ascii').digest('base64url'), jti: randomUUID(),
+  }).setProtectedHeader({ alg: 'ES256', typ: 'dpop+jwt', jwk: dpopKey.jwk }).setIssuedAt().sign(dpopKey.privateKey);
+
+  const call = async (method: string, path: string, o: { token?: string; scheme?: string; body?: unknown; headers?: Record<string, string>; dpop?: string } = {}): Promise<Res> => {
+    const headers: Record<string, string> = { ...(o.headers ?? {}) };
+    if (o.token) headers.authorization = `${o.scheme ?? 'Bearer'} ${o.token}`;
+    if (o.dpop) headers.dpop = o.dpop;
+    if (o.body !== undefined) headers['content-type'] = 'application/json';
+    const r = await fetch(base + path, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
+    const text = await r.text();
+    if (text && r.headers.get('content-type')?.startsWith('application/fhir+json')) sample(`bridge-${r.status}-${method}${path}`, JSON.parse(text));
+    return { status: r.status, body: text ? JSON.parse(text) : {}, headers: r.headers };
+  };
+
+  // People (all synthetic).
+  const P1 = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };   // linked to 99000001
+  const P2 = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };   // linked to 99000002
+  const DR_KARIM = { realm: 'staff' as const, sub: randomUUID(), roles: ['clinician'], tenant: CLINIC_A, practitionerId: 'PR-99000101' };
+  const DR_LEILA = { realm: 'staff' as const, sub: randomUUID(), roles: ['clinician'], tenant: CLINIC_B, practitionerId: 'PR-99000102' };
+  const DR_SAMI = { realm: 'staff' as const, sub: randomUUID(), roles: ['clinician'], tenant: CLINIC_A, practitionerId: 'PR-99000103' };   // licence suspended
+  const DR_UNREGISTERED = { realm: 'staff' as const, sub: randomUUID(), roles: ['clinician'], tenant: CLINIC_B, practitionerId: 'PR-99000104' };
+  const RECEPTION = { realm: 'staff' as const, sub: randomUUID(), roles: ['case-handler'], tenant: CLINIC_A };
+  const SUPERVISOR = { realm: 'staff' as const, sub: randomUUID(), roles: ['health-supervisor'], tenant: SUPERVISOR_TENANT };
+  const OTHER_SUPERVISOR = { realm: 'staff' as const, sub: randomUUID(), roles: ['health-supervisor'], tenant: CLINIC_A };
+
+  let consent: Record<string, any> = {};
+  let scopedToken = '';
+  let emergency: Record<string, any> = {};
+
+  before(async () => {
+    dbName = `health_db_${Date.now()}_${process.pid}`;
+    const admin = new Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`create database ${dbName}`);
+    const appPw = 'test-only-civora-health-app';
+    try { await admin.query('create role civora_health_app login nobypassrls'); } catch { /* exists */ }
+    await admin.query(`alter role civora_health_app login nobypassrls password '${appPw}'`);
+    await admin.end();
+    const u = new URL(adminUrl as string);
+    u.pathname = `/${dbName}`;
+    execFileSync(resolve(pkg, 'node_modules', '.bin', 'node-pg-migrate'),
+      ['up', '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations', '--check-order'],
+      { cwd: pkg, env: { ...process.env, DATABASE_URL: u.toString() }, stdio: 'pipe' });
+    owner = new Client({ connectionString: u.toString() });
+    await owner.connect();
+    u.username = 'civora_health_app';
+    u.password = appPw;
+    app = new Client({ connectionString: u.toString() });
+    await app.connect();
+    pool = new Pool({ connectionString: u.toString(), max: 5 });
+
+    tmp = mkdtempSync(join(tmpdir(), 'health-bridge-test-'));
+    const k = await generateKeyPair('ES256', { extractable: true });
+    kcKey = k.privateKey;
+    writeFileSync(join(tmp, 'jwks.json'), JSON.stringify({ keys: [{ ...(await exportJWK(k.publicKey)), kid: 'kc-test', alg: 'ES256', use: 'sig' }] }));
+    const d = await generateKeyPair('ES256', { extractable: true });
+    const djwk = await exportJWK(d.publicKey);
+    dpopKey = { privateKey: d.privateKey, jwk: djwk, jkt: await calculateJwkThumbprint(djwk, 'sha256') };
+
+    const secret = randomBytes(24).toString('hex');
+    source = await startSimulatedSource(0, secret, '127.0.0.1');
+    const sourceUrl = `http://127.0.0.1:${(source.address() as AddressInfo).port}`;
+    const cfg: BridgeConfig = {
+      env: 'test', port: 0, metricsPort: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
+      audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
+      keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
+      medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,
+    };
+    const repo = new Repository(pool);
+    const keys = keyService(cfg.keys);
+    const tokens = new OwnTokens(keys, cfg.selfIssuer);
+    ownJwks = await tokens.jwks();
+    bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock);
+    server = createBridgeServer({ cfg, bridge, repo, verifier: new KeycloakVerifier(cfg.issuers, cfg.jwksUrls, cfg.audience, cfg.localJwksFile), tokens, keys, log: () => undefined });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  after(async () => {
+    for (const [key, resource] of store.resources) sample(`store-${key.split('/')[0]}`, resource);
+    for (const r of RECORDS) sample(`source-${r.resourceType}-${r.id}`, r);
+    sample('source-CapabilityStatement', sourceCapability());
+    await new Promise((r) => server?.close(r));
+    await new Promise((r) => source?.close(r));
+    await pool?.end();
+    await app?.end();
+    await owner?.end();
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+    const admin = new Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await admin.end();
+  });
+
+  it('answers health checks, publishes its keys and its FHIR capability without a token', async () => {
+    assert.equal((await call('GET', '/health/live')).status, 200);
+    assert.equal((await call('GET', '/health/ready')).status, 200);
+    const jwks = await call('GET', '/.well-known/jwks.json');
+    assert.equal(jwks.body.keys[0].kty, 'EC');
+    assert.equal(jwks.body.keys[0].d, undefined);
+    const cap = await call('GET', '/fhir/R4/metadata');
+    assert.equal(cap.body.resourceType, 'CapabilityStatement');
+    assert.equal(cap.headers.get('cache-control'), 'no-store');
+    assert.equal((await call('GET', '/v1/health/me')).status, 401);
+    assert.equal((await call('GET', '/nowhere')).status, 404);
+  });
+
+  it('links a citizen account to a synthetic record once, and only by a synthetic national id', async () => {
+    const t1 = await kc(P1);
+    assert.deepEqual((await call('GET', '/v1/health/me', { token: t1 })).body.linked, false);
+    assert.equal((await call('POST', '/v1/health/link', { token: t1, body: { nationalId: '12345678' } })).status, 400);
+    assert.equal((await call('POST', '/v1/health/link', { token: t1, body: { nationalId: '99009999' } })).status, 404);
+    assert.equal((await call('POST', '/v1/health/link', { token: t1, body: { nationalId: '99000001' } })).status, 201);
+    assert.equal((await call('POST', '/v1/health/link', { token: t1, body: { nationalId: '99000004' } })).status, 409);
+    // The same record cannot be linked to a second account.
+    const other = await kc({ realm: 'citizens', sub: `cit-${randomUUID()}` });
+    assert.equal((await call('POST', '/v1/health/link', { token: other, body: { nationalId: '99000001' } })).status, 409);
+    assert.equal((await call('POST', '/v1/health/link', { token: await kc(P2), body: { nationalId: '99000002' } })).status, 201);
+    // A staff token is not a patient.
+    assert.equal((await call('POST', '/v1/health/link', { token: await kc(DR_KARIM), body: { nationalId: '99000003' } })).status, 403);
+  });
+
+  it('J6 step 1: a patient grants a consent after a recent sign-in, with a signed receipt and a FHIR Consent', async () => {
+    const body = { practitionerId: 'PR-99000101', resourceTypes: ['AllergyIntolerance', 'MedicationRequest'], hours: 24 };
+    const stale = await call('POST', '/v1/health/consents', { token: await kc({ ...P1, authAgo: 3600 }), body });
+    assert.equal(stale.status, 401);
+    assert.equal(stale.body.code, 'step-up-required');
+    assert.match(stale.headers.get('www-authenticate') ?? '', /insufficient_user_authentication/);
+    const underMandate = await call('POST', '/v1/health/consents', { token: await kc(P1), body, headers: { 'x-civora-acting-under-mandate': 'm-1' } });
+    assert.equal(underMandate.status, 403);
+    assert.equal(underMandate.body.code, 'no-mandate-for-health');
+    assert.equal((await call('POST', '/v1/health/consents', { token: await kc(P1), body: { ...body, practitionerId: 'PR-99000103' } })).body.code, 'licence-not-active');
+    assert.equal((await call('POST', '/v1/health/consents', { token: await kc(P1), body: { ...body, resourceTypes: ['Observation'] } })).status, 400);
+    assert.equal((await call('POST', '/v1/health/consents', { token: await kc(P1), body: { ...body, hours: 24 * 31 } })).status, 400);
+    // While the FHIR store is unreachable, no consent is made (nothing half-recorded).
+    store.down = true;
+    const down = await call('POST', '/v1/health/consents', { token: await kc(P1), body }).finally(() => { store.down = false; });
+    assert.equal(down.status, 503);
+    assert.equal((await owner.query('select count(*)::int n from health.access_grant')).rows[0].n, 0);
+
+    const r = await call('POST', '/v1/health/consents', { token: await kc(P1), body });
+    assert.equal(r.status, 201);
+    consent = r.body;
+    assert.equal(consent.status, 'active');
+    assert.equal(consent.practitionerName, 'Dr Karim Synthetic');
+    assert.match(consent.patientCode, /^[A-HJ-NP-Z2-9]{10}$/);
+    const { payload, protectedHeader } = await jwtVerify(consent.receipt, createLocalJWKSet(ownJwks), { issuer: 'http://health.test' });
+    assert.equal(protectedHeader.typ, 'civora-consent-receipt+jwt');
+    assert.equal(payload.grant, consent.id);
+    assert.deepEqual(payload.resourceTypes, ['AllergyIntolerance', 'MedicationRequest']);
+    const fhirConsent = store.resources.get(`Consent/${consent.fhirConsentId}`)!;
+    assert.equal(fhirConsent.status, 'active');
+    assert.equal(await store.count('Provenance'), 1);
+    const listed = await call('GET', '/v1/health/consents', { token: await kc(P1) });
+    assert.equal(listed.body.consents.length, 1);
+    // The code is shown once (finding PR-6): not in the list, and not in clear anywhere in the database's grant row.
+    assert.equal(listed.body.consents[0].patientCode, undefined);
+    const row = (await owner.query('select * from health.access_grant where id = $1', [consent.id])).rows[0] as Record<string, unknown>;
+    assert.match(String(row.patient_code_hash), /^[0-9a-f]{64}$/);
+    assert.ok(!JSON.stringify(row).includes(consent.patientCode));
+  });
+
+  it('J6 steps 2-3: the named clinician gets a scoped token; others are refused, and every refusal is logged', async () => {
+    const ask = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/health/access-requests', { token: t, body }));
+    assert.equal((await ask(DR_LEILA, { patientCode: consent.patientCode })).body.code, 'no-consent');
+    assert.equal((await ask(DR_SAMI, { patientCode: consent.patientCode })).body.code, 'licence');
+    assert.equal((await ask(DR_KARIM, { patientCode: 'ZZZZZZZZZZ' })).body.code, 'unknown-patient');
+    assert.equal((await ask(DR_KARIM, { patientCode: consent.patientCode, resourceTypes: ['Condition'] })).body.code, 'types-not-granted');
+    assert.equal((await ask(RECEPTION, { patientCode: consent.patientCode })).body.code, 'not-a-clinician');
+    assert.equal((await ask(P1, { patientCode: consent.patientCode })).body.code, 'staff-only');
+    assert.equal((await ask(DR_KARIM, { patientCode: consent.patientCode, purpose: 'HMARKT' })).status, 400);
+
+    const ok = await ask(DR_KARIM, { patientCode: consent.patientCode });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.patient, 'sim-99000001');
+    assert.equal(ok.body.scope, 'patient/AllergyIntolerance.rs patient/MedicationRequest.rs');
+    assert.ok(ok.body.expires_in <= 15 * 60);
+    scopedToken = ok.body.access_token;
+    const refused = await owner.query(`select refusal, count(*)::int n from health.access_request where outcome = 'refused' group by refusal order by refusal`);
+    assert.deepEqual(refused.rows.map((x) => x.refusal), ['licence', 'no-consent', 'types-not-granted', 'unknown-patient']);
+    // The patient is told that the clinic was given access.
+    const notices = await call('GET', '/v1/health/notices', { token: await kc(P1) });
+    assert.ok(notices.body.notices.some((n: { kind: string }) => n.kind === 'access-granted'));
+  });
+
+  it('J6 step 4: the FHIR proxy reads only the consented types of the consented patient (P7-C4, P7-C6)', async () => {
+    const t = scopedToken;
+    const allergies = await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001', { token: t });
+    assert.equal(allergies.status, 200);
+    assert.equal(allergies.body.resourceType, 'Bundle');
+    assert.equal(allergies.body.total, 2);
+    // S7-11: a self link naming the search as understood (the accepted parameters, a bare patient id).
+    assert.match(allergies.body.link[0].url as string, /\/fhir\/R4\/AllergyIntolerance\?patient=sim-99000001$/);
+    assert.equal(allergies.body.link[0].relation, 'self');
+    for (const e of allergies.body.entry as { resource: FhirResource }[]) assert.equal(patientOf(e.resource), 'sim-99000001');
+    const one = await call('GET', '/fhir/R4/AllergyIntolerance/sim-99000001-al-1', { token: t });
+    assert.equal(one.status, 200);
+    assert.equal(one.body.code.coding[0].code, '91936005');
+    // Another patient: by search and by id.
+    const other = await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000004', { token: t });
+    assert.equal(other.status, 403);
+    assert.equal(other.body.resourceType, 'OperationOutcome');
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance/sim-99000004-al-1', { token: t })).status, 404);
+    // A type the patient did not consent to, and the patient's demographics.
+    assert.equal((await call('GET', '/fhir/R4/Condition?patient=sim-99000001', { token: t })).body.issue[0].details.text, 'not-in-scope');
+    assert.equal((await call('GET', '/fhir/R4/Patient/sim-99000001', { token: t })).status, 403);
+    // No writes and no export (P7-SEC3).
+    assert.equal((await call('POST', '/fhir/R4/AllergyIntolerance', { token: t, body: { resourceType: 'AllergyIntolerance' } })).status, 405);
+    assert.equal((await call('DELETE', '/fhir/R4/AllergyIntolerance/sim-99000001-al-1', { token: t })).status, 405);
+    assert.equal((await call('GET', '/fhir/R4/Patient/sim-99000001/$everything', { token: t })).body.issue[0].details.text, 'export-refused');
+    assert.equal((await call('GET', '/fhir/R4/$export', { token: t })).status, 403);
+    assert.equal((await call('GET', '/fhir/R4/Binary/x1', { token: t })).status, 403);
+    // Unsupported search parameters (e.g. _include, chaining) are refused rather than ignored.
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001&_include=*', { token: t })).status, 400);
+    // A Keycloak token is not a FHIR token; no token at all.
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001', { token: await kc(DR_KARIM) })).status, 401);
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001')).status, 401);
+    // A token signed by anybody else.
+    const forged = await new SignJWT({ scope: 'patient/Condition.rs', patient: 'sim-99000001', purpose: 'TREAT' }).setProtectedHeader({ alg: 'ES256', typ: 'at+jwt' })
+      .setIssuer('http://health.test').setAudience('http://health.test/fhir/R4').setSubject('PR-99000101').setJti(randomUUID()).setIssuedAt().setExpirationTime('5m').sign(kcKey);
+    assert.equal((await call('GET', '/fhir/R4/Condition?patient=sim-99000001', { token: forged })).status, 401);
+  });
+
+  it('isolates patients: nobody sees or changes another patient\'s consents, log or notices (P7-C6)', async () => {
+    const t2 = await kc(P2);
+    assert.equal((await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: t2 })).status, 404);
+    assert.equal((await call('GET', '/v1/health/consents', { token: t2 })).body.consents.length, 0);
+    assert.equal((await call('GET', '/v1/health/access-log', { token: t2 })).body.entries.length, 0);
+    const n1 = (await call('GET', '/v1/health/notices', { token: await kc(P1) })).body.notices[0];
+    assert.equal((await call('POST', `/v1/health/notices/${n1.id}/read`, { token: t2 })).status, 404);
+    assert.equal((await call('POST', `/v1/health/notices/${n1.id}/read`, { token: await kc(P1) })).status, 204);
+    // An unlinked account has nothing.
+    assert.equal((await call('GET', '/v1/health/consents', { token: await kc({ realm: 'citizens', sub: 'cit-unlinked' }) })).status, 404);
+    // Patients and clinicians cannot reach the supervising authority's views.
+    assert.equal((await call('GET', '/v1/supervision/emergency-accesses', { token: t2 })).status, 403);
+    assert.equal((await call('GET', '/v1/supervision/emergency-accesses', { token: await kc(DR_KARIM) })).status, 403);
+    // Patients and clinicians share the /v1/health prefix of the specification (P7-API1, API2); each route checks the realm.
+    const asPatient = await call('POST', '/v1/health/access-requests', { token: t2, body: { patientCode: consent.patientCode } });
+    assert.deepEqual([asPatient.status, asPatient.body.code], [403, 'staff-only']);
+    assert.equal((await call('POST', '/v1/health/emergency-access', { token: t2, body: { nationalId: '99000001', justification: 'x'.repeat(30) } })).body.code, 'staff-only');
+    const asClinician = await call('GET', '/v1/health/consents', { token: await kc(DR_KARIM) });
+    assert.deepEqual([asClinician.status, asClinician.body.code], [403, 'citizens-only']);
+    assert.equal((await call('GET', '/v1/health/access-log', { token: await kc(DR_KARIM) })).body.code, 'citizens-only');
+  });
+
+  it('P7-AC2: the patient\'s log shows every access and refusal, and the chain verifies', async () => {
+    const log = await call('GET', '/v1/health/access-log', { token: await kc(P1) });
+    assert.equal(log.status, 200);
+    assert.equal(log.body.chainVerified, true);
+    const entries = log.body.entries as { action: string; outcome: string; reason: string | null; resourceType: string | null; count: number | null; actor: { id: string; name?: string } }[];
+    const count = (await owner.query(`select count(*)::int n from health.access_log where source_patient_id = 'sim-99000001'`)).rows[0].n;
+    assert.equal(entries.length, count);
+    assert.ok(entries.some((e) => e.action === 'consent-granted'));
+    assert.ok(entries.some((e) => e.action === 'access-requested' && e.outcome === 'allowed' && e.actor.name === 'Dr Karim Synthetic'));
+    assert.ok(entries.some((e) => e.action === 'access-requested' && e.outcome === 'refused' && e.reason === 'no-consent' && e.actor.name === 'Dr Leila Synthetic'));
+    assert.ok(entries.some((e) => e.action === 'search' && e.outcome === 'allowed' && e.resourceType === 'AllergyIntolerance' && e.count === 2));
+    assert.ok(entries.some((e) => e.action === 'read' && e.outcome === 'refused' && e.reason === 'not-in-scope'));
+    assert.ok(entries.some((e) => e.reason === 'write-refused'));
+    assert.ok(entries.some((e) => e.reason === 'export-refused'));
+    // The other patient's attempted read is in the log of the patient it was about... and only there.
+    assert.equal((await owner.query(`select count(*)::int n from health.access_log where source_patient_id = 'sim-99000004'`)).rows[0].n, 0);
+    assert.ok(entries.some((e) => e.reason === 'other-patient'));
+  });
+
+  it('revocation takes effect at once, even while the FHIR store is down; a later read is refused and flagged', async () => {
+    store.down = true;
+    try {
+      const r = await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: await kc(P1) });
+      assert.equal(r.status, 200);
+      assert.equal(r.body.status, 'revoked');
+      assert.equal(r.body.patientCode, undefined);
+      assert.equal(store.resources.get(`Consent/${consent.fhirConsentId}`)!.status, 'active');
+      const read = await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001', { token: scopedToken });
+      assert.equal(read.status, 403);
+      assert.equal(read.body.issue[0].details.text, 'consent-revoked');
+    } finally {
+      store.down = false;
+    }
+    assert.equal(await bridge.syncRevocations(), 1);
+    assert.equal(store.resources.get(`Consent/${consent.fhirConsentId}`)!.status, 'inactive');
+    assert.equal(await bridge.syncRevocations(), 0);
+    assert.equal((await call('POST', `/v1/health/consents/${consent.id}:revoke`, { token: await kc(P1) })).status, 409);
+    const anomalies = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.anomalies as { rule: string; practitionerId: string }[];
+    assert.ok(anomalies.some((a) => a.rule === 'read-after-revocation' && a.practitionerId === 'PR-99000101'));
+    // The code given to the clinic no longer works.
+    const again = await call('POST', '/v1/health/access-requests', { token: await kc(DR_KARIM), body: { patientCode: consent.patientCode } });
+    assert.equal(again.body.code, 'no-consent');
+  });
+
+  it('J6 step 6: emergency access with a justification, the emergency dataset by explicit searches (P7-C3), notices', async () => {
+    const open = (who: Parameters<typeof kc>[0], body: unknown) => kc(who).then((t) => call('POST', '/v1/health/emergency-access', { token: t, body }));
+    const justification = 'Unconscious patient in the emergency room; Asthma (synthetic) suspected, no relative present.';
+    assert.equal((await open(DR_LEILA, { nationalId: '99000002', justification: 'urgent' })).body.code, 'justification-required');
+    assert.equal((await open(DR_SAMI, { nationalId: '99000002', justification })).body.code, 'licence');
+    assert.equal((await open(RECEPTION, { nationalId: '99000002', justification })).body.code, 'not-a-clinician');
+    assert.equal((await open(DR_LEILA, { nationalId: '12345678', justification })).status, 400);
+    const r = await open(DR_LEILA, { nationalId: '99000002', justification });
+    assert.equal(r.status, 201);
+    emergency = r.body;
+    assert.equal(emergency.purpose, 'ETREAT');
+    assert.equal(emergency.patient, 'sim-99000002');
+    const t = emergency.access_token as string;
+
+    const ds = await call('GET', '/fhir/R4/Patient/sim-99000002/$emergency-dataset', { token: t });
+    assert.equal(ds.status, 200);
+    const types = (ds.body.entry as { resource: FhirResource }[]).map((e) => e.resource.resourceType).sort();
+    assert.deepEqual(types, ['AllergyIntolerance', 'Condition', 'MedicationStatement']);
+    const med = (ds.body.entry as { resource: FhirResource }[]).find((e) => e.resource.resourceType === 'MedicationStatement')!.resource as Record<string, any>;
+    assert.equal(med.medicationCodeableConcept.coding[0].code, 'R03AC02');
+    for (const e of ds.body.entry as { resource: FhirResource }[]) assert.equal(patientOf(e.resource), 'sim-99000002');
+    // Only this patient, and only the emergency token opens the emergency dataset.
+    assert.equal((await call('GET', '/fhir/R4/Patient/sim-99000001/$emergency-dataset', { token: t })).status, 403);
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000001', { token: t })).status, 403);
+
+    // Notices at once to the patient and to the supervising authority.
+    const pn = (await call('GET', '/v1/health/notices', { token: await kc(P2) })).body.notices as { kind: string; refId: string }[];
+    assert.ok(pn.some((n) => n.kind === 'emergency-access' && n.refId === emergency.id));
+    const sn = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.notices as { kind: string; refId: string }[];
+    assert.ok(sn.some((n) => n.kind === 'emergency-access' && n.refId === emergency.id));
+    // The patient sees who, when and why.
+    const mine = (await call('GET', '/v1/health/emergency-accesses', { token: await kc(P2) })).body.emergencyAccesses as { id: string; justification: string; practitionerId: string }[];
+    assert.equal(mine[0]!.justification, justification);
+    assert.equal(mine[0]!.practitionerId, 'PR-99000102');
+    // The justification is encrypted at rest, bound to its row.
+    const raw = (await owner.query('select justification from health.break_glass_event where id = $1', [emergency.id])).rows[0].justification as Buffer;
+    assert.ok(!raw.toString('latin1').includes('Asthma'));
+  });
+
+  it('a consent token cannot open the emergency dataset', async () => {
+    const c = await call('POST', '/v1/health/consents', { token: await kc(P2), body: { practitionerId: 'PR-99000101', resourceTypes: ALL_TYPES, hours: 1 } });
+    assert.equal(c.status, 201);
+    const tok = await call('POST', '/v1/health/access-requests', { token: await kc(DR_KARIM), body: { patientCode: c.body.patientCode } });
+    assert.equal(tok.status, 201);
+    const r = await call('GET', '/fhir/R4/Patient/sim-99000002/$emergency-dataset', { token: tok.body.access_token });
+    assert.equal(r.body.issue[0].details.text, 'emergency-access-only');
+    // With all four types consented, explicit searches still find the MedicationStatement-only medicine (P7-C3).
+    const ms = await call('GET', '/fhir/R4/MedicationStatement?patient=sim-99000002&status=active', { token: tok.body.access_token });
+    assert.equal(ms.body.total, 1);
+  });
+
+  it('the supervising authority reviews an emergency access once; the patient is told the outcome', async () => {
+    const sup = await kc(SUPERVISOR);
+    assert.equal((await call('GET', '/v1/supervision/emergency-accesses', { token: await kc(OTHER_SUPERVISOR) })).status, 403);
+    const list = await call('GET', '/v1/supervision/emergency-accesses', { token: sup });
+    const item = (list.body.emergencyAccesses as { id: string; justification: string; overdue: boolean }[]).find((x) => x.id === emergency.id)!;
+    assert.match(item.justification, /Unconscious patient/);
+    assert.equal(item.overdue, false);
+    const path = `/v1/supervision/emergency-accesses/${emergency.id}/review`;
+    assert.equal((await call('POST', path, { token: sup, body: { outcome: 'not-justified' } })).body.code, 'note-required');
+    assert.equal((await call('POST', path, { token: sup, body: { outcome: 'maybe' } })).status, 400);
+    const ok = await call('POST', path, { token: sup, body: { outcome: 'justified', note: 'Consistent with the admission record (synthetic).' } });
+    assert.equal(ok.status, 200);
+    assert.equal((await call('POST', path, { token: sup, body: { outcome: 'not-justified', note: 'Changed my mind' } })).status, 409);
+    const reviewed = await call('GET', '/v1/supervision/emergency-accesses?filter=reviewed', { token: sup });
+    assert.equal(reviewed.body.emergencyAccesses[0].reviewNote, 'Consistent with the admission record (synthetic).');
+    const pn = (await call('GET', '/v1/health/notices', { token: await kc(P2) })).body.notices as { kind: string }[];
+    assert.ok(pn.some((n) => n.kind === 'review-done'));
+    const mine = (await call('GET', '/v1/health/emergency-accesses', { token: await kc(P2) })).body.emergencyAccesses as { reviewOutcome: string }[];
+    assert.equal(mine[0]!.reviewOutcome, 'justified');
+  });
+
+  it('P7-SEC4: bursts of emergency accesses and of refusals raise anomalies for the supervising authority', async () => {
+    const justification = 'Patient arrived unconscious after a road accident; no consent can be asked.';
+    for (const nid of ['99000003', '99000005']) {
+      assert.equal((await call('POST', '/v1/health/emergency-access', { token: await kc(DR_LEILA), body: { nationalId: nid, justification } })).status, 201);
+    }
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await call('POST', '/v1/health/access-requests', { token: await kc(DR_UNREGISTERED), body: { patientCode: 'QQQQQQQQQQ' } })).status, 403);
+    }
+    const a = (await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) })).body.anomalies as { rule: string; practitionerId: string }[];
+    assert.ok(a.some((x) => x.rule === 'emergency-burst' && x.practitionerId === 'PR-99000102'));
+    assert.equal(a.filter((x) => x.rule === 'refusal-burst' && x.practitionerId === 'PR-99000104').length, 1);
+  });
+
+  it('DPoP: a bound clinic token needs a fresh proof, and so does the scoped token issued from it', async () => {
+    const clinic = { ...DR_KARIM, azp: 'civora-clinic' };
+    const c = await call('POST', '/v1/health/consents', { token: await kc(P2), body: { practitionerId: 'PR-99000101', resourceTypes: ['AllergyIntolerance'], hours: 1 } });
+    const body = { patientCode: c.body.patientCode };
+    // The clinic client must use bound tokens.
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: await kc(clinic), body })).body.code, 'dpop-binding-required');
+    const bound = await kc({ ...clinic, jkt: dpopKey.jkt });
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', body })).body.code, 'dpop-proof-required');
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'Bearer', body })).body.code, 'dpop-scheme-required');
+    const p = await proof('POST', '/v1/health/access-requests', bound);
+    const ok = await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.token_type, 'DPoP');
+    // The same proof again is a replay.
+    assert.equal((await call('POST', '/v1/health/access-requests', { token: bound, scheme: 'DPoP', dpop: p, body })).body.code, 'invalid-dpop-proof');
+    const st = ok.body.access_token as string;
+    const path = '/fhir/R4/AllergyIntolerance';
+    assert.equal((await call('GET', `${path}?patient=sim-99000002`, { token: st })).status, 401);
+    assert.equal((await call('GET', `${path}?patient=sim-99000002`, { token: st, scheme: 'DPoP', dpop: await proof('GET', '/fhir/R4/Condition', st) })).status, 401);
+    const read = await call('GET', `${path}?patient=sim-99000002`, { token: st, scheme: 'DPoP', dpop: await proof('GET', path, st) });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.total, 1);
+  });
+
+  it('the database role cannot rewrite the log or the consents; the owner is stopped by the triggers', async () => {
+    await assert.rejects(app.query(`update health.access_log set reason = 'x' where seq = 1`), /permission denied/);
+    await assert.rejects(app.query(`delete from health.access_log where seq = 1`), /permission denied/);
+    await assert.rejects(app.query(`insert into health.access_log (seq, at, source_patient_id, actor_kind, actor_id, action, outcome, hash) values (999, now(), 'x', 'system', 'x', 'read', 'allowed', '\\x00')`), /permission denied/);
+    await assert.rejects(app.query(`delete from health.access_grant`), /permission denied/);
+    await assert.rejects(app.query(`update health.access_grant set practitioner_id = 'PR-99000102'`), /permission denied/);
+    await assert.rejects(app.query(`update health.access_grant set revoked_at = null where id = $1`, [consent.id]), /only revoked, once/);
+    await assert.rejects(owner.query(`update health.access_log set reason = 'x' where seq = 1`), /append-only/);
+    await assert.rejects(owner.query(`truncate health.access_log cascade`), /append-only/);
+    await assert.rejects(app.query(`update health.break_glass_event set review_outcome = 'not-justified' where id = $1`, [emergency.id]), /only reviewed, once/);
+  });
+
+  it('mirrors every log entry to the FHIR store as AuditEvent, once (P7-DB1)', async () => {
+    let n = 0;
+    for (let k = await bridge.mirrorAudit(); k > 0; k = await bridge.mirrorAudit()) n += k;
+    const entries = (await owner.query('select count(*)::int n from health.access_log')).rows[0].n as number;
+    assert.equal(n, entries);
+    assert.equal(await store.count('AuditEvent'), entries);
+    assert.equal(await bridge.mirrorAudit(), 0);
+  });
+
+  it('P7-AC3: neither the bridge database nor the FHIR store holds clinical content', async () => {
+    const markers = clinicalMarkers();
+    assert.ok(markers.length > 10);
+    const tables = (await owner.query(`select table_name from information_schema.tables where table_schema = 'health' order by 1`)).rows.map((r) => r.table_name as string);
+    let dump = '';
+    for (const t of tables) dump += (await owner.query(`select coalesce(string_agg(x::text, E'\\n'), '') d from health.${t} x`)).rows[0].d;
+    assert.ok(dump.length > 1000);
+    for (const m of markers) assert.ok(!dump.includes(m), `clinical text in the bridge database: ${m}`);
+    const kinds = new Set([...store.resources.keys()].map((k) => k.split('/')[0]));
+    assert.deepEqual([...kinds].sort(), ['AuditEvent', 'Consent', 'Provenance']);
+    const fhirDump = JSON.stringify([...store.resources.values()]);
+    for (const m of markers) assert.ok(!fhirDump.includes(m), `clinical text in the FHIR store: ${m}`);
+  });
+
+  it('flags emergency accesses not reviewed in time, once (P7-SEC2)', async () => {
+    offsetMs = 73 * 3600_000;
+    try {
+      assert.equal(await bridge.sweepOverdue(), 2);
+      assert.equal(await bridge.sweepOverdue(), 0);
+      const sup = await call('GET', '/v1/supervision/notices', { token: await kc(SUPERVISOR) });
+      assert.equal((sup.body.notices as { kind: string }[]).filter((n) => n.kind === 'review-overdue').length, 2);
+      assert.equal((sup.body.anomalies as { rule: string }[]).filter((a) => a.rule === 'review-overdue').length, 2);
+      const list = await call('GET', '/v1/supervision/emergency-accesses', { token: await kc(SUPERVISOR) });
+      assert.ok((list.body.emergencyAccesses as { overdue: boolean }[]).every((x) => x.overdue));
+      // An emergency access ends after its window: its token no longer reads.
+      assert.equal((await call('GET', '/fhir/R4/Patient/sim-99000002/$emergency-dataset', { token: emergency.access_token })).status, 401);
+    } finally {
+      offsetMs = 0;
+    }
+  });
+
+  it('P7-C5: signed checkpoints detect a rewritten chain', async () => {
+    assert.equal(await bridge.checkpoint(), true);
+    assert.equal(await bridge.checkpoint(), false);
+    const before = await bridge.verifyLog();
+    assert.deepEqual({ chain: before.chain, checkpointsValid: before.checkpointsValid }, { chain: true, checkpointsValid: true });
+    const integrity = await call('GET', '/v1/supervision/log-integrity', { token: await kc(SUPERVISOR) });
+    assert.equal(integrity.body.chain, true);
+    // Someone with the database owner's rights changes an entry: the chain no longer verifies.
+    await owner.query('alter table health.access_log disable trigger access_log_append_only');
+    await owner.query(`update health.access_log set outcome = 'allowed', reason = null where seq = (select min(seq) from health.access_log where outcome = 'refused')`);
+    const broken = await bridge.verifyLog();
+    assert.equal(broken.chain, false);
+    // ... and recomputes every hash after it: the chain verifies again, but the signed checkpoint does not.
+    await owner.query(`DO $$ DECLARE e health.access_log; prev bytea := NULL; h bytea; BEGIN
+      FOR e IN SELECT * FROM health.access_log ORDER BY seq LOOP
+        h := sha256(coalesce(prev, ''::bytea) || health.entry_bytes(e));
+        UPDATE health.access_log SET prev_hash = prev, hash = h WHERE seq = e.seq;
+        prev := h;
+      END LOOP; END $$`);
+    await owner.query('alter table health.access_log enable trigger access_log_append_only');
+    const rewritten = await bridge.verifyLog();
+    assert.equal(rewritten.chain, true);
+    assert.equal(rewritten.checkpointsValid, false);
+    const log = await call('GET', '/v1/health/access-log', { token: await kc(P1) });
+    assert.equal(log.status, 200);
+  });
+
+  it('the OpenAPI description (openapi/health-bridge.openapi.json) and the routes match, both ways', async () => {
+    const spec = JSON.parse(readFileSync(join(pkg, 'openapi', 'health-bridge.openapi.json'), 'utf8')) as { paths: Record<string, Record<string, { operationId: string }>> };
+    // The routes table of src/http.ts; the FHIR proxy is described by its CapabilityStatement, not here.
+    const routes = [...readFileSync(join(pkg, 'src', 'http.ts'), 'utf8').matchAll(/\{ name: '([a-z-]+)', method: '(GET|POST)'/g)]
+      .map((m) => `${m[2]} ${m[1]}`).filter((r) => !r.includes(' fhir-'));
+    const ops: { key: string; method: string; path: string }[] = [];
+    for (const [path, item] of Object.entries(spec.paths)) {
+      for (const [method, o] of Object.entries(item)) ops.push({ key: `${method.toUpperCase()} ${o.operationId}`, method: method.toUpperCase(), path });
+    }
+    assert.deepEqual(ops.map((o) => o.key).sort(), routes.sort());
+    // Each described operation reaches its route: an unauthenticated call is refused by the route (401) or answered,
+    // never "no such route" (404 not-found) or "wrong method" (405).
+    for (const o of ops) {
+      const path = o.path.replace('{id}', randomUUID()).replace('{licence}', 'PR-99000101');
+      const r = await call(o.method, path, o.method === 'POST' ? { body: {} } : {});
+      assert.ok(r.status !== 405 && !(r.status === 404 && r.body.code === 'not-found'), `${o.key} ${path}: ${r.status} ${r.body.code}`);
+      assert.ok(o.path.startsWith('/v1/') ? r.status === 401 : r.status === 200, `${o.key}: ${r.status}`);
+    }
+  });
+});

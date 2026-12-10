@@ -1,0 +1,62 @@
+# The health OpenBao (Phase 7, S7-3; docs/phase-7/08 §3): chart 0.30.7 values, as the core's OpenBao
+# (infra/argocd/platform/values/openbao.yaml) but its own instance in the health cluster's namespace health-keys:
+# 3 replicas, integrated Raft storage, TLS everywhere (secret health-openbao-server-tls: tls.crt, tls.key, ca.crt, from
+# the health cluster's CA), restricted Pod Security. No Kubernetes auth (the bridge signs in with its AppRole), so
+# no auth-delegator ClusterRoleBinding. Unseal: manual M-of-N by the health key custodians until HSM/KMS auto-unseal.
+# Pods keep the label app.kubernetes.io/name=openbao: the chart's NetworkPolicy peer (networkPolicy.egress.keyService).
+fullnameOverride: health-openbao
+global:
+  tlsDisable: false
+injector: { enabled: false }   # workloads receive secrets through External Secrets, not sidecars
+csi: { enabled: false }
+ui: { enabled: false }
+server:
+  authDelegator: { enabled: false }   # the bridge uses AppRole, not Kubernetes auth
+  statefulSet:
+    # The chart's default container context lacks capabilities.drop=ALL, which restricted Pod Security refuses
+    # (caught by validate-manifests.sh; the chart-default control is kept as a test).
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      container:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }
+  extraVolumes:
+    - { type: secret, name: health-openbao-server-tls }
+  dataStorage: { enabled: true, size: 10Gi }
+  auditStorage: { enabled: true, size: 10Gi }
+  ha:
+    enabled: true
+    replicas: 3
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = false
+        listener "tcp" {
+          address            = "[::]:8200"
+          cluster_address    = "[::]:8201"
+          tls_cert_file      = "/openbao/userconfig/health-openbao-server-tls/tls.crt"
+          tls_key_file       = "/openbao/userconfig/health-openbao-server-tls/tls.key"
+          tls_client_ca_file = "/openbao/userconfig/health-openbao-server-tls/ca.crt"
+        }
+        storage "raft" {
+          path = "/openbao/data"
+          retry_join {
+            leader_api_addr     = "https://health-openbao-0.health-openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/health-openbao-server-tls/ca.crt"
+          }
+          retry_join {
+            leader_api_addr     = "https://health-openbao-1.health-openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/health-openbao-server-tls/ca.crt"
+          }
+          retry_join {
+            leader_api_addr     = "https://health-openbao-2.health-openbao-internal:8200"
+            leader_ca_cert_file = "/openbao/userconfig/health-openbao-server-tls/ca.crt"
+          }
+        }
+        service_registration "kubernetes" {}

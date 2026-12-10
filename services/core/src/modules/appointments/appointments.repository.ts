@@ -35,21 +35,24 @@ function mapError(e: unknown): never {
 export interface CalendarRow {
   officeId: string; tenantId: string; name: Record<string, string>; timeZone: string; hours: Record<string, [string, string][]>;
   slotMinutes: number; capacity: number; horizonDays: number; minNoticeMinutes: number; maxPerPerson: number; closedDates: string[];
-  active: boolean; version: number;
+  active: boolean; mode: AppointmentMode; version: number;
 }
+/** P7-F4: in person at the office, or a teleconsultation (scheduling only: no video platform, no link, no clinical content). */
+export type AppointmentMode = 'in-person' | 'remote';
+export const APPOINTMENT_MODES: readonly AppointmentMode[] = ['in-person', 'remote'];
 export interface SlotRow { id: string; officeId: string; tenantId: string; startsAt: Date; endsAt: Date; capacity: number; booked: number; closed: boolean }
 export interface AppointmentRow {
   id: string; reference: string; tenantId: string; officeId: string; slotId: string; personId: string; caseId: string | null; state: string;
-  version: number; createdAt: Date; updatedAt: Date; startsAt: Date; endsAt: Date;
+  mode: AppointmentMode; version: number; createdAt: Date; updatedAt: Date; startsAt: Date; endsAt: Date;
 }
 export interface AppointmentEventRow { seq: number; at: Date; actorKind: string; actorId: string; kind: string; slotId: string; fromSlotId: string | null; reason: string | null }
 
 const CALENDAR_COLUMNS = `office_id as "officeId", tenant_id as "tenantId", name, time_zone as "timeZone", hours, slot_minutes as "slotMinutes",
   capacity, horizon_days as "horizonDays", min_notice_minutes as "minNoticeMinutes", max_per_person as "maxPerPerson",
-  to_json(closed_dates) as "closedDates", active, version`;
+  to_json(closed_dates) as "closedDates", active, mode, version`;
 const SLOT_COLUMNS = 's.id, s.office_id as "officeId", s.tenant_id as "tenantId", s.starts_at as "startsAt", s.ends_at as "endsAt", s.capacity, s.booked, s.closed';
 const APPOINTMENT_COLUMNS = `a.id, a.reference, a.tenant_id as "tenantId", a.office_id as "officeId", a.slot_id as "slotId", a.person_id as "personId",
-  a.case_id as "caseId", a.state, a.version, a.created_at as "createdAt", a.updated_at as "updatedAt", s.starts_at as "startsAt", s.ends_at as "endsAt"`;
+  a.case_id as "caseId", a.state, a.mode, a.version, a.created_at as "createdAt", a.updated_at as "updatedAt", s.starts_at as "startsAt", s.ends_at as "endsAt"`;
 
 /**
  * The appointments schema, as the least-privilege application role. Every call that acts for someone runs in one
@@ -92,9 +95,9 @@ export class AppointmentsRepository {
 
   setCalendar(caller: Caller, officeId: string, expectedVersion: number | null, x: Omit<CalendarRow, 'officeId' | 'tenantId' | 'version'>): Promise<number> {
     return this.as(caller, async (c) => (await c.query<{ v: number }>(
-      'select appointments.set_calendar($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date[], $12) as v',
+      'select appointments.set_calendar($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date[], $12, $13) as v',
       [officeId, expectedVersion, x.name, x.timeZone, JSON.stringify(x.hours), x.slotMinutes, x.capacity, x.horizonDays, x.minNoticeMinutes,
-        x.maxPerPerson, x.closedDates, x.active])).rows[0]!.v);
+        x.maxPerPerson, x.closedDates, x.active, x.mode])).rows[0]!.v);
   }
 
   /**
