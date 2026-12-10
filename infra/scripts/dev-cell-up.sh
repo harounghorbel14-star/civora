@@ -113,6 +113,12 @@ eid_client=$(curl -fsS -H "Authorization: Bearer $KC_ADMIN_TOKEN" "localhost:808
   | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["id"])')
 curl -fsS -X POST -H "Authorization: Bearer $KC_ADMIN_TOKEN" "localhost:8080/admin/realms/sim-national-eid/clients/$eid_client/client-secret" \
   | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])' > .generated/eid-sim-client.secret
+# The health bridge's own client there (finding PR-1): the secret the bridge reads (health-secrets.sh), never the core's.
+eid_health=$(curl -fsS -H "Authorization: Bearer $KC_ADMIN_TOKEN" "localhost:8080/admin/realms/sim-national-eid/clients?clientId=civora-health-eid" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["id"])')
+curl -fsS -H "Authorization: Bearer $KC_ADMIN_TOKEN" "localhost:8080/admin/realms/sim-national-eid/clients/$eid_health" \
+  | python3 -c 'import json,sys; c=json.load(sys.stdin); c["secret"]=open(sys.argv[1]).read().strip(); print(json.dumps(c))' .generated/health-eid-client.secret \
+  | curl -fsS -X PUT -H "Authorization: Bearer $KC_ADMIN_TOKEN" -H 'content-type: application/json' --data @- "localhost:8080/admin/realms/sim-national-eid/clients/$eid_health"
 unset KC_ADMIN_TOKEN
 # Staff security keys: no approved models and no vendor roots in the dev cell, so key enrolment fails closed here
 # (the realms test supplies a test root and list: infra/tests/keycloak-realms/run.sh).

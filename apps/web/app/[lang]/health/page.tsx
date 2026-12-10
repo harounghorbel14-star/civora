@@ -6,7 +6,7 @@ import { translator } from '@/lib/messages';
 import { store } from '@/server/context';
 import { dateOf } from '@/server/cases';
 import { health, patientSession } from '@/server/health';
-import { grantConsent, linkRecord, readHealthNotice, revokeConsent } from './actions';
+import { grantConsent, linkRecord, readHealthNotice, revokeConsent, startHealthEidLink } from './actions';
 
 /**
  * The patient's health record access (Phase 7, P7-D5; synthetic data only, decision P7-DEC1): who may read which
@@ -45,16 +45,26 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
         : !linked ? (
           <>
             <h2>{t.t('health.link.title')}</h2>
-            {m.syntheticLinks ? (
-              <form action={linkRecord} data-testid="health-link-form">
+            <p><a href={`${here}/privacy`} data-testid="health-privacy-link">{t.t('health.privacy.link')}</a></p>
+            {m.eidLinks && (
+              <form action={startHealthEidLink} data-testid="health-eid-link-form">
                 {hidden}
+                <p>{t.t('health.link.eidIntro')}</p>
+                <button type="submit" data-testid="health-eid-link">{t.t('health.link.eidSubmit')}</button>
+              </form>
+            )}
+            {m.syntheticLinks && (
+              <form action={linkRecord} data-testid="health-link-form" aria-labelledby="synthetic-link-title">
+                {hidden}
+                <h3 id="synthetic-link-title">{t.t('health.link.syntheticTitle')}</h3>
                 <p>{t.t('health.link.intro')}</p>
                 <label htmlFor="nationalId">{t.t('health.link.nationalId')}</label>
                 <input id="nationalId" name="nationalId" inputMode="numeric" pattern="99[0-9]{6}" required dir="ltr" autoComplete="off" aria-describedby="nationalId-hint" />
                 <p id="nationalId-hint" className="hint">{t.t('health.link.hint')}</p>
-                <button type="submit" data-testid="health-link">{t.t('health.link.submit')}</button>
+                <button type="submit" className={m.eidLinks ? 'secondary' : undefined} data-testid="health-link">{t.t('health.link.submit')}</button>
               </form>
-            ) : <p data-testid="health-link-unavailable">{t.t('health.link.unavailable')}</p>}
+            )}
+            {!m.eidLinks && !m.syntheticLinks && <p data-testid="health-link-unavailable">{t.t('health.link.unavailable')}</p>}
           </>
         ) : (
           <>
@@ -64,6 +74,13 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
                 <p><code dir="ltr" data-testid="patient-code">{granted.patientCode}</code></p>
                 <p>{t.t('health.code.once')}</p>
               </div>
+            )}
+            {m.link && (
+              <p data-testid="health-link-method" data-method={m.link.method}>
+                {m.link.method === 'eid-simulated'
+                  ? t.t('health.link.byEid', { loa: t.t(`health.loa.${m.link.loa ?? 'substantial'}`), date: dateOf(m.link.linkedAt, lang) })
+                  : t.t('health.link.bySynthetic', { date: dateOf(m.link.linkedAt, lang) })}
+              </p>
             )}
             <p><a href={`${here}/access-log`} data-testid="health-access-log-link">{t.t('health.log.link')}</a></p>
 
@@ -98,6 +115,7 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
             <form action={grantConsent} aria-labelledby="grant-title" data-testid="health-grant-form">
               {hidden}
               <p>{t.t('health.grant.intro')}</p>
+              <p><a href={`${here}/privacy`} data-testid="health-privacy-link">{t.t('health.privacy.link')}</a></p>
               <label htmlFor="practitionerId">{t.t('health.grant.licence')}</label>
               <input id="practitionerId" name="practitionerId" pattern="PR-[0-9]{8}" required dir="ltr" autoComplete="off" aria-describedby="practitionerId-hint" />
               <p id="practitionerId-hint" className="hint">{t.t('health.grant.licenceHint')}</p>

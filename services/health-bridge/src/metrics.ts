@@ -9,15 +9,15 @@ import { createServer, type Server } from 'node:http';
  * Plain text exposition 0.0.4, written here to avoid a dependency in the Tier T0 zone.
  */
 export const ROUTES = [
-  'live', 'ready', 'jwks', 'me', 'link', 'practitioner', 'consents', 'consent-grant', 'consent-revoke', 'access-log', 'notices', 'notice-read',
-  'my-emergencies', 'access-request', 'emergency-access', 'supervision-list', 'supervision-review', 'supervision-notices', 'supervision-integrity',
+  'live', 'ready', 'jwks', 'me', 'link', 'link-eid-start', 'link-eid-complete', 'practitioner', 'consents', 'consent-grant', 'consent-revoke', 'access-log', 'notices', 'notice-read',
+  'my-emergencies', 'access-request', 'emergency-identity-check', 'emergency-access', 'supervision-list', 'supervision-review', 'supervision-notices', 'supervision-integrity',
   'fhir-metadata', 'fhir-emergency-dataset', 'fhir-read', 'fhir-search', 'fhir-write', 'fhir-export', 'not-from-gateway', 'unmatched',
 ] as const;
 export const DEPENDENCIES = ['database', 'key-service', 'record-source', 'fhir-store'] as const;
 export const JOBS = ['audit-mirror', 'revocation-sync', 'log-checkpoint', 'overdue-reviews', 'log-verify', 'dependencies', 'gauges'] as const;
-export const LIMIT_CLASSES = ['fhir', 'access-request', 'emergency-access', 'consent-change', 'link', 'supervision-review', 'default'] as const;
+export const LIMIT_CLASSES = ['fhir', 'access-request', 'emergency-access', 'emergency-identity', 'consent-change', 'link', 'supervision-review', 'default'] as const;
 /** The anomaly rules of bridge.ts (SEC4, P7-SEC2); a rule not listed is counted as `other`. */
-export const ANOMALY_RULES = ['refusal-burst', 'emergency-burst', 'read-after-revocation', 'review-overdue', 'other'] as const;
+export const ANOMALY_RULES = ['refusal-burst', 'emergency-burst', 'identity-lookup-burst', 'read-after-revocation', 'review-overdue', 'other'] as const;
 
 type Labels = Record<string, string>;
 const BUCKETS = [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];

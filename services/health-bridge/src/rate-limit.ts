@@ -5,7 +5,7 @@
  * Fixed windows in memory: one replica in the prototype. With several replicas each holds its own count, so a caller can
  * reach n times the limit; the gateway's limits are global per address (record 08 §2).
  */
-export type LimitClass = 'fhir' | 'access-request' | 'emergency-access' | 'consent-change' | 'link' | 'supervision-review' | 'default';
+export type LimitClass = 'fhir' | 'access-request' | 'emergency-access' | 'emergency-identity' | 'consent-change' | 'link' | 'supervision-review' | 'default';
 
 export interface Limit { max: number; windowMs: number }
 
@@ -14,6 +14,7 @@ export const LIMITS: Record<LimitClass, Limit> = {
   fhir: { max: 120, windowMs: 60_000 },                // a clinic page makes a few searches; a token lasts 15 min
   'access-request': { max: 20, windowMs: 60_000 },
   'emergency-access': { max: 5, windowMs: 600_000 },
+  'emergency-identity': { max: 10, windowMs: 600_000 },   // a typing error costs a second look-up, not ten
   'consent-change': { max: 20, windowMs: 600_000 },
   link: { max: 10, windowMs: 3_600_000 },
   'supervision-review': { max: 60, windowMs: 600_000 },
@@ -28,7 +29,10 @@ export function limitClass(route: string): LimitClass {
     case 'emergency-access': return 'emergency-access';
     case 'consent-grant':
     case 'consent-revoke': return 'consent-change';
-    case 'link': return 'link';
+    case 'emergency-identity-check': return 'emergency-identity';
+    case 'link':
+    case 'link-eid-start':
+    case 'link-eid-complete': return 'link';
     case 'supervision-review': return 'supervision-review';
     default: return 'default';
   }

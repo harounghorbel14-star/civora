@@ -4,13 +4,14 @@ import { recordLinesOf, RESOURCE_TYPES, type RecordLine } from '@/lib/health';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { dateOf } from '@/server/cases';
+import { store } from '@/server/context';
 import { clinicSession, currentAccess, fhir } from '@/server/health';
-import { closeAccess, emergencyAccess, requestAccess } from './actions';
+import { cancelIdentityCheck, checkPatientIdentity, closeAccess, emergencyAccess, requestAccess } from './actions';
 
 /**
  * The clinic demo app (Phase 7, P7-D6; synthetic data only, decision P7-DEC1): a clinician asks for access with the
- * code the patient gave them and reads the kinds of record the consent names, or opens an emergency access with a
- * justification and sees the emergency dataset. Records are fetched through the bridge for each view and never kept.
+ * code the patient gave them and reads the kinds of record the consent names, or looks a patient up, confirms their
+ * name and year of birth (finding PR-2), opens an emergency access with a justification and sees the emergency dataset. Records are fetched through the bridge for each view and never kept.
  */
 export default async function ClinicPage({ params, searchParams }: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang } = await params;
@@ -20,6 +21,11 @@ export default async function ClinicPage({ params, searchParams }: { params: Pro
   const here = `/${lang}/clinic`;
   const session = await clinicSession(here);
   const access = currentAccess(session);
+  let check = session.clinicIdentityCheck ?? null;
+  if (check && check.expiresAt <= Date.now()) {
+    store().update(session.id, { clinicIdentityCheck: undefined });
+    check = null;
+  }
   let lines: RecordLine[] | null = null;
   let ended = false;
   if (access) {
@@ -76,16 +82,34 @@ export default async function ClinicPage({ params, searchParams }: { params: Pro
       </form>
 
       <h2 id="emergency-title">{t.t('clinic.emergency.title')}</h2>
-      <form action={emergencyAccess} aria-labelledby="emergency-title" data-testid="clinic-emergency-form">
-        {hidden}
-        <p>{t.t('clinic.emergency.intro')}</p>
-        <label htmlFor="nationalId">{t.t('clinic.emergency.nationalId')}</label>
-        <input id="nationalId" name="nationalId" inputMode="numeric" pattern="99[0-9]{6}" required dir="ltr" autoComplete="off" />
-        <label htmlFor="justification">{t.t('clinic.emergency.justification')}</label>
-        <textarea id="justification" name="justification" required minLength={20} maxLength={1000} rows={4} aria-describedby="justification-hint" />
-        <p id="justification-hint" className="hint">{t.t('clinic.emergency.hint')}</p>
-        <button type="submit" className="danger" data-testid="clinic-emergency">{t.t('clinic.emergency.submit')}</button>
-      </form>
+      <p>{t.t('clinic.emergency.intro')}</p>
+      {!check ? (
+        <form action={checkPatientIdentity} aria-labelledby="emergency-title" data-testid="clinic-identity-form">
+          {hidden}
+          <label htmlFor="nationalId">{t.t('clinic.emergency.nationalId')}</label>
+          <input id="nationalId" name="nationalId" inputMode="numeric" pattern="99[0-9]{6}" required dir="ltr" autoComplete="off" aria-describedby="nationalId-hint" />
+          <p id="nationalId-hint" className="hint">{t.t('clinic.emergency.lookupHint')}</p>
+          <button type="submit" data-testid="clinic-identity-check">{t.t('clinic.emergency.lookup')}</button>
+        </form>
+      ) : (
+        <div data-testid="clinic-identity" role="group" aria-labelledby="confirm-title">
+          <h3 id="confirm-title">{t.t('clinic.emergency.confirmTitle')}</h3>
+          <dl>
+            <dt>{t.t('clinic.emergency.name')}</dt><dd data-testid="clinic-identity-name">{check.name}</dd>
+            <dt>{t.t('clinic.emergency.birthYear')}</dt>
+            <dd data-testid="clinic-identity-birth-year">{check.birthYear ?? t.t('clinic.emergency.birthYearUnknown')}</dd>
+          </dl>
+          <p className="hint">{t.t('clinic.emergency.confirmUntil', { date: dateOf(new Date(check.expiresAt).toISOString(), lang, true) })}</p>
+          <form action={emergencyAccess} aria-labelledby="confirm-title" data-testid="clinic-emergency-form">
+            {hidden}
+            <label htmlFor="justification">{t.t('clinic.emergency.justification')}</label>
+            <textarea id="justification" name="justification" required minLength={20} maxLength={1000} rows={4} aria-describedby="justification-hint" />
+            <p id="justification-hint" className="hint">{t.t('clinic.emergency.hint')}</p>
+            <button type="submit" className="danger" data-testid="clinic-emergency">{t.t('clinic.emergency.submit')}</button>
+          </form>
+          <form action={cancelIdentityCheck}>{hidden}<button type="submit" className="secondary" data-testid="clinic-identity-cancel">{t.t('clinic.emergency.cancel')}</button></form>
+        </div>
+      )}
     </section>
   );
 }

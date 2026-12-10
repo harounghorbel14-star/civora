@@ -67,6 +67,9 @@ spec:
     {{- include "civora-health.egressRule" $np.egress.database | nindent 4 }}
     {{- include "civora-health.egressRule" $np.egress.keyService | nindent 4 }}
     {{- include "civora-health.egressRule" $np.egress.oidc | nindent 4 }}
+    {{- if .Values.bridge.eid.enabled }}
+    {{- include "civora-health.egressRule" $np.egress.eid | nindent 4 }}
+    {{- end }}
     - to:
         - podSelector:
             matchLabels: {{- include "civora-health.selector" (dict "root" . "name" "medplum") | nindent 14 }}

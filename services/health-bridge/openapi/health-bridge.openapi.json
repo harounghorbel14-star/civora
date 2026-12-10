@@ -117,7 +117,7 @@
     "/v1/health/me": {
       "get": {
         "operationId": "me",
-        "summary": "Whether the caller's account is linked to a (synthetic) health record",
+        "summary": "Whether the caller's account is linked to a (synthetic) health record, and how",
         "tags": [
           "patient"
         ],
@@ -135,12 +135,56 @@
                   "type": "object",
                   "required": [
                     "linked",
+                    "link",
+                    "eidLinks",
                     "syntheticLinks",
                     "source"
                   ],
                   "properties": {
                     "linked": {
                       "type": "boolean"
+                    },
+                    "link": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "How the account was linked (PR-1); null when it is not",
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "synthetic",
+                            "eid-simulated"
+                          ]
+                        },
+                        "loa": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "substantial",
+                            "high",
+                            null
+                          ]
+                        },
+                        "authenticatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "When the person authenticated at the eID"
+                        },
+                        "linkedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    "eidLinks": {
+                      "type": "boolean",
+                      "description": "Whether this cell links accounts through the (SIMULATED) national eID"
                     },
                     "syntheticLinks": {
                       "type": "boolean"
@@ -226,6 +270,234 @@
           },
           "409": {
             "$ref": "#/components/responses/P409"
+          }
+        }
+      }
+    },
+    "/v1/health/link/eid": {
+      "post": {
+        "operationId": "link-eid-start",
+        "summary": "Start linking the account through the national eID (SIMULATED; finding PR-1)",
+        "tags": [
+          "patient"
+        ],
+        "description": "The bridge is the eID's relying party (its own client; the core is not involved, P7-C8). Send the browser to authorizationUrl: a fresh authentication at the eID (prompt=login), authorization code with PKCE S256 and a nonce. The attempt belongs to this account, lasts ten minutes and is used once; five attempts an hour per account. 404 when the cell has no eID.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "locale": {
+                    "enum": [
+                      "ar",
+                      "fr",
+                      "en"
+                    ],
+                    "description": "Language of the eID's pages"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Attempt started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "status",
+                    "authorizationUrl",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "const": "pending"
+                    },
+                    "authorizationUrl": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          },
+          "409": {
+            "$ref": "#/components/responses/P409"
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health/link/eid/{id}:complete": {
+      "post": {
+        "operationId": "link-eid-complete",
+        "summary": "Complete an eID link attempt with the code and state the eID returned (finding PR-1)",
+        "tags": [
+          "patient"
+        ],
+        "description": "The bridge exchanges the code (PKCE), verifies the eID's signed ID token (issuer, audience, nonce, authentication time, assurance level, an identifier in the synthetic range) and links the account to the record the record source holds for that identifier. Only a keyed digest of the identifier is kept; it is never logged or returned. The record's patient log shows the link, and a refused attempt to link the same identity to another account.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "patient": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "linked",
+                    "method",
+                    "loa",
+                    "authenticatedAt"
+                  ],
+                  "properties": {
+                    "linked": {
+                      "const": true
+                    },
+                    "method": {
+                      "const": "eid-simulated"
+                    },
+                    "loa": {
+                      "enum": [
+                        "substantial",
+                        "high"
+                      ]
+                    },
+                    "authenticatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "description": "No such open attempt of this account (wrong state, used or expired: not distinguished), or no record for the identity (no-record)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already-linked, or record-linked-elsewhere (the record or this national identity is linked to another account)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "eid-rejected: the eID refused, or its answer failed verification",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/P503"
           }
         }
       }
@@ -798,14 +1070,14 @@
         }
       }
     },
-    "/v1/health/emergency-access": {
+    "/v1/health/emergency-access/identity-checks": {
       "post": {
-        "operationId": "emergency-access",
-        "summary": "Clinician: emergency access with a justification (break-glass, P7-API2)",
+        "operationId": "emergency-identity-check",
+        "summary": "Clinician: confirm the patient's identity before an emergency access (finding PR-2)",
         "tags": [
           "clinician"
         ],
-        "description": "30 minutes, the emergency dataset only, the patient and the supervising authority notified, review due within 72 hours.",
+        "description": "Shows the patient's name and year of birth (nothing else) so the clinic confirms it has the right person before any health data is opened. Needs an active licence and the clinician role. In the patient's log (identity-shown); five look-ups in an hour that open no emergency access raise an anomaly for the supervising authority. The identity check is valid for one emergency access within ten minutes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
@@ -818,13 +1090,107 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "nationalId",
-                  "justification"
+                  "nationalId"
                 ],
                 "properties": {
                   "nationalId": {
                     "type": "string",
                     "pattern": "^99[0-9]{6}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The identity to confirm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "identityCheckId",
+                    "name",
+                    "birthYear",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "identityCheckId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "birthYear": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
+          },
+          "503": {
+            "$ref": "#/components/responses/P503"
+          }
+        }
+      }
+    },
+    "/v1/health/emergency-access": {
+      "post": {
+        "operationId": "emergency-access",
+        "summary": "Clinician: emergency access with a justification (break-glass, P7-API2)",
+        "tags": [
+          "clinician"
+        ],
+        "description": "For the patient the clinic confirmed with an identity check (PR-2): 30 minutes, the emergency dataset only, the patient and the supervising authority notified, review due within 72 hours. One identity check opens one emergency access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "identityCheckId",
+                  "justification"
+                ],
+                "properties": {
+                  "identityCheckId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "From POST /v1/health/emergency-access/identity-checks, by the same clinician at the same clinic, unused and unexpired"
                   },
                   "justification": {
                     "type": "string",
@@ -933,7 +1299,17 @@
             "$ref": "#/components/responses/P403"
           },
           "404": {
-            "$ref": "#/components/responses/P404"
+            "description": "identity-check-not-found (not this clinician's, used or expired: not distinguished)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/P409"
           }
         }
       }
@@ -1474,7 +1850,18 @@
             ]
           },
           "action": {
-            "type": "string"
+            "enum": [
+              "read",
+              "search",
+              "emergency-dataset",
+              "consent-granted",
+              "consent-revoked",
+              "access-requested",
+              "emergency-access-opened",
+              "emergency-access-reviewed",
+              "account-linked",
+              "identity-shown"
+            ]
           },
           "resourceType": {
             "type": [

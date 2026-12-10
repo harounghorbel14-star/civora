@@ -94,8 +94,12 @@ kc="http://localhost:$kc_port"
 # the isolation checks), started now as Medplum takes a while. The bridge trusts THESE realms: the issuer as the browser
 # sees it, the keys read inside the cell (Keycloak joins the cluster's edge network under the name keycloak, below).
 # A sign-in older than 30 s asks for step-up before a consent changes, as for the core in this test.
+# The citizen web app's address is chosen now: the bridge's link through the SIMULATED national eID (finding PR-1)
+# returns to it, and the bridge reads its eID settings at start.
+web_port=$(free_port); web="http://localhost:$web_port"
 if part health; then
   (HEALTH_OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" HEALTH_OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
+    HEALTH_EID_ISSUER="$kc/realms/sim-national-eid" HEALTH_EID_REDIRECT_URI="$web/health/eid/callback" \
     HEALTH_OIDC_JWKS_URL_CITIZENS=http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs \
     HEALTH_OIDC_JWKS_URL_STAFF=http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs \
     HEALTH_STEP_UP_MAX_AGE=30 exec "$repo/infra/scripts/health-cluster-up.sh" --fresh) >"$work/health-cluster.log" 2>&1 &
@@ -217,7 +221,6 @@ curl -sf --noproxy '*' -X POST -H "Authorization: Bearer $KC_ADMIN_TOKEN" "$kc/a
   | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])' > "$work/eid.secret"
 head -c 32 /dev/urandom | base64 > "$work/digest.key"
 # The citizen web app (apps/web) receives the eID's answer; its callback is registered at the simulator.
-web_port=$(free_port); web="http://localhost:$web_port"
 eid_cb="$web/identity/eid/callback"
 curl -sf --noproxy '*' -H "Authorization: Bearer $KC_ADMIN_TOKEN" "$kc/admin/realms/sim-national-eid/clients/$eid_client" \
   | python3 -c 'import json,sys; c=json.load(sys.stdin); c["redirectUris"]=[sys.argv[1]]; print(json.dumps(c))' "$eid_cb" \
@@ -257,6 +260,17 @@ if part health; then
   sed 's/^/  /' "$work/health-cluster.log" | grep -E '^  +(ok|FAIL|info) |Health cluster up' || true
   [ "$hc" = 0 ] || { echo "  FAIL the health cluster did not start or its checks failed"; tail -40 "$work/health-cluster.log"; exit 1; }
   docker network connect --alias keycloak civora-health_health-edge kr-keycloak
+  # The bridge's own client at the SIMULATED national eID (finding PR-1): the secret health-secrets.sh wrote for the
+  # bridge, and the web app's callback for health links. A fresh admin token: the cluster took longer than its life.
+  kc_tok=$(curl -sf --noproxy '*' "$kc/realms/master/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli \
+    -d username=admin --data-urlencode "password=$kc_pw" | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
+  eid_health=$(curl -sf --noproxy '*' -H "Authorization: Bearer $kc_tok" "$kc/admin/realms/sim-national-eid/clients?clientId=civora-health-eid" | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["id"])')
+  curl -sf --noproxy '*' -H "Authorization: Bearer $kc_tok" "$kc/admin/realms/sim-national-eid/clients/$eid_health" \
+    | python3 -c 'import json,sys; c=json.load(sys.stdin); c["secret"]=open(sys.argv[1]).read().strip(); c["redirectUris"]=[sys.argv[2]]; print(json.dumps(c))' \
+      "$repo/infra/compose/.generated/health-eid-client.secret" "$web/health/eid/callback" \
+    | curl -sf --noproxy '*' -X PUT -H "Authorization: Bearer $kc_tok" -H 'content-type: application/json' --data @- "$kc/admin/realms/sim-national-eid/clients/$eid_health" \
+    || { echo "  FAIL the health bridge's eID client could not be set up"; exit 1; }
+  unset kc_tok
   bridge="http://localhost:3100"
   # localhost:3100 is the health gateway (S7-5): the probes are not routed there. The cluster checks found the bridge
   # ready; here the bridge must answer through the gateway (401 without a token). Not the public keys: the cluster

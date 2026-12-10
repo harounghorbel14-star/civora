@@ -231,7 +231,14 @@ services:
       # The synthetic supervising authority (open question Q7-6): the staff-realm tenant of the supervisor accounts.
       SUPERVISOR_TENANT_ID: 7a1d0000-0000-4000-8000-000000000007
       SYNTHETIC_LINKS: "on"
+      # Links through the SIMULATED national eID (finding PR-1): the bridge's own client civora-health-eid, the issuer as
+      # the browser sees it, the token endpoint and keys inside the cell; the web app's callback for health links.
+      EID_ISSUER: ${HEALTH_EID_ISSUER:-http://localhost:8080/realms/sim-national-eid}
+      EID_INTERNAL_URL: http://keycloak:8080
+      EID_CLIENT_SECRET_FILE: /run/secrets/health-eid-client
+      EID_REDIRECT_URI: ${HEALTH_EID_REDIRECT_URI:-https://app.civora-cell.invalid/health/eid/callback}
     volumes:
+      - ./.generated/health-eid-client.secret:/run/secrets/health-eid-client:ro
       - ./.generated/health-gateway.secret:/run/secrets/health-gateway:ro
       - ./.generated/health-bridge-role-id:/run/secrets/health-bridge-role-id:ro
       - ./.generated/health-bridge-secret-id:/run/secrets/health-bridge-secret-id:ro

@@ -30,6 +30,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/appointments', 'ws.appt.title'],
   ['workspace', 'ws.queue.title'],
   ['health/access-log', 'health.log.title'],
+  ['health/privacy', 'health.privacy.title'],
   ['health', 'health.title'],
   ['clinic/supervision', 'supervision.title'],
   ['clinic', 'clinic.title'],

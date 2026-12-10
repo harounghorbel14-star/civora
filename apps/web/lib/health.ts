@@ -1,6 +1,6 @@
 import type { WebConfig } from './config';
 import { dpopProof, refreshTokens } from './oidc';
-import type { ClinicAccess, DpopKey, MemorySessionStore, Session, Tokens } from './session';
+import type { ClinicAccess, ClinicIdentityCheck, DpopKey, MemorySessionStore, Session, Tokens } from './session';
 
 /**
  * Calls from this backend-for-frontend to the health bridge (Phase 7; synthetic data only, decision P7-DEC1).
@@ -157,10 +157,43 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-export interface HealthMe { linked: boolean; syntheticLinks: boolean }
+/** How the account is linked: through the national eID (simulated) or, in dev and test only, a synthetic number. */
+export interface HealthLink { method: 'eid-simulated' | 'synthetic'; loa: 'substantial' | 'high' | null; authenticatedAt: string | null; linkedAt: string }
+export interface HealthMe { linked: boolean; syntheticLinks: boolean; eidLinks: boolean; link: HealthLink | null }
 export function meOf(body: unknown): HealthMe | null {
   const b = obj(body);
-  return typeof b.linked === 'boolean' ? { linked: b.linked, syntheticLinks: b.syntheticLinks === true } : null;
+  if (typeof b.linked !== 'boolean') return null;
+  const l = obj(b.link);
+  const method: HealthLink['method'] | null = l.method === 'eid-simulated' || l.method === 'synthetic' ? l.method : null;
+  const loa: HealthLink['loa'] = l.loa === 'substantial' || l.loa === 'high' ? l.loa : null;
+  const link = method && str(l.linkedAt) ? { method, loa, authenticatedAt: str(l.authenticatedAt), linkedAt: l.linkedAt as string } : null;
+  return { linked: b.linked, syntheticLinks: b.syntheticLinks === true, eidLinks: b.eidLinks === true, link };
+}
+
+/**
+ * The start of a link through the national eID (finding PR-1): the attempt and where to send the browser. Only an
+ * http(s) address with the attempt's state is taken; the bridge built it from its own eID settings.
+ */
+export function eidStartOf(body: unknown): { id: string; authorizationUrl: string } | null {
+  const b = obj(body);
+  const u = str(b.authorizationUrl);
+  if (!isUuid(b.id) || !u) return null;
+  try {
+    const url = new URL(u);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('state') ?? '')) return null;
+    return { id: b.id, authorizationUrl: url.toString() };
+  } catch {
+    return null;
+  }
+}
+
+/** The patient a clinician looked up before an emergency access (finding PR-2): name and year of birth, for confirmation. */
+export function identityCheckOf(body: unknown): ClinicIdentityCheck | null {
+  const b = obj(body);
+  const name = str(b.name), expiresAt = Date.parse(str(b.expiresAt) ?? '');
+  const birthYear = typeof b.birthYear === 'number' && Number.isInteger(b.birthYear) && b.birthYear > 1850 && b.birthYear < 2200 ? b.birthYear : null;
+  if (!isUuid(b.identityCheckId) || !name || name.length > 200 || !Number.isFinite(expiresAt)) return null;
+  return { id: b.identityCheckId, name, birthYear, expiresAt };
 }
 
 export interface ConsentView {
@@ -326,6 +359,18 @@ export function healthNotice(status: number, body: unknown, success: string): st
     'note-required': 'clinicNoteRequired',
     'note-too-long': 'clinicNoteRequired',
     'invalid-outcome': 'invalid',
+    // Finding PR-1: a link through the national eID (simulated).
+    'no-record': 'healthEidNoRecord',
+    'record-linked-elsewhere': 'healthLinkedElsewhere',
+    'eid-rejected': 'healthEidRejected',
+    'eid-unavailable': 'healthEidUnavailable',
+    'no-such-link-attempt': 'healthEidRejected',
+    'code-and-state-required': 'healthEidRejected',
+    'too-many-link-attempts': 'healthTooMany',
+    // Finding PR-2: the patient's identity confirmed before an emergency access.
+    'identity-check-required': 'clinicIdentityCheckEnded',
+    'identity-check-not-found': 'clinicIdentityCheckEnded',
+    'identity-check-used': 'clinicIdentityCheckEnded',
     'not-found': 'healthNotFound',
   };
   if (code && known[code]) return known[code];

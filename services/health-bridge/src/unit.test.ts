@@ -1,8 +1,12 @@
 import { strict as assert } from 'node:assert';
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, type KeyObject, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
+import { exportJWK, SignJWT, createLocalJWKSet, type JWK } from 'jose';
+import { EidRejected, EidUnavailable, SimulatedEid } from './auth/eid';
+import { TokenError } from './auth/keycloak';
 import { OwnTokens, TokenRefused } from './auth/own-tokens';
 import { type BridgeConfig, loadConfig } from './config';
 import { createBridgeServer, GATEWAY_HEADER } from './http';
@@ -19,7 +23,7 @@ import { clinicalMarkers, RECORDS } from './source/synthetic-records';
 const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const files: Record<string, string> = {
   '/s/sign.pem': pem, '/s/field.key': randomBytes(32).toString('base64'), '/s/source': 'source-secret',
-  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/gateway': 'g'.repeat(40), '/s/db-url': 'postgres://from-file@h/db\n', '/s/empty': '', '/s/short': 'short', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  '/s/medplum.json': JSON.stringify({ clientId: 'c1', clientSecret: 's1' }), '/s/role-id': 'role-1', '/s/secret-id': 'secret-1', '/s/gateway': 'g'.repeat(40), '/s/db-url': 'postgres://from-file@h/db\n', '/s/eid': 'eid-client-secret', '/s/empty': '', '/s/short': 'short', '/s/rsa.pem': generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
 };
 const read = (p: string): string => {
   if (!(p in files)) throw new Error(`no file ${p}`);
@@ -50,7 +54,7 @@ describe('configuration', () => {
     assert.deepEqual(m.medplum, { url: 'http://medplum:8103', clientId: 'c1', clientSecret: 's1' });
   });
   it('refuses unsafe settings', () => {
-    const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
+    const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=verify-full', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
       OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway' };
     assert.doesNotThrow(() => loadConfig(prod, read));
     // Outside dev and test the API is served through the health gateway only (S7-5).
@@ -62,6 +66,10 @@ describe('configuration', () => {
     assert.throws(() => loadConfig({ ...baseEnv, HEALTH_KEYS: 'hsm' }, read), /openbao or files/);
     assert.throws(() => loadConfig({ ...prod, SOURCE_URL: 'http://source:3110' }, read), /https is required/);
     assert.throws(() => loadConfig({ ...prod, SYNTHETIC_LINKS: 'on' }, read), /only in dev and test/);
+    // The database over TLS with the certificate checked (V12.3.1, V12.3.3).
+    assert.throws(() => loadConfig({ ...prod, HEALTH_DATABASE_URL: 'postgres://x@h/db' }, read), /sslmode=verify-full is required/);
+    assert.throws(() => loadConfig({ ...prod, HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=require' }, read), /sslmode=verify-full is required/);
+    assert.doesNotThrow(() => loadConfig({ ...baseEnv, HEALTH_DATABASE_URL: 'postgres://x@h/db' }, read));
     assert.throws(() => loadConfig({ ...prod, OIDC_LOCAL_JWKS_FILE: '/s/jwks' }, read), /only in dev and test/);
     assert.throws(() => loadConfig({ ...baseEnv, SUPERVISOR_TENANT_ID: 'supervisors' }, read), /uuid/);
     assert.throws(() => loadConfig({ ...baseEnv, HEALTH_SIGNING_KEY_FILE: '/s/rsa.pem' }, read), /P-256/);
@@ -71,6 +79,96 @@ describe('configuration', () => {
     assert.equal(loadConfig({ ...baseEnv, HEALTH_DATABASE_URL: undefined, HEALTH_DATABASE_URL_FILE: '/s/db-url' }, read).databaseUrl, 'postgres://from-file@h/db');
     assert.throws(() => loadConfig({ ...baseEnv, HEALTH_DATABASE_URL_FILE: '/s/empty' }, read), /HEALTH_DATABASE_URL_FILE: the file is empty/);
     assert.throws(() => loadConfig({ ...baseEnv, MEDPLUM_URL: 'http://medplum' }, read), /MEDPLUM_CLIENT_FILE/);
+  });
+  it('reads the national eID settings (PR-1) and refuses plain http outside dev and test', () => {
+    assert.equal(loadConfig({ ...baseEnv }, read).eid, null);
+    const e = loadConfig({ ...baseEnv, EID_ISSUER: 'http://kc/realms/sim-national-eid/', EID_INTERNAL_URL: 'http://keycloak:8080/', EID_CLIENT_SECRET_FILE: '/s/eid',
+      EID_REDIRECT_URI: 'http://app.test/health/eid/callback' }, read);
+    assert.deepEqual(e.eid, { issuer: 'http://kc/realms/sim-national-eid', internalUrl: 'http://keycloak:8080', clientId: 'civora-health-eid', clientSecret: 'eid-client-secret',
+      redirectUri: 'http://app.test/health/eid/callback', maxAuthAgeSeconds: 600 });
+    assert.throws(() => loadConfig({ ...baseEnv, EID_ISSUER: 'http://kc/realms/e', EID_CLIENT_SECRET_FILE: '/s/eid' }, read), /EID_REDIRECT_URI/);
+    assert.throws(() => loadConfig({ ...baseEnv, EID_ISSUER: 'http://kc/realms/e', EID_REDIRECT_URI: 'http://app/cb' }, read), /EID_CLIENT_SECRET_FILE/);
+    assert.throws(() => loadConfig({ ...baseEnv, EID_ISSUER: 'http://kc/realms/e', EID_REDIRECT_URI: 'http://app/cb', EID_CLIENT_SECRET_FILE: '/s/eid', EID_MAX_AUTH_AGE_SECONDS: '86400' }, read), /EID_MAX_AUTH_AGE_SECONDS/);
+    const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=verify-full', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
+      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway',
+      EID_ISSUER: 'https://eid.example.invalid/realms/sim-national-eid', EID_CLIENT_SECRET_FILE: '/s/eid', EID_REDIRECT_URI: 'https://app.example.invalid/health/eid/callback' };
+    assert.doesNotThrow(() => loadConfig(prod, read));
+    assert.throws(() => loadConfig({ ...prod, EID_INTERNAL_URL: 'http://keycloak:8080' }, read), /https is required/);
+    assert.throws(() => loadConfig({ ...prod, EID_REDIRECT_URI: 'http://app.example.invalid/cb' }, read), /https is required/);
+  });
+});
+
+describe('the national eID adapter (PR-1; SIMULATED eID, contract against a fake token endpoint)', () => {
+  const ISS = 'http://eid.test/realms/sim-national-eid';
+  const settings = { issuer: ISS, internalUrl: 'http://keycloak:8080', clientId: 'civora-health-eid', clientSecret: 'eid-secret', redirectUri: 'http://app.test/health/eid/callback', maxAuthAgeSeconds: 600 };
+  const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const NOW = Date.UTC(2026, 11, 10, 9, 0, 0);
+  let jwks: { keys: JWK[] };
+  const token = async (claims: Record<string, unknown>, key = kp.privateKey): Promise<string> =>
+    new SignJWT({ typ: 'ID', azp: settings.clientId, nonce: 'n-1', auth_time: NOW / 1000 - 60, loa: 'substantial', national_id: '99000001', ...claims })
+      .setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setIssuer(String(claims.iss ?? ISS)).setAudience(String(claims.aud ?? settings.clientId))
+      .setSubject('pairwise-sub').setIssuedAt(NOW / 1000).setExpirationTime(NOW / 1000 + 300).sign(key);
+  const calls: { url: string; auth: string | null; body: URLSearchParams }[] = [];
+  const adapter = (answer: () => Promise<Response> | Response): SimulatedEid => new SimulatedEid(settings, {
+    keys: createLocalJWKSet(jwks), now: () => NOW,
+    fetch: (async (url: string, init: RequestInit) => {
+      calls.push({ url, auth: (init.headers as Record<string, string>).authorization ?? null, body: new URLSearchParams(String(init.body)) });
+      return answer();
+    }) as unknown as typeof fetch,
+  });
+  const idTokenAnswer = (t: string): Response => new Response(JSON.stringify({ id_token: t, access_token: 'unused' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const complete = (a: SimulatedEid) => a.complete({ code: 'code-1', codeVerifier: 'v'.repeat(43), nonce: 'n-1' });
+
+  it('builds an authorization request with PKCE, a nonce and a fresh login', async () => {
+    jwks = { keys: [{ ...(await exportJWK(kp.publicKey)), kid: 'k1', alg: 'ES256' }] };
+    const u = new URL(adapter(() => idTokenAnswer('x')).authorizationUrl({ state: 's-1', nonce: 'n-1', codeChallenge: 'c'.repeat(43), locale: 'fr' }));
+    assert.equal(u.origin + u.pathname, `${ISS}/protocol/openid-connect/auth`);
+    assert.deepEqual(Object.fromEntries(u.searchParams), { client_id: 'civora-health-eid', redirect_uri: settings.redirectUri, response_type: 'code', scope: 'openid',
+      state: 's-1', nonce: 'n-1', code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', prompt: 'login', ui_locales: 'fr' });
+  });
+
+  it('redeems the code at the internal address and returns the asserted identity', async () => {
+    calls.length = 0;
+    const t = await token({});
+    const id = await complete(adapter(() => idTokenAnswer(t)));
+    assert.deepEqual(id, { nationalId: '99000001', loa: 'substantial', authenticatedAt: new Date(NOW - 60_000) });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.url, 'http://keycloak:8080/realms/sim-national-eid/protocol/openid-connect/token');
+    assert.equal(calls[0]!.auth, `Basic ${Buffer.from('civora-health-eid:eid-secret').toString('base64')}`);
+    assert.deepEqual(Object.fromEntries(calls[0]!.body), { grant_type: 'authorization_code', code: 'code-1', redirect_uri: settings.redirectUri, code_verifier: 'v'.repeat(43) });
+    assert.equal((await complete(adapter(async () => idTokenAnswer(await token({ loa: 'high' }))))).loa, 'high');
+  });
+
+  it('refuses ID tokens that fail any check', async () => {
+    const cases: [string, Record<string, unknown>, KeyObject?][] = [
+      ['nonce of another attempt', { nonce: 'n-2' }],
+      ['another audience', { aud: 'civora-core-eid' }],
+      ['issued to another client', { azp: 'civora-core-eid' }],
+      ['another issuer', { iss: 'http://eid.test/realms/other' }],
+      ['not an ID token', { typ: 'Bearer' }],
+      ['authentication too old', { auth_time: NOW / 1000 - 601 - 30 }],
+      ['authentication in the future', { auth_time: NOW / 1000 + 120 }],
+      ['no authentication time', { auth_time: 'yesterday' }],
+      ['low assurance', { loa: 'low' }],
+      ['no assurance', { loa: undefined }],
+      ['an identifier outside the synthetic range', { national_id: '08123456' }],
+      ['a malformed identifier', { national_id: '9900000' }],
+      ['no identifier', { national_id: undefined }],
+      ['a key the eID does not publish', {}, other.privateKey],
+    ];
+    for (const [why, claims, key] of cases) {
+      const t = await token(claims, key ?? kp.privateKey);
+      await assert.rejects(complete(adapter(() => idTokenAnswer(t))), EidRejected, why);
+    }
+    await assert.rejects(complete(adapter(() => new Response('{"error":"invalid_grant"}', { status: 400 }))), EidRejected, 'a refused code');
+    await assert.rejects(complete(adapter(() => new Response('{}', { status: 200 }))), EidRejected, 'no ID token');
+    await assert.rejects(complete(adapter(() => new Response('not json', { status: 200 }))), EidRejected, 'not JSON');
+  });
+
+  it('reports an unreachable eID as unavailable, not as a refusal', async () => {
+    await assert.rejects(complete(adapter(() => new Response('', { status: 502 }))), EidUnavailable);
+    await assert.rejects(complete(adapter(() => { throw new TypeError('fetch failed'); })), EidUnavailable);
   });
 });
 
@@ -264,6 +362,51 @@ describe('rate limits and the gateway (S7-5)', () => {
   });
 });
 
+describe('per-person limits at the HTTP layer (S7-5)', () => {
+  it('counts each signed-in person apart once the token is verified; 429 with retry-after, other people unaffected', async () => {
+    const secret = 'gw-'.repeat(12);
+    const now = 1_700_000_000_000;
+    const limiter = new RateLimiter({ ...LIMITS, default: { max: 2, windowMs: 60_000 }, fhir: { max: 1, windowMs: 60_000 } }, () => now);
+    const who = (sub: string) => ({ realm: 'citizens', issuer: 'i', subject: sub, tenantId: null, roles: [], practitionerId: null, authTime: null, acr: null, jkt: null, clientId: null });
+    const verifier = { verify: async (t: string) => { if (t === 'bad') throw new TokenError('refused'); return who(t); } };
+    const tokens = { verifyScoped: async () => ({ jti: 'j', practitionerId: 'PR-1', clientId: 'c', patient: 'p', resourceTypes: [], purpose: 'TREAT', expiresAt: new Date(now + 60_000), jkt: null }) };
+    const metrics = new Metrics();
+    let served = 0;
+    const bridge = { me: async () => { served++; return { linked: false }; }, fhirSearch: async () => { served++; return { resourceType: 'Bundle' }; } };
+    const server = createBridgeServer({ cfg: { gatewaySecret: secret, publicUrls: [], dpopRequiredClients: new Set() } as unknown as BridgeConfig,
+      bridge: bridge as never, repo: {} as never, verifier: verifier as never, tokens: tokens as never, keys: {} as never, log: () => undefined, limiter, metrics });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const get = (path: string, token: string) => fetch(base + path, { headers: { [GATEWAY_HEADER]: secret, authorization: `Bearer ${token}` } });
+    try {
+      assert.equal((await get('/v1/health/me', 'amira')).status, 200);
+      assert.equal((await get('/v1/health/me', 'amira')).status, 200);
+      const third = await get('/v1/health/me', 'amira');
+      assert.equal(third.status, 429);
+      assert.equal(third.headers.get('retry-after'), '60');
+      assert.equal(third.headers.get('content-type'), 'application/problem+json; charset=utf-8');
+      assert.equal(((await third.json()) as { code: string }).code, 'rate-limited');
+      assert.equal(served, 2, 'the refused request does no work');
+      assert.equal((await get('/v1/health/me', 'hedi')).status, 200, 'another person keeps their own count');
+      // An unverified token is not counted against anyone (the key is never a value the caller chooses).
+      for (let i = 0; i < 3; i++) assert.equal((await get('/v1/health/me', 'bad')).status, 401);
+      assert.equal((await get('/v1/health/me', 'hedi')).status, 200);
+      // Scoped tokens count against the practitioner they name.
+      const searched = await get('/fhir/R4/AllergyIntolerance?patient=p', 'scoped');
+      assert.equal(searched.status, 200);
+      assert.equal(searched.headers.get('content-type'), 'application/fhir+json; charset=utf-8');
+      // Only the methods a route supports (V4.1.4): anything else is 405, before any token is read.
+      assert.equal((await fetch(`${base}/v1/health/me`, { method: 'DELETE', headers: { [GATEWAY_HEADER]: secret } })).status, 405);
+      assert.equal((await fetch(`${base}/v1/health/me`, { method: 'OPTIONS', headers: { [GATEWAY_HEADER]: secret } })).status, 405);
+      assert.equal((await get('/fhir/R4/AllergyIntolerance?patient=p', 'scoped')).status, 429);
+      assert.match(metrics.render(), /^civora_health_rate_limited_total\{limit_class="default"\} 1$/m);
+      assert.match(metrics.render(), /^civora_health_rate_limited_total\{limit_class="fhir"\} 1$/m);
+    } finally {
+      server.close();
+    }
+  });
+});
+
 describe('metrics (S7-8)', () => {
   it('renders counters, gauges and a histogram in the text format; only listed label values', () => {
     const m = new Metrics('9.9.9');
@@ -384,6 +527,20 @@ describe('SIMULATED record source and its adapter', () => {
       assert.equal(await src.licence('PR-99000199'), null);
       await assert.rejects(new HttpRecordSource(base, 'wrong').search('Condition', 'sim-99000001'), SourceUnavailable);
       await assert.rejects(new HttpRecordSource('http://127.0.0.1:1', 'x').search('Condition', 'sim-99000001'), SourceUnavailable);
+      // An answer that redirects is not followed, wherever it points (ASVS V15.3.2): the source is unavailable.
+      let followed = false;
+      const redirector = createServer((req, res) => {
+        if (req.url?.startsWith('/elsewhere')) { followed = true; res.end('{}'); return; }
+        res.writeHead(302, { location: '/elsewhere' }).end();
+      });
+      await new Promise<void>((r) => redirector.listen(0, '127.0.0.1', () => r()));
+      try {
+        const at = `http://127.0.0.1:${(redirector.address() as AddressInfo).port}`;
+        await assert.rejects(new HttpRecordSource(at, 'sim-secret').search('Condition', 'sim-99000001'), SourceUnavailable);
+        assert.equal(followed, false);
+      } finally {
+        redirector.close();
+      }
       // Every synthetic resource is tagged as synthetic and uses a synthetic national id.
       for (const r of RECORDS) assert.ok(((r.meta as { tag: { code: string }[] }).tag).some((t) => t.code === 'synthetic'));
     } finally {

@@ -14,6 +14,11 @@ nginx_config:
   envs:
     - HEALTH_GATEWAY_SECRET        # read by apisix.yaml (the header that proves a request came through this gateway)
   error_log_level: warn
+  http:
+    # No request path or query in the access log (ASVS V14.2.1, privacy review §2): a FHIR search carries the patient's record id in
+    # its query and other paths carry ids, so the line has the method, status, sizes, times and the request id, which
+    # finds the bridge's own line (its route name). No referer, no user agent.
+    access_log_format: '$remote_addr [$time_iso8601] "$request_method" $status $body_bytes_sent $request_time $upstream_status $upstream_response_time "$apisix_request_id"'
 plugins:                           # only what the health gateway uses is loaded
   - client-control
   - request-id

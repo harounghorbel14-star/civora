@@ -78,11 +78,11 @@ const sha = (v: string): Buffer => createHash('sha256').update(v, 'utf8').digest
 function sendProblem(ctx: Pick<Ctx, 'res' | 'path' | 'requestId' | 'fhir'>, status: number, code: string, headers: Record<string, string> = {}): void {
   for (const [k, v] of Object.entries(headers)) ctx.res.setHeader(k, v);
   if (ctx.fhir) {
-    ctx.res.writeHead(status, { 'content-type': 'application/fhir+json' });
+    ctx.res.writeHead(status, { 'content-type': 'application/fhir+json; charset=utf-8' });
     ctx.res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: ISSUE[status] ?? 'exception', details: { text: code } }] }));
     return;
   }
-  ctx.res.writeHead(status, { 'content-type': 'application/problem+json' });
+  ctx.res.writeHead(status, { 'content-type': 'application/problem+json; charset=utf-8' });
   ctx.res.end(JSON.stringify({ type: `https://docs.civora.invalid/problems/${status}`, title: STATUS_CODES[status] ?? 'Error', status, code, instance: ctx.path, requestId: ctx.requestId }));
 }
 
@@ -157,10 +157,13 @@ export function createBridgeServer(d: Deps): Server {
       claimJti: (digest, ttl) => d.repo.claimDpopJti(digest, ttl) });
   };
 
+  // Per-person limits (S7-5), counted once the token is verified so that the key is the person it names, never a value
+  // the caller chooses; before the route's work, so a refused request does nothing and logs nothing against a patient.
   const caller = async (ctx: Ctx): Promise<Caller> => {
     const { token, scheme } = bearer(ctx.req);
     const c = await d.verifier.verify(token);
     await checkBinding(ctx, token, scheme, c.jkt, !!c.clientId && d.cfg.dpopRequiredClients.has(c.clientId));
+    limiter.take(limitClass(ctx.route), `${c.realm}|${c.subject}`);
     return c;
   };
 
@@ -168,6 +171,7 @@ export function createBridgeServer(d: Deps): Server {
     const { token, scheme } = bearer(ctx.req);
     const claims = await d.tokens.verifyScoped(token);
     await checkBinding(ctx, token, scheme, claims.jkt, false);
+    limiter.take(limitClass(ctx.route), `practitioner|${claims.practitionerId}`);
     return claims;
   };
 
@@ -185,7 +189,13 @@ export function createBridgeServer(d: Deps): Server {
 
     // Patients.
     { name: 'me', method: 'GET', pattern: /^\/v1\/health\/me$/, handler: async (c) => d.bridge.me(await caller(c)) },
-    { name: 'link', method: 'POST', pattern: /^\/v1\/health\/link$/, status: 201, handler: async (c) => d.bridge.linkSynthetic(await caller(c), await readJson(c.req)) },
+    { name: 'link', method: 'POST', pattern: /^\/v1\/health\/link$/, status: 201, handler: async (c) => d.bridge.linkSynthetic(await caller(c), await readJson(c.req), reqId(c)) },
+    // PR-1: a verified link through the (SIMULATED) national eID; the bridge is the eID's relying party, not the core.
+    { name: 'link-eid-start', method: 'POST', pattern: /^\/v1\/health\/link\/eid$/, status: 201, handler: async (c) => d.bridge.startEidLink(await caller(c), await readJson(c.req)) },
+    { name: 'link-eid-complete', method: 'POST', pattern: new RegExp(`^/v1/health/link/eid/${UUID}:complete$`), handler: async (c) => {
+      const who = await caller(c);
+      return d.bridge.completeEidLink(who, c.match[1]!, await readJson(c.req), reqId(c));
+    } },
     { name: 'practitioner', method: 'GET', pattern: /^\/v1\/health\/practitioners\/([A-Za-z0-9-]{1,32})$/, handler: async (c) => d.bridge.practitioner(await caller(c), c.match[1]!) },
     { name: 'consents', method: 'GET', pattern: /^\/v1\/health\/consents$/, handler: async (c) => d.bridge.listConsents(await caller(c), mandate(c)) },
     { name: 'consent-grant', method: 'POST', pattern: /^\/v1\/health\/consents$/, status: 201, handler: async (c) => {
@@ -206,6 +216,11 @@ export function createBridgeServer(d: Deps): Server {
     { name: 'access-request', method: 'POST', pattern: /^\/v1\/health\/access-requests$/, status: 201, handler: async (c) => {
       const who = await caller(c);
       return d.bridge.requestAccess(who, await readJson(c.req), reqId(c));
+    } },
+    // PR-2: the clinic confirms the patient's identity (name, year of birth) before the emergency access.
+    { name: 'emergency-identity-check', method: 'POST', pattern: /^\/v1\/health\/emergency-access\/identity-checks$/, status: 201, handler: async (c) => {
+      const who = await caller(c);
+      return d.bridge.emergencyIdentityCheck(who, await readJson(c.req), reqId(c));
     } },
     { name: 'emergency-access', method: 'POST', pattern: /^\/v1\/health\/emergency-access$/, status: 201, handler: async (c) => {
       const who = await caller(c);
@@ -284,7 +299,7 @@ export function createBridgeServer(d: Deps): Server {
           res.end();
           return;
         }
-        res.writeHead(status, { 'content-type': fhir ? 'application/fhir+json' : 'application/json' });
+        res.writeHead(status, { 'content-type': fhir ? 'application/fhir+json; charset=utf-8' : 'application/json; charset=utf-8' });
         res.end(JSON.stringify(body));
         return;
       }

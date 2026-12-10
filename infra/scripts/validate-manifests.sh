@@ -70,7 +70,8 @@ run bash -c "! helm template x '$h' --kube-version 1.33.4 -f '$h/values-staging.
   for bad in images.bridge.digest= simulatedSource.enabled=true bridge.syntheticLinks=true bridge.oidc.localJwksSecret=x \
              medplum.tls.enabled=false database.medplum.tls=false secrets.ca= bridge.publicUrl=http://health.staging.civora.invalid \
              keyService.addr=http://health-openbao.health-keys.svc:8200 bridge.supervisorTenantId=not-a-uuid recordSource.url= \
-             medplum.tls.port=8103 environment=qa; do
+             medplum.tls.port=8103 environment=qa bridge.eid.enabled=true,bridge.eid.redirectUri=http://app.staging.civora.invalid/health/eid/callback \
+             bridge.eid.enabled=true,bridge.eid.internalUrl=http://keycloak.keycloak.svc:8080; do
     helm template x '$h' --kube-version 1.33.4 $hs --set \$bad >/dev/null 2>&1 && { echo \"not refused: \$bad\"; exit 1; }
   done; true"
 for v in local staging; do
@@ -82,10 +83,29 @@ label="health chart NetworkPolicies (local, staging): default deny, one policy p
 run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health -f '$h/values-local.yaml' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null && helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null"
 label="control: the NetworkPolicy check fails when the gateway is opened to the core's namespace or the bridge to the internet"
 run bash -c "! helm template h '$h' --kube-version 1.33.4 -n civora-health $hs --set-json 'networkPolicy.gatewayFrom=[{\"namespaceSelector\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"civora-tn\"}}}]' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null && ! helm template h '$h' --kube-version 1.33.4 -n civora-health $hs --set-json 'networkPolicy.egress.oidc.to=[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}]' | python3 '$root/infra/tests/health-k8s/check-rendered.py' >/dev/null"
+label="health chart with the national eID (PR-1, staging): its own client secret, its settings, an egress rule of its own"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs --set bridge.eid.enabled=true --set bridge.eid.issuer=https://id.staging.civora.invalid/realms/sim-national-eid \
+  --set-json 'networkPolicy.egress.eid.to=[{\"ipBlock\":{\"cidr\":\"10.20.0.10/32\"}}]' | python3 -c \"
+import sys,yaml
+d=[x for x in yaml.safe_load_all(sys.stdin) if x]
+w=[x for x in d if x['kind']=='Deployment' and x['metadata']['name'].endswith('health-bridge')][0]['spec']['template']['spec']
+env={e['name']: e.get('value') for e in w['containers'][0]['env']}
+assert env['EID_CLIENT_ID']=='civora-health-eid' and env['EID_CLIENT_SECRET_FILE']=='/run/secrets/civora-health/eid/client-secret' and env['EID_ISSUER'].startswith('https://'), env
+assert [v['secret']['secretName'] for v in w['volumes'] if v['name']=='eid']==['civora-health-eid']
+np=[x for x in d if x['kind']=='NetworkPolicy' and x['spec']['podSelector'].get('matchLabels',{}).get('app.kubernetes.io/name')=='health-bridge'][0]
+assert any(t.get('ipBlock',{}).get('cidr')=='10.20.0.10/32' for r in np['spec']['egress'] for t in r.get('to',[]))
+\" && helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"
+import sys,yaml
+d=[x for x in yaml.safe_load_all(sys.stdin) if x]
+w=[x for x in d if x['kind']=='Deployment' and x['metadata']['name'].endswith('health-bridge')][0]['spec']['template']['spec']
+assert not [e for e in w['containers'][0]['env'] if e['name'].startswith('EID_')] and not [v for v in w['volumes'] if v['name']=='eid']
+\""
 label="health chart: Medplum's certificate (cert-manager) for its Service name, from the health cell CA"
 run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"import sys,yaml; c=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='Certificate'][0]['spec']; assert c['dnsNames'][0]=='medplum.civora-health.svc' and c['issuerRef']['name']=='civora-health-cell-ca' and c['privateKey']['rotationPolicy']=='Always'\""
 label="health gateway configuration in the chart is the dev cell's (files/*.yaml identical to infra/compose/health-gateway)"
 run bash -c "cmp '$h/files/config.yaml' '$root/infra/compose/health-gateway/config.yaml' && cmp '$h/files/apisix.yaml' '$root/infra/compose/health-gateway/apisix.yaml'"
+label="health gateway's access log carries no request path, query, referer or user agent (ASVS V14.2.1: FHIR searches carry the patient's record id)"
+run bash -c "f='$h/files/config.yaml'; grep -q '^    access_log_format: ' \"\$f\" && ! grep '^    access_log_format: ' \"\$f\" | grep -Eq '\\\$(request|request_uri|uri|args|query_string|arg_[a-z_]+|upstream_uri|http_referer|http_user_agent)([^a-z_]|\$)'"
 for m in pg-core pg-public; do
   label="infra/k8s/local/$m.yaml: server dry-run"; run bash -c "docker exec -i $name kubectl -n $ns apply --dry-run=server -f - < '$root/infra/k8s/local/$m.yaml'"
 done
