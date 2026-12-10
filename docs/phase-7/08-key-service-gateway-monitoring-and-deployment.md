@@ -13,7 +13,7 @@
 |---|---|---|---|
 | S7-3 keys from files | A health key service: a separate OpenBao for the health cluster, Transit keys that never leave it, the bridge signed in with AppRole (§3) | `keys.live.test.ts` against a real OpenBao; the dev cell, the journeys and the k3s test run on it | Built, tested |
 | S7-4 Medplum image not verified | Verification of the pinned digest: provenance, source commit, SBOM, vulnerabilities; CIVORA's signed mirror on `main` (§6) | CI job "third-party image medplum" | Built, runs on every pull request |
-| S7-5 nothing in front of the bridge | The health gateway (APISIX 3.19) as the only way in, with an allow-list of routes and limits; per-person limits in the bridge (§2) | Unit tests; the dev cell; the k3s test | Built, tested. **Client certificates per client system before production** (§2.3) |
+| S7-5 nothing in front of the bridge | The health gateway (APISIX 3.19) as the only way in, with an allow-list of routes and limits; per-person limits in the bridge (§2) | Unit tests; the dev cell; the k3s test | Built, tested. **The per-person limits were not wired in until 10 Dec** (correction in §2.2). **Client certificates per client system before production** (§2.3) |
 | S7-6 deployment as code | Helm chart `infra/helm/civora-health`, NetworkPolicies with a default deny, the health cluster's own Argo CD applications (§5) | `infra/tests/health-k8s/run.sh` on k3s (30 checks); `validate-manifests.sh`; Checkov | Built, tested on k3s. Not deployed |
 | S7-8 no monitoring | Metrics on a port of their own; 17 alert rules on the health cluster's own Prometheus, with unit tests and runbooks (§4) | `promtool test rules`; the k3s test reads the metrics through the NetworkPolicy | Built, tested |
 
@@ -38,16 +38,26 @@ checked by `validate-manifests.sh`), no admin API, no etcd.
 
 ### 2.2 Per-person limits in the bridge
 
-`services/health-bridge/src/rate-limit.ts` limits each signed-in person (the token's subject), whatever their address.
-An answer over the limit is 429 with `Retry-After`, and is counted in `civora_health_rate_limited_total`.
+`services/health-bridge/src/rate-limit.ts` limits each signed-in person (the token's realm and subject; for a scoped
+token, the practitioner), whatever their address. The count is taken after the token is verified and before any work,
+so an invalid token counts for nobody and a refused request does nothing. An answer over the limit is 429 with
+`Retry-After`, and is counted in `civora_health_rate_limited_total{limit_class}`.
+
+> **Correction (10 Dec 2026, finding F-1 of the ASVS check, [10](10-asvs-l3-health-apis.md) §4).** When this record was
+> written on 7 Dec, the limiter and its unit tests existed and the metric was exported, but **the HTTP layer never
+> called the limiter**: the per-person limits were not in force, only the gateway's per-address limits were. The
+> earlier "Built, tested" was wrong for this part. Since 10 Dec `http.ts` calls it for every signed-in and scoped
+> request, and a unit test drives real HTTP requests through it (`unit.test.ts`, "per-person limits at the HTTP
+> layer"): the limit answers 429 and does no work, each person has a separate count, an invalid token is not counted.
 
 | Class | Limit | Why |
 |---|---|---|
 | `fhir` | 120 a minute | a clinic page makes a few searches; a scoped token lasts 15 minutes |
 | `access-request` | 20 a minute | |
 | `emergency-access` | 5 in 10 minutes | break-glass is rare; the anomaly rule also flags 3 in 24 hours |
+| `emergency-identity` | 10 in 10 minutes | the patient look-up before an emergency access (PR-2, [09](09-verified-link-identity-check-and-privacy-notice.md) §2): a typing error costs a second look-up, not ten |
 | `consent-change` | 20 in 10 minutes | |
-| `link` | 10 an hour | linking an account to the record source |
+| `link` | 10 an hour | linking an account to the record source (synthetic link and the eID link, [09](09-verified-link-identity-check-and-privacy-notice.md) §1) |
 | `supervision-review` | 60 in 10 minutes | |
 | other routes | 300 a minute | |
 
@@ -269,6 +279,22 @@ digest (ADR-027), and the staging values point Medplum, APISIX and Valkey at tho
 entries are engineering assessments for the synthetic prototype, not a risk acceptance by the founder; the P7-C7
 reviewer assesses them again.
 
+**The gate failed on 10 Dec 2026, and is still failing.** After PR #37 merged, the job reports a new fixable HIGH finding
+in the pinned image: `CVE-2026-136270` in `libc6` `2.41-12+deb13u4+dhi1`, fixed in `2.41-12+deb13u6` (the CI runs of
+`73aca8f` and of `main` at `5bcdef4`). The finding was published after the pin; nothing in CIVORA changed. **No exception
+was added**: the vulnerability's description could not be read from this environment, and an exception for the C
+library cannot be justified without it. Medplum `5.2.18` is still its latest release (the newer tags on Docker Hub are
+unreleased commit builds, which the provenance check would rightly refuse). The ways out, for the security lead:
+
+1. Medplum's next release with the fixed C library, then move the pin (version, digest, upstream tag) and re-run the job.
+2. An assessment of the CVE against Medplum's use of the C library, and, if it does not apply, a dated entry in
+   `medplum.trivyignore.yaml` with that reason, as for the existing entries.
+3. A CIVORA-built image on top of the verified digest with the fixed package. This changes the model above: the image
+   would no longer be the publisher's, so it needs its own provenance and an ADR-027 decision.
+
+Until then the check is red on `main` and on every pull request. The prototype is not deployed anywhere, and no real
+data is involved.
+
 ## 7. What remains, and who does it
 
 | Item | Who |
@@ -278,3 +304,5 @@ reviewer assesses them again.
 | The health key custodians and the key ceremony (initialise, unseal shares, AppRole secret ids) | Founder names the custodians |
 | Client certificates per client system at the gateway (§2.3) | Engineering, once the cell PKI and the clinics' onboarding exist |
 | The supervising authority's tenant (Q7-6) and an authorised record source (ADR-028, counsel's opinion on Q1(d)/Q9) | Founder; counsel |
+| The new HIGH finding in the Medplum image's C library (`CVE-2026-136270`, §6): move to a fixed release, or assess and record an exception | Security lead; engineering moves the pin |
+| Drills of the security runbooks ([11](11-health-security-runbooks.md)), including a pg-health restore (R-6); the gaps they name (an unlink action, a new access-log chain after a break, rewrap of the field key, automatic rotation of the 90-day secrets) | Engineering builds the gaps; the security lead runs the drills |
