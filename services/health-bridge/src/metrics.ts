@@ -40,6 +40,8 @@ export class Metrics {
     };
     fam('civora_health_build_info', 'gauge', 'Always 1; the bridge version.', { version: [version] });
     fam('civora_health_http_requests_total', 'counter', 'API requests by route name and status code.', { route: ROUTES, code: 'status' });
+    fam('civora_health_tls_refused_total', 'counter', 'Connections to the API port refused in the TLS handshake: no valid client certificate, or not TLS 1.3 (ASVS V12.3).');
+    this.set('civora_health_tls_refused_total', {}, 0);
     fam('civora_health_rate_limited_total', 'counter', 'Requests refused by the per-caller limits (S7-5), by limit class.', { limit_class: LIMIT_CLASSES });
     fam('civora_health_dependency_errors_total', 'counter', 'Requests that failed because a dependency did not answer.', { dependency: DEPENDENCIES });
     fam('civora_health_dependency_up', 'gauge', '1 when the last check of the dependency succeeded.', { dependency: ['database', 'key-service'] });
@@ -88,6 +90,11 @@ export class Metrics {
     this.durations.set(r, h);
   }
 
+  /** A connection to the API port refused in the TLS handshake (tls.ts). */
+  tlsRefused(): void {
+    this.inc('civora_health_tls_refused_total');
+  }
+
   /** A background job's run (main.ts). */
   job(name: (typeof JOBS)[number], ok: boolean, nowMs = Date.now()): void {
     this.inc('civora_health_job_runs_total', { job: name, outcome: ok ? 'ok' : 'error' });
@@ -120,13 +127,33 @@ export class Metrics {
   }
 }
 
-/** The metrics listener: GET /metrics only; over TLS 1.3 when the bridge has TLS settings (no client certificate asked). */
-export function createMetricsServer(metrics: Metrics, tls: TlsSettings | null = null, log: (l: Record<string, unknown>) => void = () => undefined): Server {
+/**
+ * The metrics listener: GET /metrics, and the probes GET /health/live and /health/ready (`ready` rejects when a
+ * dependency is down: 503). Over TLS 1.3 when the bridge has TLS settings, with no client certificate asked: the API port
+ * requires one, which the kubelet cannot present.
+ */
+export function createMetricsServer(
+  metrics: Metrics,
+  tls: TlsSettings | null = null,
+  log: (l: Record<string, unknown>) => void = () => undefined,
+  ready: () => Promise<void> = async () => undefined,
+): Server {
   return createServerFor((req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
     if (req.method === 'GET' && (req.url === '/metrics' || req.url?.startsWith('/metrics?'))) {
       res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' }).end(metrics.render());
+      return;
+    }
+    const json = (status: number, body: Record<string, string>): void => {
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    };
+    if (req.method === 'GET' && req.url === '/health/live') {
+      json(200, { status: 'ok' });
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/health/ready') {
+      ready().then(() => json(200, { status: 'ok' }), () => json(503, { status: 'unavailable' }));
       return;
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('not found\n');

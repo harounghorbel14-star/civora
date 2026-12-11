@@ -5,8 +5,9 @@
 # the bridge (src/rate-limit.ts): they hold whatever the address. Before production each client system is identified by
 # a client certificate and given its own limit (docs/phase-7/08 §2); an unknown address then gets far less. Probes reach the bridge
 # directly inside the cluster (/health/live, /health/ready are not routed).
-# The header x-civora-health-gateway is set here and replaces any value a client sends; the bridge refuses every API
-# request without it, so nothing on the health networks reaches the API around this gateway.
+# The header x-civora-health-gateway is set here and replaces any value a client sends. The bridge refuses every API
+# request without it, and without this gateway's client certificate over TLS 1.3 (the upstream below, docs/phase-7/13),
+# so nothing on the health networks reaches the API around this gateway.
 global_rules:
   - id: health-defaults
     plugins:

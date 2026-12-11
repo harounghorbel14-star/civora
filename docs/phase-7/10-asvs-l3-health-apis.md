@@ -206,7 +206,7 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 
 | Check | Result (10 Dec 2026) | Result (11 Dec 2026, after records [12](12-runbook-gaps-and-asvs-close-out.md) and [13](13-tls-gateway-to-bridge.md)) |
 |---|---|---|
-| Bridge unit tests | part of the 49 below | 34 of 34, among them the TLS tests (V12.1.3, V12.3.1) and the check that every route name has its metric label |
+| Bridge unit tests | part of the 49 below | 36 of 36, among them the TLS tests (V12.1.3, V12.3.1) and the check that every route name has its metric label |
 | Bridge database and end-to-end tests (PostgreSQL 16) | 49 of 49 (unit and database together) before this review's last changes | 24 of 24, among them the too-fast refusal (V2.4.2) and the check that the gateway routes every API operation |
 | Web app tests and build | — | 85 of 85; `next build` passes with the `/auth/logout` route |
 | Health harness (Chromium, eID link, identity check, break-glass, unlink, axe-core) | ALL CHECKS PASSED (85 checks) on the bridge before F-1 | see the pull request: the first run found the gateway defect of record 12 §7; Clear-Site-Data is checked on every sign-out (V14.3.1) |
@@ -399,7 +399,7 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 |---|---|---|---|---|
 | V12.1.1 | L1 | TLS 1.2 or 1.3 only | Met | the Medplum front and the bridge's listeners: TLS 1.3 only (unit tests; the bridge's also in the cluster check); the edge and load balancer: platform settings (Phase 2, E-07) |
 | V12.1.2 | L2 | Recommended cipher suites | Met | Node.js and nginx defaults for TLS 1.3; the edge as Phase 2 |
-| V12.1.3 | L2 | mTLS client certificates validated | Met | the bridge's API listener validates the gateway's client certificate: chain to the health CA, `clientAuth`, a name from `TLS_CLIENT_NAMES`, TLS 1.3 (`tls.test.ts`, the cluster check; [13](13-tls-gateway-to-bridge.md)) |
+| V12.1.3 | L2 | mTLS client certificates validated | Met | the bridge's API listener validates the gateway's client certificate: chain to the health CA and `clientAuth` in the TLS handshake, a name from `TLS_CLIENT_NAMES` on each request, TLS 1.3; every refused handshake is logged and counted (`tls.test.ts`, the cluster check; [13](13-tls-gateway-to-bridge.md) §1, §4a) |
 | V12.1.4 | L3 | OCSP stapling | Partial | the platform's public edge (Phase 2); internal certificates from the cell CA are short-lived (30 days) instead of revocable |
 | V12.1.5 | L3 | Encrypted Client Hello | Gap | not available on the chosen components; to revisit with the load balancer (E-07) |
 | V12.2.1 | L1 | TLS for all external connections | Met | the bridge refuses http for every outbound URL outside dev and test; the public side is TLS at the edge |

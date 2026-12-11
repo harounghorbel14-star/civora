@@ -276,8 +276,10 @@ export function createBridgeServer(d: Deps): Server {
     };
 
     const run = async (): Promise<void> => {
+      // The probes answer here in dev and test (no TLS); with TLS they are on the metrics port (metrics.ts), as the API port
+      // requires a client certificate in the handshake.
       const probe = path === '/health/live' || path === '/health/ready';
-      // TLS: the gateway's client certificate (ASVS V12.3.5, tls.ts), then the gateway's header (S7-5).
+      // TLS: the gateway's client certificate, checked again with its name (ASVS V12.3.5, tls.ts), then the gateway's header (S7-5).
       if (!probe && !trustedClient(req, d.cfg.tls)) {
         routeName = 'no-client-certificate';
         throw new Problem(403, 'client-certificate-required');
@@ -348,5 +350,5 @@ export function createBridgeServer(d: Deps): Server {
         return sendProblem(ctx, 500, 'internal-error');
       })
       .finally(done);
-  }, d.cfg.tls, true, log);
+  }, d.cfg.tls, true, log, undefined, () => d.metrics?.tlsRefused());
 }

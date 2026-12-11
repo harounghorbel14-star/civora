@@ -6,13 +6,14 @@ import type { TLSSocket } from 'node:tls';
 /**
  * TLS on the bridge's own listeners (ASVS 5.0 V12.3.1, V12.3.3, V12.3.5; record docs/phase-7/13).
  *
- * The API port speaks TLS 1.3 only, with the bridge's certificate from the health cell's CA, and asks every client for a
- * certificate. A request other than the two probes is served only when the client's certificate chains to the client
- * CA, is meant for client authentication, and names an allowed client (the health gateway): `trustedClient`. The
- * probes are served without one because the kubelet cannot present a certificate; they say nothing but "up".
+ * The API port speaks TLS 1.3 only, with the bridge's certificate from the health cell's CA, and requires a client
+ * certificate: the connection is refused at the handshake unless the client's certificate chains to the client CA and
+ * is meant for client authentication (OpenSSL checks the clientAuth purpose of a client's certificate). A request is
+ * then served only when that certificate also names an allowed client (the health gateway): `trustedClient`.
  *
  * The metrics port speaks TLS 1.3 with the same certificate and asks for no client certificate: only the health
- * cluster's Prometheus may reach it (NetworkPolicy), and the metrics carry no personal data (S7-8).
+ * cluster's Prometheus may reach it (NetworkPolicy), and the metrics carry no personal data (S7-8). The probes are
+ * served there too (metrics.ts), because the kubelet cannot present a certificate.
  *
  * Certificates are short-lived (cert-manager renews them), so the files are read again every `reloadMs`; a failed read
  * keeps the previous ones in use and is logged.
@@ -42,13 +43,22 @@ export function checkTlsFiles(t: TlsSettings): void {
 }
 
 /**
- * A server for `handler`: plain HTTP without settings (dev and test only, config.ts), else TLS 1.3 that asks for a
- * client certificate when `clientAuth`. The handshake never fails for want of one (`rejectUnauthorized: false`): the
- * request is refused by `trustedClient` instead, so that the probes and a clear problem answer still work.
+ * A server for `handler`: plain HTTP without settings (dev and test only, config.ts), else TLS 1.3 that requires a valid
+ * client certificate when `clientAuth`. Every refused connection is reported to `onRefused` for the metrics
+ * (`tlsClientError`): without a certificate the handshake fails; with one of another issuer, expired, or not made for
+ * client authentication, Node closes the connection right after the handshake, before any request is read, and reports
+ * it the same way (tls.test.ts).
  */
-export function createServerFor(handler: RequestListener, tls: TlsSettings | null, clientAuth: boolean, log: (l: Record<string, unknown>) => void, reloadMs = 3_600_000): Server {
+export function createServerFor(
+  handler: RequestListener,
+  tls: TlsSettings | null,
+  clientAuth: boolean,
+  log: (l: Record<string, unknown>) => void,
+  reloadMs = 3_600_000,
+  onRefused: () => void = () => undefined,
+): Server {
   if (!tls) return createHttpServer(handler);
-  const server = createHttpsServer({ ...material(tls, clientAuth), requestCert: clientAuth, rejectUnauthorized: false }, handler);
+  const server = createHttpsServer({ ...material(tls, clientAuth), requestCert: clientAuth, rejectUnauthorized: true }, handler);
   const timer = setInterval(() => {
     try {
       server.setSecureContext(material(tls, clientAuth));
@@ -58,7 +68,10 @@ export function createServerFor(handler: RequestListener, tls: TlsSettings | nul
   }, reloadMs);
   timer.unref();
   server.on('close', () => clearInterval(timer));
-  server.on('tlsClientError', (e) => log({ level: 'warn', msg: `refused a TLS connection: ${e.message}` }));
+  server.on('tlsClientError', (e) => {
+    onRefused();
+    log({ level: 'warn', msg: `refused a TLS connection: ${e.message}` });
+  });
   return server;
 }
 
@@ -75,8 +88,9 @@ function namesOf(cert: { subject?: Record<string, string | string[]>; subjectalt
 
 /**
  * Whether the request came over a TLS connection whose client certificate chains to the client CA (`authorized`), has
- * the clientAuth extended key usage and names an allowed client. Without TLS settings (dev and test) every request
- * passes: the gateway header still applies.
+ * the clientAuth extended key usage and names an allowed client. The handshake has already checked the first two; they
+ * are checked again here so that a change of server options cannot silently drop them. Without TLS settings (dev and
+ * test) every request passes: the gateway header still applies.
  */
 export function trustedClient(req: IncomingMessage, tls: TlsSettings | null): boolean {
   if (!tls) return true;

@@ -13,8 +13,9 @@ import { createBridgeServer, GATEWAY_HEADER } from './http';
 import { createMetricsServer, Metrics } from './metrics';
 import type { TlsSettings } from './tls';
 
-// TLS on the bridge's listeners (ASVS 5.0 V12.3.1, V12.3.3, V12.3.5): TLS 1.3 only, and on the API port a client
-// certificate from the client CA, for client authentication, naming an allowed client; the probes excepted.
+// TLS on the bridge's listeners (ASVS 5.0 V12.3.1, V12.3.3, V12.3.5): TLS 1.3 only. On the API port the handshake
+// requires a client certificate from the client CA, made for client authentication; a request is then served only when
+// it names an allowed client. The probes are on the metrics port, which asks for no client certificate.
 // Needs openssl for throw-away certificates; the dev cell and the Kubernetes test run it with the real gateway.
 let hasOpenssl = true;
 try { execFileSync('openssl', ['version'], { stdio: 'ignore' }); } catch { hasOpenssl = false; }
@@ -26,6 +27,8 @@ describe('TLS and client certificates on the bridge (V12.3)', { skip: !hasOpenss
   let metricsServer: Server;
   let apiPort = 0;
   let metricsPort = 0;
+  let ready = true;
+  const apiMetrics = new Metrics();
   const secret = 'gw-'.repeat(12);
   const f = (n: string): string => join(dir, n);
   const ossl = (...a: string[]): void => { execFileSync('openssl', a, { stdio: 'ignore' }); };
@@ -66,8 +69,10 @@ describe('TLS and client certificates on the bridge (V12.3)', { skip: !hasOpenss
     issue('medplum', 'ca', 'medplum', 'subjectAltName=DNS:medplum\nextendedKeyUsage=clientAuth\n');
     tls = { certFile: f('bridge.crt'), keyFile: f('bridge.key'), clientCaFile: f('ca.crt'), clientNames: ['health-gateway'] };
     const cfg = { gatewaySecret: secret, publicUrls: [], dpopRequiredClients: new Set(), tls } as unknown as BridgeConfig;
-    api = createBridgeServer({ cfg, bridge: {} as never, repo: { ping: async () => undefined } as never, verifier: {} as never, tokens: {} as never, keys: { check: async () => undefined } as never, log: () => undefined });
-    metricsServer = createMetricsServer(new Metrics(), tls);
+    api = createBridgeServer({ cfg, bridge: {} as never, repo: { ping: async () => undefined } as never, verifier: {} as never, tokens: {} as never, keys: { check: async () => undefined } as never, log: () => undefined, metrics: apiMetrics });
+    metricsServer = createMetricsServer(new Metrics(), tls, () => undefined, async () => {
+      if (!ready) throw new Error('database down');
+    });
     await Promise.all([
       new Promise<void>((r) => api.listen(0, '127.0.0.1', () => r())),
       new Promise<void>((r) => metricsServer.listen(0, '127.0.0.1', () => r())),
@@ -86,23 +91,39 @@ describe('TLS and client certificates on the bridge (V12.3)', { skip: !hasOpenss
     assert.equal(r.status, 401, 'reaches the API (and is refused there for want of a token)');
     assert.equal(r.protocol, 'TLSv1.3');
   });
-  it('refuses the API without a client certificate, with one from another CA, one made for servers, or another name', async () => {
-    for (const client of [null, 'stranger', 'server-only', 'medplum']) {
-      const r = await call(apiPort, '/v1/health/me', client, { [GATEWAY_HEADER]: secret });
-      assert.deepEqual([r.status, r.code], [403, 'client-certificate-required'], String(client));
+  it('refuses in the handshake a client without a certificate, with one from another CA, or with one made for servers', async () => {
+    for (const client of [null, 'stranger', 'server-only']) {
+      await assert.rejects(call(apiPort, '/v1/health/me', client, { [GATEWAY_HEADER]: secret }), (e: unknown) => e instanceof Error, String(client));
     }
+  });
+  it('counts every refused handshake: no certificate, another CA, made for servers (the alert CivoraHealthGatewayCertificateRefused)', async () => {
+    const count = (): number => Number(/^civora_health_tls_refused_total (\d+)$/m.exec(apiMetrics.render())?.[1] ?? NaN);
+    const before = count();
+    for (const client of [null, 'stranger', 'server-only']) await assert.rejects(call(apiPort, '/v1/health/me', client));
+    for (let i = 0; i < 100 && count() < before + 3; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(count(), before + 3);
+  });
+  it('refuses another client of the same CA by its name: 403 client-certificate-required', async () => {
+    const r = await call(apiPort, '/v1/health/me', 'medplum', { [GATEWAY_HEADER]: secret });
+    assert.deepEqual([r.status, r.code], [403, 'client-certificate-required']);
   });
   it('still asks for the gateway header with a good certificate', async () => {
     const r = await call(apiPort, '/v1/health/me', 'gateway');
     assert.deepEqual([r.status, r.code], [403, 'gateway-required']);
   });
-  it('answers the probes without a client certificate (the kubelet has none)', async () => {
-    assert.equal((await call(apiPort, '/health/live', null)).status, 200);
+  it('answers the probes on the metrics port without a client certificate (the kubelet has none); not ready: 503', async () => {
+    assert.equal((await call(metricsPort, '/health/live', null)).status, 200);
+    assert.equal((await call(metricsPort, '/health/ready', null)).status, 200);
+    ready = false;
+    try {
+      assert.equal((await call(metricsPort, '/health/ready', null)).status, 503);
+    } finally {
+      ready = true;
+    }
   });
   it('refuses TLS 1.2 on both ports', async () => {
-    for (const port of [apiPort, metricsPort]) {
-      await assert.rejects(call(port, '/health/live', 'gateway', {}, { maxVersion: 'TLSv1.2' }));
-    }
+    await assert.rejects(call(apiPort, '/v1/health/me', 'gateway', { [GATEWAY_HEADER]: secret }, { maxVersion: 'TLSv1.2' }));
+    await assert.rejects(call(metricsPort, '/health/live', null, {}, { maxVersion: 'TLSv1.2' }));
   });
   it('serves metrics over TLS without a client certificate', async () => {
     const r = await call(metricsPort, '/metrics', null);
