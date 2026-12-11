@@ -16,6 +16,8 @@
  *       in her care, looks up the right one, opens an emergency access with a justification and sees the emergency
  *       dataset; each look-up is in that patient's access log; the citizen is told at once and sees the justification; a member of the
  *       supervising authority reviews it as justified (log integrity shown); the citizen sees the review.
+ *   R-3: the supervising authority removes that link (wrong person; a note is required); the account loses the record,
+ *       the right person links it again and sees the notice and the removal in the access log.
  *   Refusals: a code given to another clinician; a code of the wrong form; a consent to a suspended licence; a clinician
  *       on the supervision page; a supervisor opening an emergency access; the clinic app has no citizen pages and the
  *       citizen app no clinic pages.
@@ -333,6 +335,7 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     check(`[${L2}] not the patient in her care: cancelled, nothing opened (clinicIdentityCancelled)`, n === 'clinicIdentityCancelled'
       && (await visible(leila.x.page, '[data-testid=clinic-identity-form]')) && !(await visible(leila.x.page, '[data-testid=clinic-record]')), String(n));
     n = await lookUp(leila, BG_PATIENT);
+    const lookedUpAt = Date.now();
     check(`[${L2}] the right patient: Hedi, born 1962`, n === 'clinicIdentityShown' && /Hedi/.test(await text(leila.x.page, '[data-testid=clinic-identity-name]'))
       && (await text(leila.x.page, '[data-testid=clinic-identity-birth-year]')).trim() === '1962', String(n));
     a11y.push(...await audit(leila.x.page, `${L2} clinic patient confirmation`));
@@ -342,6 +345,8 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     check(`[${L2}] a justification under 20 characters is refused by the server (clinicJustification); the confirmed patient is kept`,
       n === 'clinicJustification' && (await visible(leila.x.page, '[data-testid=clinic-identity]')), String(n));
     await leila.x.page.locator('#justification').fill(JUSTIFICATION);
+    // ASVS V2.4.2: the bridge refuses an emergency access sooner than 3 s after the look-up (a person reads first).
+    await sleep(Math.max(0, lookedUpAt + 3500 - Date.now()));
     n = await send(leila.x.page, '[data-testid=clinic-emergency]');
     check(`[${L2}] emergency access opened (clinicEmergencyOpened), purpose ETREAT, review date shown`, n === 'clinicEmergencyOpened'
       && (await attr(leila.x.page, '[data-testid=clinic-record]', 'data-purpose')) === 'ETREAT' && (await visible(leila.x.page, '[data-testid=clinic-record] [role=note]')), String(n));
@@ -403,6 +408,38 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
       if (await open(sup, `${CLINIC}/${lang}/clinic/supervision?filter=all`, '[data-testid=supervision-list]')) a11y.push(...await audit(sup.x.page, `${lang} supervision`));
       else a11y.push(`${lang} supervision: page not shown`);
     }
+
+    // ------------------------------------------------------------------------- finding R-3: removing a wrong link
+    stamp(`[${L2}] R-3: the supervising authority removes the link of record ${BG_PATIENT}; the patient links again and sees why`);
+    await open(sup, `${CLINIC}/${L2}/clinic/supervision`, '[data-testid=link-removal-form]');
+    await sup.x.page.locator('#unlink-patient').fill(`sim-${BG_PATIENT}`);
+    await sup.x.page.locator('#unlink-reason').selectOption('wrong-person');
+    await sup.x.page.locator('#unlink-note').fill('too short');
+    await sup.x.page.locator('[data-testid=link-removal-form]').evaluate((f) => { f.noValidate = true; });
+    n = await send(sup.x.page, '[data-testid=link-removal-submit]');
+    check(`[${L2}] a removal without a note of 10 characters is refused (clinicLinkNoteRequired)`, n === 'clinicLinkNoteRequired', String(n));
+    await sup.x.page.locator('#unlink-patient').fill(`sim-${BG_PATIENT}`);
+    await sup.x.page.locator('#unlink-reason').selectOption('wrong-person');
+    await sup.x.page.locator('#unlink-note').fill('Journey test: the account was linked to the wrong person.');
+    n = await send(sup.x.page, '[data-testid=link-removal-submit]');
+    check(`[${L2}] the link is removed (clinicLinkRemoved) and listed with its reason`, n === 'clinicLinkRemoved'
+      && (await visible(sup.x.page, '[data-testid=link-removals] li[data-reason=wrong-person]')), String(n));
+    a11y.push(...await audit(sup.x.page, `${L2} supervision with a removed link`));
+    await sup.x.page.locator('#unlink-patient').fill(`sim-${BG_PATIENT}`);
+    await sup.x.page.locator('#unlink-note').fill('Journey test: the same record a second time.');
+    n = await send(sup.x.page, '[data-testid=link-removal-submit]');
+    check(`[${L2}] a record no longer linked cannot be unlinked again (clinicNotLinked)`, n === 'clinicNotLinked', String(n));
+    check(`[${L2}] the account no longer reaches the record: the health page offers to link it again`,
+      !!(await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-link-form]')) && !(await visible(hedi.x.page, '[data-testid=health-emergencies]')));
+    n = await link(hedi, BG_PATIENT);
+    check(`[${L2}] the right person links the record again (healthLinked)`, n === 'healthLinked', String(n));
+    const hkinds3 = await hedi.x.page.locator('[data-testid=health-notices] li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-kind')));
+    check(`[${L2}] and is told the earlier link was removed (notice link-removed)`, hkinds3.includes('link-removed'), hkinds3.join(','));
+    await open(hedi, `${WEB}/${L2}/health/access-log`, '[data-testid=health-log-entries]');
+    check(`[${L2}] the access log shows the removal by the supervising authority, with its reason`,
+      await visible(hedi.x.page, '[data-testid=health-log-entries] tr[data-action=account-unlinked]'));
+    check(`[${L2}] its hash chain is still verified`, (await attr(hedi.x.page, '[data-testid=health-log-chain]', 'data-verified')) === 'yes');
+
     check(`axe-core: no WCAG 2.2 A/AA violation on the health pages in ${LOCALES.join(', ')}`, a11y.length === 0, a11y.slice(0, 8).join('\n       '));
     check('no Content Security Policy violation in the browser console', csp.length === 0, csp.slice(0, 3).join('\n       '));
   } catch (e) {

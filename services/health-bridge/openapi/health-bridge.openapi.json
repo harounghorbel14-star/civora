@@ -179,6 +179,10 @@
                         "linkedAt": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "reconfirm": {
+                          "type": "boolean",
+                          "description": "The eID link was made with an earlier version of the code key: the person confirms it at the eID again (runbook R-2), through link/eid"
                         }
                       }
                     },
@@ -281,7 +285,7 @@
         "tags": [
           "patient"
         ],
-        "description": "The bridge is the eID's relying party (its own client; the core is not involved, P7-C8). Send the browser to authorizationUrl: a fresh authentication at the eID (prompt=login), authorization code with PKCE S256 and a nonce. The attempt belongs to this account, lasts ten minutes and is used once; five attempts an hour per account. 404 when the cell has no eID.",
+        "description": "The bridge is the eID's relying party (its own client; the core is not involved, P7-C8). Send the browser to authorizationUrl: a fresh authentication at the eID (prompt=login), authorization code with PKCE S256 and a nonce. The attempt belongs to this account, lasts ten minutes and is used once; five attempts an hour per account. 404 when the cell has no eID. A linked account may start an attempt only when its link asks to be confirmed again (me: link.reconfirm); otherwise 409 already-linked.",
         "requestBody": {
           "required": false,
           "content": {
@@ -451,6 +455,10 @@
                     "authenticatedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "reconfirmed": {
+                      "const": true,
+                      "description": "Present when an existing link was confirmed again (R-2): the identity digest is made with the current key version"
                     }
                   }
                 }
@@ -1170,7 +1178,7 @@
         "tags": [
           "clinician"
         ],
-        "description": "For the patient the clinic confirmed with an identity check (PR-2): 30 minutes, the emergency dataset only, the patient and the supervising authority notified, review due within 72 hours. One identity check opens one emergency access.",
+        "description": "For the patient the clinic confirmed with an identity check (PR-2): 30 minutes, the emergency dataset only, the patient and the supervising authority notified, review due within 72 hours. One identity check opens one emergency access. Sent sooner than IDENTITY_CONFIRM_SECONDS (3 by default) after the identity check, it is refused with 409 too-fast (ASVS V2.4.2) and logged; the check stays usable.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RequestId"
@@ -1540,7 +1548,7 @@
     "/v1/supervision/log-integrity": {
       "get": {
         "operationId": "supervision-integrity",
-        "summary": "Supervising authority: verify the access log's hash chain and signed checkpoints (P7-C5)",
+        "summary": "Supervising authority: verify the access log's hash chain and signed checkpoints (P7-C5), past declared breaks (runbook R-5)",
         "tags": [
           "supervision"
         ],
@@ -1560,11 +1568,14 @@
                     "chain",
                     "entries",
                     "checkpoints",
-                    "checkpointsValid"
+                    "checkpointsValid",
+                    "firstBad",
+                    "declaredBreaks"
                   ],
                   "properties": {
                     "chain": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "The chain follows from end to end, apart from breaks declared with the bridge's signature; false also when a declaration is not signed by the bridge"
                     },
                     "entries": {
                       "type": "integer"
@@ -1574,6 +1585,17 @@
                     },
                     "checkpointsValid": {
                       "type": "boolean"
+                    },
+                    "firstBad": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "The first entry that does not follow and is not declared"
+                    },
+                    "declaredBreaks": {
+                      "type": "integer",
+                      "description": "Breaks declared after an incident (entries and checkpoints)"
                     }
                   }
                 }
@@ -1585,6 +1607,126 @@
           },
           "403": {
             "$ref": "#/components/responses/P403"
+          }
+        }
+      }
+    },
+    "/v1/supervision/link-removals": {
+      "get": {
+        "operationId": "supervision-link-removals",
+        "summary": "Supervising authority: links removed (runbook R-3), newest first",
+        "tags": [
+          "supervision"
+        ],
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "linkRemovals"
+                  ],
+                  "properties": {
+                    "linkRemovals": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LinkRemoval"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          }
+        }
+      },
+      "post": {
+        "operationId": "supervision-link-removal",
+        "summary": "Supervising authority: remove the link of a record made to the wrong person (runbook R-3)",
+        "description": "Revokes every consent given through the link, keeps the link in the history with the reason and an encrypted note, writes an account-unlinked entry to the record's access log and a link-removed notice for its patient. The account may then link again, through the eID.",
+        "tags": [
+          "supervision"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequestId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "patient",
+                  "reason",
+                  "note"
+                ],
+                "properties": {
+                  "patient": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9.-]{1,64}$"
+                  },
+                  "reason": {
+                    "enum": [
+                      "wrong-person",
+                      "account-compromised",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 1000,
+                    "description": "What was found, without clinical content"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staff": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/P400"
+          },
+          "401": {
+            "$ref": "#/components/responses/P401"
+          },
+          "403": {
+            "$ref": "#/components/responses/P403"
+          },
+          "404": {
+            "$ref": "#/components/responses/P404"
           }
         }
       }
@@ -1860,7 +2002,8 @@
               "emergency-access-opened",
               "emergency-access-reviewed",
               "account-linked",
-              "identity-shown"
+              "identity-shown",
+              "account-unlinked"
             ]
           },
           "resourceType": {
@@ -1873,7 +2016,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Resources returned; for account-unlinked, the consents the removal revoked"
           },
           "purpose": {
             "type": [
@@ -1921,7 +2065,8 @@
             "format": "uuid"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "emergency-access, access-granted, consent-revoked, review-overdue, anomaly, review-done or link-removed (the link of this record was removed by the supervising authority, runbook R-3)"
           },
           "refId": {
             "type": [
@@ -2004,6 +2149,58 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "LinkRemoval": {
+        "type": "object",
+        "required": [
+          "id",
+          "patient",
+          "reason",
+          "removedAt",
+          "consentsRevoked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The removed link"
+          },
+          "patient": {
+            "type": "string",
+            "description": "The record-source patient id"
+          },
+          "method": {
+            "enum": [
+              "synthetic",
+              "eid-simulated"
+            ]
+          },
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "removedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "removedBy": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "wrong-person",
+              "account-compromised",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "Decrypted for the supervising authority; stored encrypted"
+          },
+          "consentsRevoked": {
+            "type": "integer"
           }
         }
       }

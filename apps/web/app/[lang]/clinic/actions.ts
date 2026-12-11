@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect as navigate } from 'next/navigation';
-import { accessOf, healthNotice, identityCheckOf, isUuid, PATIENT_CODE, SYNTHETIC_NATIONAL_ID } from '@/lib/health';
+import { accessOf, healthNotice, identityCheckOf, isLinkRemovalReason, isUuid, PATIENT_CODE, problemCode, SOURCE_PATIENT, SYNTHETIC_NATIONAL_ID } from '@/lib/health';
 import { isLang, type Lang } from '@/lib/locales';
 import { config, currentSession, loginUrl, store } from '@/server/context';
 import { health } from '@/server/health';
@@ -82,7 +82,8 @@ export async function emergencyAccess(form: FormData): Promise<void> {
   if (justification.length < 20 || justification.length > 1000) redirect(`${page}?notice=clinicJustification`);
   const r = await health(s, '/v1/health/emergency-access', page, { method: 'POST', body: { identityCheckId: check.id, justification } });
   const access = r.status === 201 ? accessOf(r.body) : null;
-  const ended = r.status === 404 || r.status === 409;
+  // A look-up used, expired or unknown ends; one sent too soon after the look-up (ASVS V2.4.2) stays, to send again.
+  const ended = r.status === 404 || (r.status === 409 && problemCode(r.body) !== 'too-fast');
   if (access || ended) store().update(s.id, { clinicIdentityCheck: undefined, ...(access ? { clinicAccess: access } : {}) });
   redirect(`${page}?notice=${access ? 'clinicEmergencyOpened' : healthNotice(r.status === 201 ? 502 : r.status, r.body, 'clinicEmergencyOpened')}`);
 }
@@ -108,4 +109,23 @@ export async function reviewEmergency(form: FormData): Promise<void> {
   const s = await clinician(page);
   const r = await health(s, `/v1/supervision/emergency-accesses/${id}/review`, page, { method: 'POST', body: { outcome, ...(note ? { note } : {}) } });
   redirect(`${page}?notice=${healthNotice(r.status, r.body, 'clinicReviewed')}`);
+}
+
+/**
+ * Finding R-3: the supervising authority removes the link between an account and a record (a wrong person linked, or
+ * an account taken over). The bridge revokes the consents the account gave, keeps the reason and the note sealed, logs
+ * it in the patient's access log and tells the patient.
+ */
+export async function removeHealthLink(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/clinic/supervision`;
+  const patient = str(form, 'patient');
+  const reason = str(form, 'reason');
+  const note = str(form, 'note');
+  if (!SOURCE_PATIENT.test(patient) || !isLinkRemovalReason(reason)) redirect(`${page}?notice=invalid`);
+  if (note.length < 10 || note.length > 1000) redirect(`${page}?notice=clinicLinkNoteRequired`);
+  const s = await clinician(page);
+  const r = await health(s, '/v1/supervision/link-removals', page, { method: 'POST', body: { patient, reason, note } });
+  const code = healthNotice(r.status, r.body, 'clinicLinkRemoved');
+  redirect(`${page}?notice=${code === 'clinicNoteRequired' ? 'clinicLinkNoteRequired' : code}`);
 }

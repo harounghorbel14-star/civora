@@ -1,5 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createServer, type IncomingMessage, type Server, type ServerResponse, STATUS_CODES } from 'node:http';
+import { type IncomingMessage, type Server, type ServerResponse, STATUS_CODES } from 'node:http';
 import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { DpopError, verifyDpopProof } from './auth/dpop';
 import { type Caller, type KeycloakVerifier, TokenError } from './auth/keycloak';
@@ -13,6 +13,7 @@ import type { BridgeConfig } from './config';
 import type { Repository } from './db/repository';
 import { FhirStoreError } from './fhir/store';
 import { SourceUnavailable } from './source/record-source';
+import { createServerFor, trustedClient } from './tls';
 
 /**
  * The bridge's HTTP interface. Plain node:http (no framework): a small, reviewable surface for the Tier T0 zone.
@@ -234,6 +235,12 @@ export function createBridgeServer(d: Deps): Server {
       return d.bridge.reviewEmergency(who, c.match[1]!, await readJson(c.req), reqId(c));
     } },
     { name: 'supervision-notices', method: 'GET', pattern: /^\/v1\/supervision\/notices$/, handler: async (c) => d.bridge.supervisorNotices(await caller(c)) },
+    // R-3: a link made to the wrong person's record is removed by the supervising authority, logged and notified.
+    { name: 'supervision-link-removals', method: 'GET', pattern: /^\/v1\/supervision\/link-removals$/, handler: async (c) => d.bridge.listLinkRemovals(await caller(c)) },
+    { name: 'supervision-link-removal', method: 'POST', pattern: /^\/v1\/supervision\/link-removals$/, status: 201, handler: async (c) => {
+      const who = await caller(c);
+      return d.bridge.removeLink(who, await readJson(c.req), reqId(c));
+    } },
     { name: 'supervision-integrity', method: 'GET', pattern: /^\/v1\/supervision\/log-integrity$/, handler: async (c) => {
       await d.bridge.supervisorNotices(await caller(c)); // the same check: supervisors only
       return d.bridge.verifyLog();
@@ -246,7 +253,7 @@ export function createBridgeServer(d: Deps): Server {
     { name: 'fhir-search', method: 'GET', pattern: /^\/fhir\/R4\/([A-Z][A-Za-z]{1,63})$/, handler: async (c) => d.bridge.fhirSearch(await scoped(c), c.match[1]!, c.query, reqId(c)) },
   ];
 
-  return createServer((req, res) => {
+  return createServerFor((req, res) => {
     const started = process.hrtime.bigint();
     const incoming = req.headers['x-request-id'];
     const requestId = typeof incoming === 'string' && /^[A-Za-z0-9._-]{8,128}$/.test(incoming) ? incoming : randomUUID();
@@ -269,7 +276,13 @@ export function createBridgeServer(d: Deps): Server {
     };
 
     const run = async (): Promise<void> => {
-      if (path !== '/health/live' && path !== '/health/ready' && !fromGateway(req)) {
+      const probe = path === '/health/live' || path === '/health/ready';
+      // TLS: the gateway's client certificate (ASVS V12.3.5, tls.ts), then the gateway's header (S7-5).
+      if (!probe && !trustedClient(req, d.cfg.tls)) {
+        routeName = 'no-client-certificate';
+        throw new Problem(403, 'client-certificate-required');
+      }
+      if (!probe && !fromGateway(req)) {
         routeName = 'not-from-gateway';
         throw new Problem(403, 'gateway-required');
       }
@@ -335,5 +348,5 @@ export function createBridgeServer(d: Deps): Server {
         return sendProblem(ctx, 500, 'internal-error');
       })
       .finally(done);
-  });
+  }, d.cfg.tls, true, log);
 }

@@ -206,8 +206,13 @@ async function journey(browser, lang, caseIndex) {
 async function signOutChecks(x, lang, who) {
   const kcUser = (await admin('GET', `civora-citizens/users?exact=true&email=${encodeURIComponent(who.email)}`))[0];
   await x.page.goto(`${WEB}/${lang}`);
+  const logout = x.page.waitForResponse((r) => new URL(r.url()).pathname === '/auth/logout' && r.request().method() === 'POST', { timeout: 10000 }).catch(() => null);
   await x.page.locator('[data-testid=sign-out]').click();
   await waitFor(async () => (await notice(x.page)) === 'signedOut', 10000);
+  // allHeaders(): Playwright's headers() leaves out security-related headers, Clear-Site-Data among them.
+  const res = await logout;
+  const cleared = (res ? await res.allHeaders() : {})['clear-site-data'] ?? '';
+  check(`[${lang}] sign-out asks the browser to clear this site's cache and storage (Clear-Site-Data, ASVS 5.0 V14.3.1)`, cleared === '"cache", "storage"', cleared);
   const kcSessions = await admin('GET', `civora-citizens/users/${kcUser.id}/sessions`);
   await x.page.goto(`${WEB}/${lang}/security`);
   const backToLogin = x.page.url().startsWith(KC);

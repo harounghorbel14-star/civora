@@ -39,11 +39,23 @@ secrets:
   source: civora-health-source            # secret (the bridge's credential at the record source)
   eid: civora-health-eid                  # client-secret (the bridge's own client at the national eID; read when bridge.eid.enabled)
   medplumClient: civora-health-medplum-client   # medplum-client.json, written by the provisioning job
-  ca: civora-health-ca                    # ca.crt: the cell CA (Medplum's TLS front, OpenBao, PostgreSQL, Keycloak); "" for none
+  ca: civora-health-ca                    # ca.crt: the cell CA (Medplum's TLS front, OpenBao, PostgreSQL, Keycloak, the bridge); required
   medplumTls: civora-health-medplum-tls   # tls.crt, tls.key for medplum.<namespace>.svc (cert-manager, see medplum.tls)
+  bridgeTls: civora-health-bridge-tls     # tls.crt, tls.key for health-bridge (cert-manager, see bridge.tls; ASVS V12.3)
+  gatewayClientTls: civora-health-gateway-client-tls   # tls.crt, tls.key: the gateway's client certificate to the bridge
 
 bridge:
   replicaCount: 2
+  # TLS 1.3 on the API and metrics ports, and the gateway's client certificate on the API (ASVS V12.3.1, V12.3.3,
+  # V12.3.5). The certificate is for health-bridge (the name the gateway checks) in secrets.bridgeTls; the bridge reads
+  # it again every hour, so a renewal needs no restart. Only these client names are served (subject or DNS name).
+  tls:
+    clientNames: [health-gateway]
+    certificate:
+      enabled: false
+      issuerRef: { kind: ClusterIssuer, name: civora-cell-ca }
+      duration: 720h
+      renewBefore: 240h
   # The public base URL of the health API (the gateway's address as clients see it): issuer of the bridge's own tokens.
   publicUrl: https://health.civora-cell.invalid
   extraPublicUrls: []          # other base URLs DPoP proofs may name
@@ -120,6 +132,13 @@ valkey:                        # Medplum's cache and job queues (not the core's 
 
 gateway:                       # the only way in (S7-5)
   replicaCount: 2
+  # Its client certificate to the bridge (ASVS V12.3.5), name health-gateway, from the cell CA into
+  # secrets.gatewayClientTls. APISIX reads it at start: the pods are restarted after a renewal (record 13 §1).
+  clientCertificate:
+    enabled: false
+    issuerRef: { kind: ClusterIssuer, name: civora-cell-ca }
+    duration: 720h
+    renewBefore: 240h
   service:
     type: ClusterIP            # the cluster's load balancer (provider not chosen, E-07) terminates TLS in front
     port: 9080

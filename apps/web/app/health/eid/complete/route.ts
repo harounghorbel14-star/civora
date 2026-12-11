@@ -22,5 +22,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (q.get('error')) return to('healthEidRejected');
   const r = await health(session, `/v1/health/link/eid/${encodeURIComponent(attempt.id)}:complete`, page,
     { method: 'POST', body: { code: q.get('code'), state: q.get('state') } });
-  return to(healthNotice(r.status, r.body, 'healthEidLinked'));
+  const reconfirmed = r.status === 200 && (r.body as { reconfirmed?: unknown } | null)?.reconfirmed === true;
+  return to(healthNotice(r.status, r.body, reconfirmed ? 'healthEidReconfirmed' : 'healthEidLinked'));
 }

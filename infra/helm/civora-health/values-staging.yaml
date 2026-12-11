@@ -23,6 +23,12 @@ bridge:
       issuer: https://id.staging.civora.invalid/realms/civora-staff
       jwksUrl: https://id.staging.civora.invalid/realms/civora-staff/protocol/openid-connect/certs
   supervisorTenantId: ""     # open question Q7-6: the founder names the supervising authority (the chart refuses none)
+  tls:                       # the bridge's server certificate (ASVS V12.3): the gateway checks it against the cell CA
+    certificate: { enabled: true, issuerRef: { kind: ClusterIssuer, name: civora-health-cell-ca } }
+gateway:
+  clientCertificate:         # the gateway's client certificate to the bridge (ASVS V12.3.5)
+    enabled: true
+    issuerRef: { kind: ClusterIssuer, name: civora-health-cell-ca }
 recordSource:
   url: ""                    # none: no authorised source until counsel's opinion (ADR-028); the chart refuses none
 medplum:

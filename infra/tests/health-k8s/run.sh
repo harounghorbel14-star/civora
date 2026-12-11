@@ -113,15 +113,20 @@ owner_pw=$(rnd); app_pw=$(rnd); medplum_pw=$(rnd); valkey_pw=$(rnd); admin_pw=$(
 role_id=$(uuid); secret_id=$(rnd)$(rnd); gateway_secret=$(rnd)$(rnd); source_secret=$(rnd)
 cd "$work"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=CIVORA health k8s test CA" -keyout ca.key -out ca.crt 2>/dev/null
-cert() { openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr" 2>/dev/null
-  openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$3") -out "$1.crt" 2>/dev/null; }
+cert() { # file CN SANs [extendedKeyUsage, default serverAuth]
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr" 2>/dev/null
+  openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=%s\nkeyUsage=critical,digitalSignature\n' "$3" "${4:-serverAuth}") -out "$1.crt" 2>/dev/null; }
 cert pg pg-health.health-data.svc "DNS:pg-health.health-data.svc,DNS:pg-health.health-data.svc.cluster.local"
 cert medplum "medplum.$ns.svc" "DNS:medplum.$ns.svc,DNS:medplum.$ns.svc.cluster.local"
+# TLS between the gateway and the bridge (ASVS V12.3): the bridge's server certificate, the gateway's client certificate.
+cert bridge health-bridge "DNS:health-bridge,DNS:health-bridge.$ns.svc,DNS:health-bridge.$ns.svc.cluster.local"
+cert gateway-client health-gateway "DNS:health-gateway" clientAuth
 node "$here/token.mjs" keygen "$work"
 cd "$root"
 kc -n health-data create secret generic pg-health --from-literal=owner-password="$owner_pw" --from-literal=app-password="$app_pw" --from-literal=medplum-password="$medplum_pw" >/dev/null
 docker cp "$work/pg.crt" "$name:/tmp/pg.crt"; docker cp "$work/pg.key" "$name:/tmp/pg.key"
 docker cp "$work/medplum.crt" "$name:/tmp/medplum.crt"; docker cp "$work/medplum.key" "$name:/tmp/medplum.key"
+for f in bridge gateway-client; do docker cp "$work/$f.crt" "$name:/tmp/$f.crt"; docker cp "$work/$f.key" "$name:/tmp/$f.key"; done
 docker cp "$work/ca.crt" "$name:/tmp/ca.crt"; docker cp "$work/jwks.json" "$name:/tmp/jwks.json"
 for f in health-openbao.hcl bridge-policy.hcl init.sh; do docker cp "$root/infra/compose/health-openbao/$f" "$name:/tmp/$f"; done
 docker cp "$root/infra/compose/postgres/health-init.sh" "$name:/tmp/health-init.sh"
@@ -142,6 +147,8 @@ kc -n "$ns" create secret generic civora-health-gateway --from-literal=secret="$
 kc -n "$ns" create secret generic civora-health-source --from-literal=secret="$source_secret" >/dev/null
 kc -n "$ns" create secret generic civora-health-ca --from-file=ca.crt=/tmp/ca.crt >/dev/null
 kc -n "$ns" create secret tls civora-health-medplum-tls --cert=/tmp/medplum.crt --key=/tmp/medplum.key >/dev/null
+kc -n "$ns" create secret tls civora-health-bridge-tls --cert=/tmp/bridge.crt --key=/tmp/bridge.key >/dev/null
+kc -n "$ns" create secret tls civora-health-gateway-client-tls --cert=/tmp/gateway-client.crt --key=/tmp/gateway-client.key >/dev/null
 kc -n "$ns" create secret generic civora-health-local-jwks --from-file=jwks.json=/tmp/jwks.json >/dev/null
 
 kc apply -f - < "$here/fixtures.yaml" >/dev/null
@@ -237,8 +244,9 @@ r=$(req GET /v1/health/access-log "$patient")
 check "J6: the patient sees the access in their access log" "[ \"$(code "$r")\" = 200 ] && echo '$(body "$r")' | grep -q access-requested"
 
 # Metrics (S7-8): Prometheus reads them; the dependencies are up and the log verifies.
-m=$(kc -n observability exec prometheus -- node -e "fetch('http://$metrics:9464/metrics').then(r=>r.text()).then(t=>console.log(t),e=>console.log('ERR '+e.message))" 2>&1)
-check "metrics: Prometheus reads them; database and key service up; access log verifies" \
+# Over TLS 1.3, the bridge's certificate checked against the test CA for the name health-bridge (the ServiceMonitor's settings).
+m=$(kc -n observability exec prometheus -- node -e "require('https').get({host:process.argv[1],port:9464,path:'/metrics',ca:process.argv[2],servername:'health-bridge',minVersion:'TLSv1.3'},r=>{let t='';r.on('data',d=>t+=d);r.on('end',()=>console.log(t))}).on('error',e=>console.log('ERR '+e.message))" "$metrics" "$(cat "$work/ca.crt")" 2>&1)
+check "metrics: Prometheus reads them over TLS 1.3; database and key service up; access log verifies" \
   "echo \"\$m\" | grep -q 'civora_health_dependency_up{dependency=\"database\"} 1' && echo \"\$m\" | grep -q 'civora_health_dependency_up{dependency=\"key-service\"} 1' && echo \"\$m\" | grep -q '^civora_health_access_log_integrity_ok 1'"
 
 # Network policies (default deny, ADR-013): allowed paths are the controls; everything else is closed.

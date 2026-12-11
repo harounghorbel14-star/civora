@@ -158,7 +158,11 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** How the account is linked: through the national eID (simulated) or, in dev and test only, a synthetic number. */
-export interface HealthLink { method: 'eid-simulated' | 'synthetic'; loa: 'substantial' | 'high' | null; authenticatedAt: string | null; linkedAt: string }
+/**
+ * `reconfirm` (finding R-2): the key that keeps the national number's digest has changed since this eID link was made,
+ * so the patient confirms through the eID again; the link and the consents stay meanwhile.
+ */
+export interface HealthLink { method: 'eid-simulated' | 'synthetic'; loa: 'substantial' | 'high' | null; authenticatedAt: string | null; linkedAt: string; reconfirm: boolean }
 export interface HealthMe { linked: boolean; syntheticLinks: boolean; eidLinks: boolean; link: HealthLink | null }
 export function meOf(body: unknown): HealthMe | null {
   const b = obj(body);
@@ -166,7 +170,7 @@ export function meOf(body: unknown): HealthMe | null {
   const l = obj(b.link);
   const method: HealthLink['method'] | null = l.method === 'eid-simulated' || l.method === 'synthetic' ? l.method : null;
   const loa: HealthLink['loa'] = l.loa === 'substantial' || l.loa === 'high' ? l.loa : null;
-  const link = method && str(l.linkedAt) ? { method, loa, authenticatedAt: str(l.authenticatedAt), linkedAt: l.linkedAt as string } : null;
+  const link = method && str(l.linkedAt) ? { method, loa, authenticatedAt: str(l.authenticatedAt), linkedAt: l.linkedAt as string, reconfirm: l.reconfirm === true } : null;
   return { linked: b.linked, syntheticLinks: b.syntheticLinks === true, eidLinks: b.eidLinks === true, link };
 }
 
@@ -282,11 +286,33 @@ export function anomaliesOf(body: unknown): AnomalyView[] {
     .map((a) => ({ id: a.id as string, rule: a.rule as string, practitionerId: str(a.practitionerId), observedAt: a.observedAt as string }));
 }
 
-export interface IntegrityView { chain: boolean; entries: number; checkpoints: number; checkpointsValid: boolean }
+/**
+ * The check of the access log (P7-C5). `firstBad` is the first entry that does not follow from the one before it;
+ * `declaredBreaks` counts the breaks the owner declared and signed after an incident (finding R-5), which the check
+ * passes over and the screen still shows.
+ */
+export interface IntegrityView { chain: boolean; entries: number; checkpoints: number; checkpointsValid: boolean; firstBad: number | null; declaredBreaks: number }
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 export function integrityOf(body: unknown): IntegrityView | null {
   const b = obj(body);
   return typeof b.chain === 'boolean' && typeof b.entries === 'number' && typeof b.checkpoints === 'number'
-    ? { chain: b.chain, entries: b.entries, checkpoints: b.checkpoints, checkpointsValid: b.checkpointsValid === true } : null;
+    ? { chain: b.chain, entries: b.entries, checkpoints: b.checkpoints, checkpointsValid: b.checkpointsValid === true,
+      firstBad: count(b.firstBad), declaredBreaks: count(b.declaredBreaks) ?? 0 } : null;
+}
+
+/** Finding R-3: the reasons the supervising authority can give for removing a link between an account and a record. */
+export const LINK_REMOVAL_REASONS = ['wrong-person', 'account-compromised', 'other'] as const;
+export type LinkRemovalReason = (typeof LINK_REMOVAL_REASONS)[number];
+export const isLinkRemovalReason = (v: unknown): v is LinkRemovalReason => (LINK_REMOVAL_REASONS as readonly unknown[]).includes(v);
+/** A record the source system names (the same form the bridge takes). */
+export const SOURCE_PATIENT = /^[A-Za-z0-9.-]{1,64}$/;
+export interface LinkRemovalView { id: string; patient: string; method: string | null; linkedAt: string; removedAt: string; reason: LinkRemovalReason; note: string | null; consentsRevoked: number }
+export function linkRemovalsOf(body: unknown): LinkRemovalView[] | null {
+  const list = obj(body).linkRemovals;
+  if (!Array.isArray(list)) return null;
+  return list.map(obj).filter((r) => isUuid(r.id) && str(r.patient) && str(r.linkedAt) && str(r.removedAt) && isLinkRemovalReason(r.reason))
+    .map((r) => ({ id: r.id as string, patient: r.patient as string, method: str(r.method), linkedAt: r.linkedAt as string, removedAt: r.removedAt as string,
+      reason: r.reason as LinkRemovalReason, note: str(r.note), consentsRevoked: count(r.consentsRevoked) ?? 0 }));
 }
 
 /** The scoped token of an access, as the bridge answered it (access request or emergency access). */
@@ -359,6 +385,10 @@ export function healthNotice(status: number, body: unknown, success: string): st
     'note-required': 'clinicNoteRequired',
     'note-too-long': 'clinicNoteRequired',
     'invalid-outcome': 'invalid',
+    // Finding R-3: the supervising authority removes a link.
+    'not-linked': 'clinicNotLinked',
+    'invalid-reason': 'invalid',
+    'patient-required': 'invalid',
     // Finding PR-1: a link through the national eID (simulated).
     'no-record': 'healthEidNoRecord',
     'record-linked-elsewhere': 'healthLinkedElsewhere',
@@ -371,6 +401,8 @@ export function healthNotice(status: number, body: unknown, success: string): st
     'identity-check-required': 'clinicIdentityCheckEnded',
     'identity-check-not-found': 'clinicIdentityCheckEnded',
     'identity-check-used': 'clinicIdentityCheckEnded',
+    // ASVS V2.4.2: an emergency access sent too soon after the look-up.
+    'too-fast': 'clinicTooFast',
     'not-found': 'healthNotFound',
   };
   if (code && known[code]) return known[code];
