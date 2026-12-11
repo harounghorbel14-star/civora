@@ -12,10 +12,18 @@ global_rules:
     plugins:
       client-control: { max_body_size: 16384 }
       request-id: { header_name: X-Request-Id, include_in_response: true, algorithm: uuid }
+# The gateway's client certificate to the bridge (ASVS V12.3.5): its PEM from variables, set from mounted files.
+ssls:
+  - id: gateway-client
+    type: client
+    cert: "$env://HEALTH_GATEWAY_CLIENT_CERT"
+    key: "$env://HEALTH_GATEWAY_CLIENT_KEY"
 upstreams:
   - id: bridge
     type: roundrobin
+    scheme: https                    # TLS 1.3 to the bridge, its certificate verified (config.yaml), ours presented
     nodes: { "health-bridge:3100": 1 }
+    tls: { client_cert_id: gateway-client, verify: true }
     pass_host: pass                  # DPoP proofs name the URL the client used
     timeout: { connect: 3, send: 15, read: 15 }
 routes:

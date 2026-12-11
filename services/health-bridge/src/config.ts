@@ -2,6 +2,7 @@ import { createPrivateKey, type KeyObject } from 'node:crypto';
 import type { EidSettings } from './auth/eid';
 import type { OpenBaoSettings } from './keys/openbao';
 import { readFileSync } from 'node:fs';
+import type { TlsSettings } from './tls';
 
 /**
  * Settings of civora-health-bridge, from the environment. Secrets come from files mounted from the health cell's own
@@ -12,6 +13,11 @@ export interface BridgeConfig {
   port: number;
   /** The metrics listener (S7-8), separate from the API port; never behind the gateway. */
   metricsPort: number;
+  /**
+   * TLS 1.3 on the API and metrics ports, and client certificates on the API port (ASVS V12.3.1, V12.3.3, V12.3.5;
+   * tls.ts). Required outside dev and test; null in dev and test when not configured.
+   */
+  tls: TlsSettings | null;
   databaseUrl: string;
   /** Keycloak realms whose tokens the bridge accepts: citizens (patients) and staff (clinicians, supervisors). */
   issuers: { citizens?: string; staff?: string };
@@ -152,6 +158,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
   const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
   for (const u of publicUrls) if (!/^https?:\/\/[^/]+$/.test(u)) throw new Error(`HEALTH_PUBLIC_URLS: ${u} is not a base URL`);
+  const tlsVars = ['TLS_CERT_FILE', 'TLS_KEY_FILE', 'TLS_CLIENT_CA_FILE'] as const;
+  const tlsSet = tlsVars.filter((n) => env[n]);
+  if (tlsSet.length && tlsSet.length !== tlsVars.length) throw new Error(`${tlsVars.join(', ')}: all three or none`);
+  if (!tlsSet.length && !devOrTest(environment)) throw new Error('TLS_CERT_FILE, TLS_KEY_FILE and TLS_CLIENT_CA_FILE are required outside dev and test: the gateway reaches the API over TLS with a client certificate (ASVS V12.3)');
+  const clientNames = (env.TLS_CLIENT_NAMES ?? 'health-gateway').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const n of clientNames) if (!/^[A-Za-z0-9.-]{1,253}$/.test(n)) throw new Error(`TLS_CLIENT_NAMES: ${n} is not a name`);
+  if (!clientNames.length) throw new Error('TLS_CLIENT_NAMES: at least one name');
+  const tls: TlsSettings | null = tlsSet.length
+    ? { certFile: env.TLS_CERT_FILE!, keyFile: env.TLS_KEY_FILE!, clientCaFile: env.TLS_CLIENT_CA_FILE!, clientNames }
+    : null;
   const port = int(env, 'PORT', 3100, 1, 65535);
   const metricsPort = int(env, 'METRICS_PORT', 9464, 1, 65535);
   if (metricsPort === port) throw new Error('METRICS_PORT must differ from PORT: metrics are never served on the API port (S7-8)');
@@ -159,6 +175,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     env: environment,
     port,
     metricsPort,
+    tls,
     // From a file in a cluster (a mounted Secret, not an environment variable); from the variable in the dev cell.
     databaseUrl,
     issuers,

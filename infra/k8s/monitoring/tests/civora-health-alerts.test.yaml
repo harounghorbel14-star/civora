@@ -73,6 +73,8 @@ tests:
     interval: 1m
     input_series:
       - { series: 'civora_health_http_requests_total{route="not-from-gateway",code="403",namespace="civora-health",pod="bridge-a"}', values: '0x10 1x20' }
+      # The gateway's certificate expired at 20m: every request is refused from then on, and is not counted as refusals.
+      - { series: 'civora_health_http_requests_total{route="no-client-certificate",code="403",namespace="civora-health",pod="bridge-a"}', values: '0x20 0+500x10' }
       - { series: 'civora_health_http_requests_total{route="me",code="401",namespace="civora-health",pod="bridge-a"}', values: '0+20x30' }
       # Another namespace with few refusals: no alert there.
       - { series: 'civora_health_http_requests_total{route="me",code="401",namespace="civora-health-b",pod="bridge-a"}', values: '0+5x30' }
@@ -80,6 +82,12 @@ tests:
       - { series: 'civora_health_rate_limited_total{limit_class="fhir",namespace="civora-health",pod="bridge-a"}', values: '0+1x30' }
     alert_rule_test:
       - { eval_time: 5m, alertname: CivoraHealthGatewayBypass, exp_alerts: [] }
+      - { eval_time: 19m, alertname: CivoraHealthGatewayCertificateRefused, exp_alerts: [] }
+      - eval_time: 23m
+        alertname: CivoraHealthGatewayCertificateRefused
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-health }
+            exp_annotations: { summary: "The bridge in civora-health refused callers without a valid gateway client certificate: check the gateway's certificate and its renewal, then the caller.", runbook: "docs/phase-7/13-tls-gateway-to-bridge.md §3" }
       - eval_time: 12m
         alertname: CivoraHealthGatewayBypass
         exp_alerts:

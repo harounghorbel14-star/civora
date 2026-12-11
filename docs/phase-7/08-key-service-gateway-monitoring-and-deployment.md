@@ -73,6 +73,8 @@ P7-C8).
   needs the cell's PKI and the clinics' onboarding (open with the founder).
 - **TLS in front of the gateway** is the cluster's load balancer, which depends on the hosting provider (E-07). Inside
   the cluster the gateway listens on plain HTTP behind the NetworkPolicy (`gatewayFrom`).
+- **Behind the gateway** (done 11 Dec 2026): the gateway reaches the bridge over TLS 1.3 with a client certificate of
+  the health CA, and Prometheus reads the metrics over TLS 1.3 ([13](13-tls-gateway-to-bridge.md)).
 
 ## 3. Key service (S7-3)
 

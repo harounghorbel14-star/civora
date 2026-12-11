@@ -1,7 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { generateKeyPairSync, type KeyObject, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { HEALTH_RESOURCE_TYPES } from '@civora/policies';
 import { exportJWK, SignJWT, createLocalJWKSet, type JWK } from 'jose';
@@ -11,7 +13,7 @@ import { OwnTokens, TokenRefused } from './auth/own-tokens';
 import { type BridgeConfig, loadConfig } from './config';
 import { createBridgeServer, GATEWAY_HEADER } from './http';
 import { LIMITS, limitClass, RateLimited, RateLimiter } from './rate-limit';
-import { createMetricsServer, Metrics } from './metrics';
+import { createMetricsServer, Metrics, ROUTES } from './metrics';
 import { openField, sealField } from './field-crypto';
 import { LocalKeys } from './keys/key-service';
 import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
@@ -55,8 +57,16 @@ describe('configuration', () => {
   });
   it('refuses unsafe settings', () => {
     const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=verify-full', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
-      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway' };
+      OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway',
+      TLS_CERT_FILE: '/tls/tls.crt', TLS_KEY_FILE: '/tls/tls.key', TLS_CLIENT_CA_FILE: '/ca/ca.crt' };
     assert.doesNotThrow(() => loadConfig(prod, read));
+    // Outside dev and test the gateway reaches the API over TLS with a client certificate (ASVS V12.3, tls.ts).
+    assert.deepEqual(loadConfig(prod, read).tls, { certFile: '/tls/tls.crt', keyFile: '/tls/tls.key', clientCaFile: '/ca/ca.crt', clientNames: ['health-gateway'] });
+    assert.throws(() => loadConfig({ ...prod, TLS_CERT_FILE: undefined, TLS_KEY_FILE: undefined, TLS_CLIENT_CA_FILE: undefined }, read), /required outside dev and test/);
+    assert.throws(() => loadConfig({ ...baseEnv, TLS_CERT_FILE: '/tls/tls.crt' }, read), /all three or none/);
+    assert.throws(() => loadConfig({ ...prod, TLS_CLIENT_NAMES: 'gateway, bad name' }, read), /not a name/);
+    assert.deepEqual(loadConfig({ ...prod, TLS_CLIENT_NAMES: 'health-gateway, clinic-a.example' }, read).tls?.clientNames, ['health-gateway', 'clinic-a.example']);
+    assert.equal(loadConfig({ ...baseEnv }, read).tls, null);
     // Outside dev and test the API is served through the health gateway only (S7-5).
     assert.throws(() => loadConfig({ ...prod, GATEWAY_SECRET_FILE: undefined }, read), /GATEWAY_SECRET_FILE is required/);
     assert.throws(() => loadConfig({ ...baseEnv, GATEWAY_SECRET_FILE: '/s/short' }, read), /at least 32/);
@@ -91,6 +101,7 @@ describe('configuration', () => {
     assert.throws(() => loadConfig({ ...baseEnv, EID_ISSUER: 'http://kc/realms/e', EID_REDIRECT_URI: 'http://app/cb', EID_CLIENT_SECRET_FILE: '/s/eid', EID_MAX_AUTH_AGE_SECONDS: '86400' }, read), /EID_MAX_AUTH_AGE_SECONDS/);
     const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=verify-full', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',
       OPENBAO_ADDR: 'https://openbao.health.example.invalid', OPENBAO_ROLE_ID_FILE: '/s/role-id', OPENBAO_SECRET_ID_FILE: '/s/secret-id', GATEWAY_SECRET_FILE: '/s/gateway',
+      TLS_CERT_FILE: '/tls/tls.crt', TLS_KEY_FILE: '/tls/tls.key', TLS_CLIENT_CA_FILE: '/ca/ca.crt',
       EID_ISSUER: 'https://eid.example.invalid/realms/sim-national-eid', EID_CLIENT_SECRET_FILE: '/s/eid', EID_REDIRECT_URI: 'https://app.example.invalid/health/eid/callback' };
     assert.doesNotThrow(() => loadConfig(prod, read));
     assert.throws(() => loadConfig({ ...prod, EID_INTERNAL_URL: 'http://keycloak:8080' }, read), /https is required/);
@@ -490,6 +501,15 @@ describe('metrics (S7-8)', () => {
     assert.throws(() => m.inc('civora_health_rate_limited_total', { limit_class: 'sim-99000001' }));
     assert.throws(() => m.inc('civora_health_http_requests_total', { route: 'me', code: 'x' }));
     assert.throws(() => m.set('civora_health_unknown', {}, 1));
+  });
+  it('every route name of the API, and every refusal before routing, has its own label value (none counted as unmatched)', () => {
+    // The route table and the refusals are in http.ts; a name missing from ROUTES would be counted as `unmatched`
+    // and an alert on it (CivoraHealthGatewayCertificateRefused, CivoraHealthGatewayBypass) would never fire.
+    const src = readFileSync(join(__dirname, '..', '..', 'src', 'http.ts'), 'utf8');
+    const table = src.slice(src.indexOf('const routes: Route[] = ['), src.indexOf('\n  ];', src.indexOf('const routes: Route[] = [')));
+    const names = [...table.matchAll(/\{ name: '([a-z-]+)'/g), ...src.matchAll(/routeName = '([a-z-]+)'/g)].map((m) => m[1]!);
+    assert.ok(names.length > 30 && names.includes('no-client-certificate') && names.includes('supervision-link-removal'), names.join(','));
+    assert.deepEqual(names.filter((n) => !(ROUTES as readonly string[]).includes(n)), []);
   });
   it('the API counts requests by route name only; the metrics listener serves /metrics and nothing else', async () => {
     const metrics = new Metrics();

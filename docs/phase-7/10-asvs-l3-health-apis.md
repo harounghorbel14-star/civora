@@ -6,7 +6,7 @@
 | Standard | OWASP Application Security Verification Standard **5.0.0**: the same requirement list as Phase 3 (`5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv`, SHA-256 `98c8fe91…cf680`, 345 requirements), read again from the OWASP repository on 10 Dec 2026 with the same digest. ASVS is © OWASP, CC BY-SA 4.0; the subjects below are our own short wording, the identifiers and levels are ASVS's |
 | Scope | `civora-health-bridge` (every route of [its OpenAPI document](../../services/health-bridge/openapi/health-bridge.openapi.json)), the health gateway in front of it, and the parts of the web app and Keycloak that serve the health area |
 | Who assessed | Engineering, as a **self-assessment** against the code, the configuration and test runs. It is **not** an independent verification: it is an input for the reviewer of condition **P7-C7**, who must check it |
-| Date | 10 Dec 2026, on the branch `claude/phase-7-healthcare-prototype`; **updated 11 Dec 2026**: V2.4.2, V11.1.3, V11.1.4, V13.3.4 and V14.3.1 closed ([12](12-runbook-gaps-and-asvs-close-out.md)) |
+| Date | 10 Dec 2026, on the branch `claude/phase-7-healthcare-prototype`; **updated 11 Dec 2026**: V2.4.2, V11.1.3, V11.1.4, V13.3.4 and V14.3.1 closed ([12](12-runbook-gaps-and-asvs-close-out.md)); then TLS with a client certificate from the gateway to the bridge: V12.1.3, V12.3.1 and V12.3.3 met, V12.3.5 narrowed ([13](13-tls-gateway-to-bridge.md)) |
 | Data | Synthetic only (decision P7-DEC1) |
 
 ## 1. Scope and result
@@ -31,16 +31,18 @@ setting, or a named document.
 | V9 Self-contained Tokens | 7 | 7 | 0 | 0 | 0 | 0 |
 | V10 OAuth and OIDC | 36 | 27 | 0 | 4 | 0 | 5 |
 | V11 Cryptography | 24 | 19 | 1 | 0 | 1 | 3 |
-| V12 Secure Communication | 12 | 6 | 0 | 4 | 1 | 1 |
+| V12 Secure Communication | 12 | 9 | 0 | 2 | 1 | 0 |
 | V13 Configuration | 21 | 19 | 1 | 0 | 0 | 1 |
 | V14 Data Protection | 13 | 10 | 1 | 0 | 1 | 1 |
 | V15 Secure Coding and Architecture | 21 | 19 | 0 | 2 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 16 | 0 | 1 | 0 | 0 |
-| **Total** | **223** | **169** | **6** | **13** | **3** | **32** |
+| **Total** | **223** | **172** | **6** | **11** | **3** | **31** |
 
-**Met (including documented deviations): 175 of 191 applicable requirements (91.6 %)**, up from 170 (89.0 %) on
-10 Dec: five partial requirements were closed on 11 Dec ([12](12-runbook-gaps-and-asvs-close-out.md) §6). The health APIs
-do **not yet** meet ASVS Level 3 in full: 13 requirements are partial and 3 are gaps (§5), each with an owner
+**Met (including documented deviations): 178 of 192 applicable requirements (92.7 %)**, up from 170 of 191 (89.0 %)
+on 10 Dec. On 11 Dec five partial requirements were closed ([12](12-runbook-gaps-and-asvs-close-out.md) §6), then TLS
+with a client certificate from the gateway to the bridge closed two more, and made V12.1.3 applicable and met
+([13](13-tls-gateway-to-bridge.md) §5). The health APIs do **not yet** meet ASVS Level 3 in full: 11 requirements are
+partial and 3 are gaps (§5), each with an owner
 and a plan. This remains a self-assessment for the P7-C7 reviewer, not a verification. None of them is a reason to stop the synthetic prototype; several must be closed before real data
 ([07](07-security-review-readiness-and-acceptance.md) §4).
 
@@ -101,6 +103,7 @@ document match both ways. The rules that combine fields:
 | Keycloak tokens (verified) | RS256, PS256 or ES256 | Keycloak realm keys | Keycloak (Phase 3) |
 | TLS | TLS 1.3 on the Medplum front; TLS 1.2 and 1.3 elsewhere | cert-manager from the health cell's CA (30 days) | automatic |
 | Gateway secret | shared secret, compared on SHA-256 digests in constant time | a Secret (OpenBao KV in a cell) | 90 days, `health-rotate-secrets.sh gateway` ([12](12-runbook-gaps-and-asvs-close-out.md) §5) |
+| The bridge's server certificate and the gateway's client certificate | ECDSA P-256, TLS 1.3 | cert-manager from the health cell's CA, a new key each time (dev cell: `health-secrets.sh`) | 30 days, renewed 10 days before; the bridge reads its files again every hour, the gateway restarts when its mounted certificate or CA changes ([13](13-tls-gateway-to-bridge.md) §3) |
 | AppRole secret id of the bridge, database password of the bridge | shared secrets | OpenBao AppRole; a Secret | 90 days: the secret id **expires** after 90 days; `health-rotate-secrets.sh approle` and `db-app`, and `check` fails past 90 days ([12](12-runbook-gaps-and-asvs-close-out.md) §5) |
 | eID client secret, Medplum client, source secret | shared secrets | Secrets (OpenBao KV in a cell); the Medplum client written by the provisioning job | eID: as the eID requires (Q7-11, deviation D-6); Medplum client and source secret: on compromise (runbook R-2) |
 
@@ -193,7 +196,7 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 | V11.7.1 (gap) | No memory encryption | Depends on the hosting provider (E-07) | Founder (provider) | Decided with the provider |
 | V12.1.4 | Internal certificates are short-lived, not revocable by OCSP | Keep 30-day certificates; OCSP at the public edge | Platform | No |
 | V12.1.5 (gap) | No Encrypted Client Hello | With the load balancer (E-07) | Platform | No |
-| V12.3.1, V12.3.3, V12.3.5 | Gateway to bridge and the metrics scrape are plain HTTP inside the namespace; the gateway authenticates with a shared secret, not a certificate | TLS from the gateway to the bridge with a certificate from the health CA (the TLS front pattern), and client certificates per client system (record 08 §2.3) | Engineering | **Yes** |
+| V12.3.5 | The bridge's own outbound connections authenticate with credentials over verified TLS (AppRole, client credentials, a password, a secret), not certificates. The gateway-to-bridge link was closed on 11 Dec: TLS 1.3 with the gateway's client certificate ([13](13-tls-gateway-to-bridge.md)) | Certificate authentication for pg-health and OpenBao, or a service mesh; client certificates per client system at the health edge (record 08 §2.3) | Engineering, platform | Before a pilot |
 | V14.2.7 (gap) | No retention period | Counsel (Q7-9, privacy finding PR-5) | Counsel, founder | **Yes** |
 | V15.1.1 | No written remediation time frames | Write them with Phase 11 (for example: critical 7 days, high 30 days) | Founder | Before a pilot |
 | V15.3.4 | The gateway's per-address limit sees the load balancer's address until the edge passes a trusted forwarded address | Configure the real-address module for the chosen load balancer (E-07) | Platform | **Yes** |
@@ -201,15 +204,16 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 
 ## 6. Test evidence
 
-| Check | Result (10 Dec 2026) | Result (11 Dec 2026, after record [12](12-runbook-gaps-and-asvs-close-out.md)) |
+| Check | Result (10 Dec 2026) | Result (11 Dec 2026, after records [12](12-runbook-gaps-and-asvs-close-out.md) and [13](13-tls-gateway-to-bridge.md)) |
 |---|---|---|
-| Bridge unit tests | part of the 49 below | 27 of 27 |
+| Bridge unit tests | part of the 49 below | 34 of 34, among them the TLS tests (V12.1.3, V12.3.1) and the check that every route name has its metric label |
 | Bridge database and end-to-end tests (PostgreSQL 16) | 49 of 49 (unit and database together) before this review's last changes | 24 of 24, among them the too-fast refusal (V2.4.2) and the check that the gateway routes every API operation |
 | Web app tests and build | — | 85 of 85; `next build` passes with the `/auth/logout` route |
 | Health harness (Chromium, eID link, identity check, break-glass, unlink, axe-core) | ALL CHECKS PASSED (85 checks) on the bridge before F-1 | see the pull request: the first run found the gateway defect of record 12 §7; Clear-Site-Data is checked on every sign-out (V14.3.1) |
 | Cryptographic inventory (`check-crypto-inventory.mjs`, V11.1.3) | — | up to date: 110 uses, 19 pairs, 19 files, no weak algorithm; in CI from now on |
 | 90-day rotation in the dev cell (V13.3.4) | — | gateway, database and AppRole rotated; 25 of 25 cluster checks before and after |
-| `validate-manifests.sh` (charts, refusals, gateway log format) | see the pull request's CI | passes locally (88 checks; one chart render is strict only on GitHub runners) |
+| `validate-manifests.sh` (charts, refusals, gateway log format, TLS wiring) | see the pull request's CI | passes locally (89 checks; one chart render is strict only on GitHub runners) |
+| Health cell from scratch, TLS to the bridge ([13](13-tls-gateway-to-bridge.md) §6) | — | 26 of 26 checks: plain HTTP and TLS 1.2 refused, a server certificate of the health CA refused, the gateway's certificate accepted |
 | OpenAPI document validation, routes and document match | CI | valid: 22 paths, 24 operations |
 | CodeQL (security-extended), Checkov, Trivy, SBOM | CI on the pull request's head | CI on the pull request's head |
 
@@ -385,7 +389,7 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 | V11.5.1 | L2 | CSPRNG for non-guessable values | Met | `randomUUID` and `randomBytes` (ids, state, nonce, PKCE verifier, codes) |
 | V11.5.2 | L3 | CSPRNG under load | Met | the operating system's generator through OpenSSL |
 | V11.6.1 | L2 | Approved algorithms for keys and signatures | Met | ECDSA P-256 keys generated inside OpenBao; RSA keys by Keycloak |
-| V11.6.2 | L3 | Approved key exchange | Met | TLS 1.3 only on the Medplum front; TLS 1.2 and 1.3 with ECDHE elsewhere (V12) |
+| V11.6.2 | L3 | Approved key exchange | Met | TLS 1.3 only on the Medplum front and the bridge's listeners; TLS 1.2 and 1.3 with ECDHE elsewhere (V12) |
 | V11.7.1 | L3 | Full memory encryption | Gap | no confidential-computing hosts; the provider is not chosen (E-07). Plan in §4 |
 | V11.7.2 | L3 | Minimal data in memory, encrypted soon after use | Met | clinical records are never stored, only passed through; free text sealed before it is written |
 
@@ -393,18 +397,18 @@ searches) and the log verification (supervisors only, the whole chain). Each is 
 
 | ASVS | Level | Subject (our wording) | Result | Evidence |
 |---|---|---|---|---|
-| V12.1.1 | L1 | TLS 1.2 or 1.3 only | Met | the Medplum front: TLS 1.3 only (unit test); the edge and load balancer: platform settings (Phase 2, E-07) |
+| V12.1.1 | L1 | TLS 1.2 or 1.3 only | Met | the Medplum front and the bridge's listeners: TLS 1.3 only (unit tests; the bridge's also in the cluster check); the edge and load balancer: platform settings (Phase 2, E-07) |
 | V12.1.2 | L2 | Recommended cipher suites | Met | Node.js and nginx defaults for TLS 1.3; the edge as Phase 2 |
-| V12.1.3 | L2 | mTLS client certificates validated | Not applicable | no mTLS yet (V12.3.5) |
+| V12.1.3 | L2 | mTLS client certificates validated | Met | the bridge's API listener validates the gateway's client certificate: chain to the health CA, `clientAuth`, a name from `TLS_CLIENT_NAMES`, TLS 1.3 (`tls.test.ts`, the cluster check; [13](13-tls-gateway-to-bridge.md)) |
 | V12.1.4 | L3 | OCSP stapling | Partial | the platform's public edge (Phase 2); internal certificates from the cell CA are short-lived (30 days) instead of revocable |
 | V12.1.5 | L3 | Encrypted Client Hello | Gap | not available on the chosen components; to revisit with the load balancer (E-07) |
 | V12.2.1 | L1 | TLS for all external connections | Met | the bridge refuses http for every outbound URL outside dev and test; the public side is TLS at the edge |
 | V12.2.2 | L1 | Publicly trusted certificates outside | Met | the edge (Phase 2) |
-| V12.3.1 | L2 | TLS for every inbound and outbound connection | Partial | outbound: TLS for the source, Medplum, OpenBao, Keycloak, the eID and now the database (`sslmode=verify-full`, added in this review). Inbound: the gateway to the bridge and the metrics scrape are plain HTTP inside the health namespace, behind NetworkPolicies |
+| V12.3.1 | L2 | TLS for every inbound and outbound connection | Met | outbound: TLS for the source, Medplum, OpenBao, Keycloak, the eID and the database (`sslmode=verify-full`, added in this review). Inbound: the API, the metrics and the probes are TLS 1.3 only, required outside dev and test (11 Dec, [13](13-tls-gateway-to-bridge.md)) |
 | V12.3.2 | L2 | TLS clients validate certificates | Met | Node.js verifies by default (`NODE_TLS_REJECT_UNAUTHORIZED` never set); the cell CA is mounted |
-| V12.3.3 | L2 | TLS between internal services | Partial | as V12.3.1 |
+| V12.3.3 | L2 | TLS between internal services | Met | as V12.3.1; Medplum has its TLS front |
 | V12.3.4 | L2 | Trusted internal certificates | Met | cert-manager from the health cell's CA; consumers trust that CA only |
-| V12.3.5 | L3 | Strong authentication between services | Partial | the bridge authenticates to OpenBao (AppRole), Medplum (client credentials), the source (secret) and the database (password, TLS); the gateway proves itself to the bridge with a shared secret, not a certificate. mTLS or a mesh: §4 |
+| V12.3.5 | L3 | Strong authentication between services | Partial | the gateway proves itself to the bridge with a client certificate and the gateway header (11 Dec, [13](13-tls-gateway-to-bridge.md)); the bridge authenticates to OpenBao (AppRole), Medplum (client credentials), the source (secret) and the database (password), each over verified TLS but not with a certificate. Plan: §5 |
 
 ### V13 Configuration
 

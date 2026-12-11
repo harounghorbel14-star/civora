@@ -10,6 +10,7 @@ import { MedplumStore } from './fhir/store';
 import { createBridgeServer } from './http';
 import { createMetricsServer, type JOBS, Metrics } from './metrics';
 import { HttpRecordSource } from './source/record-source';
+import { checkTlsFiles } from './tls';
 
 /**
  * civora-health-bridge (Phase 7, ADR-028): its own deployable in the health cluster. It shares no code module,
@@ -21,6 +22,7 @@ const log = (l: Record<string, unknown>): void => {
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
+  if (cfg.tls) checkTlsFiles(cfg.tls);
   const pool = new Pool({ connectionString: cfg.databaseUrl, max: 10, statement_timeout: 10_000, application_name: 'civora-health-bridge' });
   pool.on('error', (e) => log({ level: 'warn', msg: `an idle database connection was lost (${e.message}); the next query reconnects` }));
   const repo = new Repository(pool);
@@ -34,7 +36,7 @@ async function main(): Promise<void> {
   const bridge = new HealthBridge(cfg, repo, source, store, policy, tokens, keys);
   const metrics = new Metrics();
   const server = createBridgeServer({ cfg, bridge, repo, verifier, tokens, keys, log, metrics });
-  const metricsServer = createMetricsServer(metrics);
+  const metricsServer = createMetricsServer(metrics, cfg.tls, log);
 
   // Background work: the AuditEvent mirror (P7-DB1), signed checkpoints of the log (P7-C5), overdue reviews (P7-SEC2),
   // and the monitoring gauges (S7-8). Each run is counted; the alert rules watch the time of the last success.
@@ -83,7 +85,7 @@ async function main(): Promise<void> {
     }, true),
   ];
 
-  server.listen(cfg.port, '0.0.0.0', () => log({ level: 'info', msg: `listening on ${cfg.port}`, env: cfg.env, fhirStore: store ? 'medplum' : 'none (dev/test)', source: source.label, keys: keys.kind }));
+  server.listen(cfg.port, '0.0.0.0', () => log({ level: 'info', msg: `listening on ${cfg.port}`, env: cfg.env, fhirStore: store ? 'medplum' : 'none (dev/test)', source: source.label, keys: keys.kind, tls: cfg.tls ? 'TLS 1.3, client certificates' : 'none (dev/test)' }));
   metricsServer.listen(cfg.metricsPort, '0.0.0.0', () => log({ level: 'info', msg: `metrics on ${cfg.metricsPort}` }));
   const stop = (): void => {
     for (const t of timers) clearInterval(t);

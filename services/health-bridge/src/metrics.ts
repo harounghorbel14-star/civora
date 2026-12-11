@@ -1,4 +1,5 @@
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
+import { createServerFor, type TlsSettings } from './tls';
 
 /**
  * Prometheus metrics of the bridge (finding S7-8), served on their own port (METRICS_PORT, default 9464), never on the
@@ -11,7 +12,8 @@ import { createServer, type Server } from 'node:http';
 export const ROUTES = [
   'live', 'ready', 'jwks', 'me', 'link', 'link-eid-start', 'link-eid-complete', 'practitioner', 'consents', 'consent-grant', 'consent-revoke', 'access-log', 'notices', 'notice-read',
   'my-emergencies', 'access-request', 'emergency-identity-check', 'emergency-access', 'supervision-list', 'supervision-review', 'supervision-notices', 'supervision-integrity',
-  'fhir-metadata', 'fhir-emergency-dataset', 'fhir-read', 'fhir-search', 'fhir-write', 'fhir-export', 'not-from-gateway', 'unmatched',
+  'supervision-link-removals', 'supervision-link-removal',
+  'fhir-metadata', 'fhir-emergency-dataset', 'fhir-read', 'fhir-search', 'fhir-write', 'fhir-export', 'not-from-gateway', 'no-client-certificate', 'unmatched',
 ] as const;
 export const DEPENDENCIES = ['database', 'key-service', 'record-source', 'fhir-store'] as const;
 export const JOBS = ['audit-mirror', 'revocation-sync', 'log-checkpoint', 'overdue-reviews', 'log-verify', 'dependencies', 'gauges'] as const;
@@ -118,9 +120,9 @@ export class Metrics {
   }
 }
 
-/** The metrics listener: GET /metrics only. */
-export function createMetricsServer(metrics: Metrics): Server {
-  return createServer((req, res) => {
+/** The metrics listener: GET /metrics only; over TLS 1.3 when the bridge has TLS settings (no client certificate asked). */
+export function createMetricsServer(metrics: Metrics, tls: TlsSettings | null = null, log: (l: Record<string, unknown>) => void = () => undefined): Server {
+  return createServerFor((req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
     if (req.method === 'GET' && (req.url === '/metrics' || req.url?.startsWith('/metrics?'))) {
@@ -128,5 +130,5 @@ export function createMetricsServer(metrics: Metrics): Server {
       return;
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('not found\n');
-  });
+  }, tls, false, log);
 }

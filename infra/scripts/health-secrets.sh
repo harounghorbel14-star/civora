@@ -32,5 +32,27 @@ printf %s "$HEALTH_GATEWAY_SECRET" > .generated/health-gateway.secret
 # The bridge's own client at the SIMULATED national eID (finding PR-1; never the core's client, P7-C8): set on the
 # Keycloak client civora-health-eid by dev-cell-up.sh and by the realms test harness.
 [ -s .generated/health-eid-client.secret ] || printf %s "$(rnd)$(rnd)" > .generated/health-eid-client.secret
+# TLS between the health gateway and the bridge (ASVS 5.0 V12.3.1, V12.3.3, V12.3.5): a dev-only CA of the health
+# cluster (cert-manager's CA in a cell), the bridge's server certificate and the gateway's client certificate, 30 days,
+# issued again when fewer than 7 days remain (a restart of the bridge and the gateway then reads them).
+tls=.generated/health-tls
+mkdir -p "$tls"
+fresh() { [ -s "$1" ] && openssl x509 -checkend 604800 -noout -in "$1" >/dev/null 2>&1; }
+if ! fresh "$tls/ca.crt"; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 -subj "/CN=CIVORA health dev CA" \
+    -keyout "$tls/ca.key" -out "$tls/ca.crt" 2>/dev/null
+  rm -f "$tls/bridge.crt" "$tls/gateway-client.crt"
+fi
+issue() { # file name, subject CN, extended key usage
+  fresh "$tls/$1.crt" && return 0
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$2" -keyout "$tls/$1.key" -out "$tls/$1.csr" 2>/dev/null
+  openssl x509 -req -in "$tls/$1.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -days 30 \
+    -extfile <(printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%s\nkeyUsage=critical,digitalSignature\n' "$2" "$3") -out "$tls/$1.crt" 2>/dev/null
+  rm -f "$tls/$1.csr"
+}
+issue bridge health-bridge serverAuth
+issue gateway-client health-gateway clientAuth
+chmod 755 "$tls"; chmod 600 "$tls/ca.key"
+chmod 644 "$tls/ca.crt" "$tls/bridge.crt" "$tls/bridge.key" "$tls/gateway-client.crt" "$tls/gateway-client.key"
 # The containers run as UID 10001 (the bridge) and 100 (OpenBao) and must read them; the dev cell is local only.
 chmod 644 .generated/medplum-admin-client.json .generated/health-source.secret .generated/health-eid-client.secret .generated/health-gateway.secret .generated/health-openbao-unseal.key .generated/health-bridge-role-id .generated/health-bridge-secret-id

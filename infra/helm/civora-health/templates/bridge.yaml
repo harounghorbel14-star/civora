@@ -73,6 +73,11 @@ spec:
             - { name: OPENBAO_SECRET_ID_FILE, value: /run/secrets/civora-health/key-service/secret-id }
             - { name: HEALTH_CODE_KEY_VERSION, value: {{ .Values.bridge.codeKeyVersion | quote }} }
             - { name: GATEWAY_SECRET_FILE, value: /run/secrets/civora-health/gateway/secret }
+            # TLS 1.3 and the gateway's client certificate (ASVS V12.3, src/tls.ts).
+            - { name: TLS_CERT_FILE, value: /run/secrets/civora-health/tls/tls.crt }
+            - { name: TLS_KEY_FILE, value: /run/secrets/civora-health/tls/tls.key }
+            - { name: TLS_CLIENT_CA_FILE, value: /etc/civora-health/ca/ca.crt }
+            - { name: TLS_CLIENT_NAMES, value: {{ join "," .Values.bridge.tls.clientNames | quote }} }
             - { name: SOURCE_URL, value: {{ include "civora-health.sourceUrl" . | quote }} }
             - { name: SOURCE_SECRET_FILE, value: /run/secrets/civora-health/source/secret }
             - { name: MEDPLUM_URL, value: {{ include "civora-health.medplumUrl" . | quote }} }
@@ -94,16 +99,17 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "civora-health.caEnv" . | nindent 12 }}
+          # HTTPS probes: the kubelet presents no client certificate, and the probes are the only paths served without one.
           startupProbe:
-            httpGet: { path: /health/live, port: api }
+            httpGet: { path: /health/live, port: api, scheme: HTTPS }
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
-            httpGet: { path: /health/live, port: api }
+            httpGet: { path: /health/live, port: api, scheme: HTTPS }
             periodSeconds: 10
             timeoutSeconds: 3
           readinessProbe:
-            httpGet: { path: /health/ready, port: api }
+            httpGet: { path: /health/ready, port: api, scheme: HTTPS }
             periodSeconds: 5
             timeoutSeconds: 3
           resources: {{- toYaml .Values.bridge.resources | nindent 12 }}
@@ -112,6 +118,7 @@ spec:
             - { name: database, mountPath: /run/secrets/civora-health/database, readOnly: true }
             - { name: key-service, mountPath: /run/secrets/civora-health/key-service, readOnly: true }
             - { name: gateway, mountPath: /run/secrets/civora-health/gateway, readOnly: true }
+            - { name: tls, mountPath: /run/secrets/civora-health/tls, readOnly: true }
             - { name: source, mountPath: /run/secrets/civora-health/source, readOnly: true }
             # Written by the provisioning job: until it exists the pod waits (the volume is not optional).
             - { name: medplum-client, mountPath: /run/secrets/civora-health/medplum-client, readOnly: true }
@@ -131,6 +138,8 @@ spec:
           secret: { secretName: {{ .Values.secrets.keyService }}, items: [{ key: role-id, path: role-id }, { key: secret-id, path: secret-id }], defaultMode: 0440 }
         - name: gateway
           secret: { secretName: {{ .Values.secrets.gateway }}, items: [{ key: secret, path: secret }], defaultMode: 0440 }
+        - name: tls
+          secret: { secretName: {{ .Values.secrets.bridgeTls }}, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }], defaultMode: 0440 }
         - name: source
           secret: { secretName: {{ .Values.secrets.source }}, items: [{ key: secret, path: secret }], defaultMode: 0440 }
         - name: medplum-client
@@ -202,5 +211,32 @@ spec:
       app.kubernetes.io/name: health-bridge
       civora.io/metrics: "true"
   endpoints:
-    - { port: metrics, path: /metrics, interval: {{ .Values.serviceMonitor.interval }} }
+    # TLS 1.3 to the metrics port, the bridge's certificate checked against the cell CA (ASVS V12.3.1).
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      scheme: https
+      tlsConfig:
+        serverName: health-bridge
+        ca: { secret: { name: {{ .Values.secrets.ca }}, key: ca.crt } }
+{{- end }}
+{{- if .Values.bridge.tls.certificate.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: health-bridge-tls
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  secretName: {{ .Values.secrets.bridgeTls }}
+  duration: {{ .Values.bridge.tls.certificate.duration }}
+  renewBefore: {{ .Values.bridge.tls.certificate.renewBefore }}
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  dnsNames:
+    - health-bridge
+    - health-bridge.{{ .Release.Namespace }}.svc
+    - health-bridge.{{ .Release.Namespace }}.svc.cluster.local
+  usages: ["digital signature", "server auth"]
+  issuerRef: {{- toYaml .Values.bridge.tls.certificate.issuerRef | nindent 4 }}
 {{- end }}

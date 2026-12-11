@@ -196,5 +196,5 @@ database tests call the bridge directly, so they passed.
 | R-6 re-import of the access log from AuditEvent copies | The copies do not carry the hashes or every field; a restore keeps the copies as the record of that window, as the runbook says. Not built | Engineering, with the restore drill |
 | Restore drill of pg-health | Not run | Platform |
 | Rotation in a real cell (Secrets, External Secrets, weekly `check`) | No cell yet (E-07) | Platform |
-| The other 13 partials and 3 gaps of ASVS | [10](10-asvs-l3-health-apis.md) §5: several depend on the hosting provider, the real eID or counsel | As listed there |
+| The other 13 partials and 3 gaps of ASVS (11 partials since record [13](13-tls-gateway-to-bridge.md), which closed V12.3.1 and V12.3.3) | [10](10-asvs-l3-health-apis.md) §5: several depend on the hosting provider, the real eID or counsel | As listed there |
 | Independent review (P7-C7), counsel (Q1(d), Q9, Q7-9), native-speaker review (PR-4), supervising authority (Q7-6), real eID (Q7-11), clinical adviser (Q7-5), the Medplum vulnerability decision (S7-14), founder acceptance | Human decisions and reviews | Founder, counsel, reviewers |

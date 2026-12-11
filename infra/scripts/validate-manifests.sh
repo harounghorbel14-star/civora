@@ -75,7 +75,7 @@ run bash -c "! helm template x '$h' --kube-version 1.33.4 -f '$h/values-staging.
     helm template x '$h' --kube-version 1.33.4 $hs --set \$bad >/dev/null 2>&1 && { echo \"not refused: \$bad\"; exit 1; }
   done; true"
 for v in local staging; do
-  args="-f '$h/values-local.yaml'"; [[ "$v" == staging ]] && args="$hs --set medplum.tls.certificate.enabled=false --set serviceMonitor.enabled=false"
+  args="-f '$h/values-local.yaml'"; [[ "$v" == staging ]] && args="$hs --set medplum.tls.certificate.enabled=false --set bridge.tls.certificate.enabled=false --set gateway.clientCertificate.enabled=false --set serviceMonitor.enabled=false"
   label="health chart values-$v: server dry-run under restricted Pod Security (hooks included)"
   run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $args | psa_apply civora-health"
 done
@@ -101,7 +101,28 @@ w=[x for x in d if x['kind']=='Deployment' and x['metadata']['name'].endswith('h
 assert not [e for e in w['containers'][0]['env'] if e['name'].startswith('EID_')] and not [v for v in w['volumes'] if v['name']=='eid']
 \""
 label="health chart: Medplum's certificate (cert-manager) for its Service name, from the health cell CA"
-run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"import sys,yaml; c=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='Certificate'][0]['spec']; assert c['dnsNames'][0]=='medplum.civora-health.svc' and c['issuerRef']['name']=='civora-health-cell-ca' and c['privateKey']['rotationPolicy']=='Always'\""
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"import sys,yaml; c=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='Certificate' and d['metadata']['name']=='medplum-tls'][0]['spec']; assert c['dnsNames'][0]=='medplum.civora-health.svc' and c['issuerRef']['name']=='civora-health-cell-ca' and c['privateKey']['rotationPolicy']=='Always'\""
+label="health chart: TLS 1.3 from the gateway to the bridge (ASVS V12.3, staging): the bridge's server certificate, the gateway's client certificate, HTTPS probes and metrics"
+run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"
+import sys,yaml
+d=[x for x in yaml.safe_load_all(sys.stdin) if x]
+c={x['metadata']['name']: x['spec'] for x in d if x['kind']=='Certificate'}
+b=c['health-bridge-tls']; g=c['health-gateway-client-tls']
+assert b['secretName']=='civora-health-bridge-tls' and 'health-bridge' in b['dnsNames'] and 'server auth' in b['usages'] and 'client auth' not in b['usages'], b
+assert g['secretName']=='civora-health-gateway-client-tls' and g['commonName']=='health-gateway' and g['usages'][-1]=='client auth' and 'server auth' not in g['usages'], g
+assert all(x['issuerRef']['name']=='civora-health-cell-ca' and x['privateKey']['rotationPolicy']=='Always' for x in (b,g))
+dep=lambda n: [x for x in d if x['kind']=='Deployment' and x['metadata']['name'].endswith(n)][0]['spec']['template']['spec']
+w=dep('health-bridge'); env={e['name']: e.get('value') for e in w['containers'][0]['env']}
+assert env['TLS_CERT_FILE'] and env['TLS_KEY_FILE'] and env['TLS_CLIENT_CA_FILE'] and env['TLS_CLIENT_NAMES']=='health-gateway', env
+assert all(w['containers'][0][p]['httpGet']['scheme']=='HTTPS' for p in ('livenessProbe','readinessProbe'))
+gw=dep('health-gateway'); gc=gw['containers'][0]
+assert [v['secret']['secretName'] for v in gw['volumes'] if v['name']=='client-tls']==['civora-health-gateway-client-tls']
+assert {m['mountPath'] for m in gc['volumeMounts']} >= {'/usr/local/apisix/conf/health-ca', '/run/secrets/civora-health/gateway-client'}
+assert 'HEALTH_GATEWAY_CLIENT_CERT' in gc['command'][-1] and not [e for e in gc['env'] if e['name'].startswith('HEALTH_GATEWAY_CLIENT')]
+assert '/tmp/loaded/tls.crt' in gc['livenessProbe']['exec']['command'][-1] and '/tmp/loaded/ca.crt' in gc['livenessProbe']['exec']['command'][-1]
+sm=[x for x in d if x['kind']=='ServiceMonitor'][0]['spec']['endpoints'][0]
+assert sm['scheme']=='https' and sm['tlsConfig']['serverName']=='health-bridge', sm
+\" && f='$h/files/apisix.yaml' && grep -q '^    scheme: https' \"\$f\" && grep -q 'tls: { client_cert_id: gateway-client, verify: true }' \"\$f\" && grep -q 'proxy_ssl_verify on;' '$h/files/config.yaml' && grep -q 'proxy_ssl_protocols TLSv1.3;' '$h/files/config.yaml'"
 label="health gateway configuration in the chart is the dev cell's (files/*.yaml identical to infra/compose/health-gateway)"
 run bash -c "cmp '$h/files/config.yaml' '$root/infra/compose/health-gateway/config.yaml' && cmp '$h/files/apisix.yaml' '$root/infra/compose/health-gateway/apisix.yaml'"
 label="health gateway's access log carries no request path, query, referer or user agent (ASVS V14.2.1: FHIR searches carry the patient's record id)"
