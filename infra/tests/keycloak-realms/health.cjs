@@ -206,12 +206,21 @@ const grantForm = (who, licence, types, hours = '24') => async () => {
   await page.locator('#hours').selectOption(hours);
 };
 
-/** axe-core on the page as it is now; returns the violations as lines. */
+/**
+ * axe-core on the page as it is now; returns the violations as lines. After a form is sent, Next.js puts the new page's
+ * title in a moment after its content (streamed metadata), so the audit waits up to 5 s for a title first. A page
+ * that never gets one still fails: axe then reports document-title.
+ */
 async function audit(page, label) {
+  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
   await page.evaluate(AXE);
   const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
   const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
   if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
+  if (r.violations.some((v) => v.id === 'document-title')) {
+    const t = await page.evaluate(() => ({ title: document.title, elements: document.querySelectorAll('title').length, inHead: document.head.querySelectorAll('title').length, url: location.pathname + location.search }));
+    out.push(`${label}: title ${JSON.stringify(t)}`);
+  }
   return out;
 }
 

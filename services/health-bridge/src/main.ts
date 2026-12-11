@@ -36,7 +36,10 @@ async function main(): Promise<void> {
   const bridge = new HealthBridge(cfg, repo, source, store, policy, tokens, keys);
   const metrics = new Metrics();
   const server = createBridgeServer({ cfg, bridge, repo, verifier, tokens, keys, log, metrics });
-  const metricsServer = createMetricsServer(metrics, cfg.tls, log);
+  const metricsServer = createMetricsServer(metrics, cfg.tls, log, async () => {
+    await repo.ping();
+    await keys.check();
+  });
 
   // Background work: the AuditEvent mirror (P7-DB1), signed checkpoints of the log (P7-C5), overdue reviews (P7-SEC2),
   // and the monitoring gauges (S7-8). Each run is counted; the alert rules watch the time of the last success.
