@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Drafts**, written by engineering on 10 Dec 2026 for the synthetic prototype. They are **not tested in a drill** and must be reviewed by the security lead, the DPO (when appointed) and counsel before any real data. Every step that depends on law (who must be notified, how fast, in what form) is marked **[counsel]**: no deadline or article is given here because none has been verified for this processing (Q1(d), Q9) |
+| Status | **Drafts**, written by engineering on 10 Dec 2026 for the synthetic prototype; on 11 Dec 2026 the unlink (R-3), declared breaks (R-5), rewrap, eID reconfirmation and 90-day rotation (R-2) were built and tested ([12](12-runbook-gaps-and-asvs-close-out.md)); the re-import of R-6 is still not built. They are **not tested in a drill** and must be reviewed by the security lead, the DPO (when appointed) and counsel before any real data. Every step that depends on law (who must be notified, how fast, in what form) is marked **[counsel]**: no deadline or article is given here because none has been verified for this processing (Q1(d), Q9) |
 | Scope | The health cluster: the bridge, pg-health, the health OpenBao, Medplum, the health gateway and the health parts of the web app. The alert runbooks are in [08](08-key-service-gateway-monitoring-and-deployment.md) §4.3 to §4.5; the database's own runbook is [Phase 2's](../phase-2/runbooks/database-operations.md); platform incident paths are in [Phase 2 doc 07](../phase-2/07-security-and-privacy-architecture.md) §7.8 |
 | Roles | **Incident lead**: the on-call engineer until the security lead takes over. **Security lead**: decides containment. **DPO**: decides whether personal data was affected. **Supervising authority**: reviews emergency accesses (Q7-6: not yet designated). **Health key custodians**: unseal and rotate keys (named by the founder at the key ceremony: not yet held). **Founder**: external communication |
 
@@ -38,13 +38,13 @@ they did not expect; a leaked credential (R-2).
 | Secret | Where | If compromised | Scheduled rotation |
 |---|---|---|---|
 | `health-signing` (OpenBao Transit) | never leaves OpenBao | a custodian rotates it; the bridge signs with the new version within a minute. Then **trim** the old version (`min_decryption_version` / removing it from the published set) so tokens and receipts signed with it stop verifying: open scoped tokens end at once (they last 15 minutes anyway); consent receipts signed before cannot be verified any more and are reissued on request | yearly, by a custodian (no trim needed) |
-| `health-field` | never leaves OpenBao | rotate; rewrap the two encrypted columns (`rewrap` is **not built**: a gap before real data) | yearly |
-| `health-code` | never leaves OpenBao | rotate and change `HEALTH_CODE_KEY_VERSION`: every patient code already given stops working; patients give new consents (record 08 §3.2). Tell the patients through a notice. The national-id digests of eID links ([09](09-verified-link-identity-check-and-privacy-notice.md) §1) are made with the same key and stop matching: one record still links to one account (the source id is unique), but recomputing the digests needs each person's next eID sign-in (**not built**) | only on compromise |
-| AppRole secret id of the bridge | Secret, from OpenBao KV | revoke the secret id in OpenBao; issue a new one; restart the bridge | 90 days (**not automated yet**, ASVS V13.3.4) |
-| Gateway secret | Secret, from OpenBao KV | new value in OpenBao; the gateway and the bridge read it on restart; `CivoraHealthGatewayBypass` shows anything still using the old one | 90 days (**not automated yet**) |
+| `health-field` | never leaves OpenBao | a custodian rotates it; then run `rewrap-fields` in the bridge's image with a one-time secret id of the AppRole `health-rewrap` (it may only rewrap): every sealed field (justification, review note, link-removal note) moves to the new version, each change is recorded in `health.field_rewrap`; exit code 1 means a value changed during the run, run it again. Then set `min_decryption_version` so the old version stops decrypting ([12](12-runbook-gaps-and-asvs-close-out.md) §3; built and tested, **not drilled** against a live OpenBao) | yearly |
+| `health-code` | never leaves OpenBao | rotate and change `HEALTH_CODE_KEY_VERSION`: every patient code already given stops working; patients give new consents (record 08 §3.2). Tell the patients through a notice. The national-id digests of eID links ([09](09-verified-link-identity-check-and-privacy-notice.md) §1) are made with the same key and stop matching: one record still links to one account (the source id is unique). Each eID link records its key version; the patient's page then asks the person to confirm through the eID, which recomputes the digest with the new key and logs `eid-reconfirmed` ([12](12-runbook-gaps-and-asvs-close-out.md) §4) | only on compromise |
+| AppRole secret id of the bridge | Secret, from OpenBao KV | `health-rotate-secrets.sh approle`: a new secret id, the bridge restarts with it, then every other secret id of the role is destroyed (token with the `health-secret-rotator` policy, held by a custodian) | 90 days: a secret id **expires** after 90 days (`secret_id_ttl`); `health-rotate-secrets.sh check` reports any secret older than 90 days (ASVS V13.3.4; [12](12-runbook-gaps-and-asvs-close-out.md) §5) |
+| Gateway secret | Secret, from OpenBao KV | `health-rotate-secrets.sh gateway`: new value for the gateway and the bridge, both restart; `CivoraHealthGatewayBypass` shows anything still using the old one | 90 days (`health-rotate-secrets.sh`; in a cell, the Secret through OpenBao KV and a rollout) |
 | eID client secret | the eID and a Secret | rotate at the eID; new Secret; restart the bridge | 90 days, or as the eID requires (Q7-11) |
 | Medplum client of the bridge | Secret written by the provisioning job | delete the client in Medplum; run the provisioning job, which creates a new one | on compromise |
-| Database passwords | Secrets | change in pg-health, then the Secret; restart | 90 days (**not automated yet**) |
+| Database passwords | Secrets | change in pg-health, then the Secret; restart | 90 days (`health-rotate-secrets.sh db-app` for the bridge's role; the owner's by the database runbook) |
 | Keycloak client keys (`private_key_jwt`) | the web app's key and Keycloak's registration | replace the key pair; register the new public key | Phase 3 |
 
 After any compromise: look in the OpenBao audit log for every use of the key or token in the window, and in the access
@@ -55,11 +55,11 @@ log for what those uses did (R-1).
 **Signs.** A patient reports a record that is not theirs; the eID's identity and the record source disagree; a
 `record-linked-elsewhere` refusal that the record's real patient did not cause.
 
-1. **Stop access through the link.** Revoke the consents given through that account (the bridge lists them by
-   account). **There is no unlink function in the bridge yet** (its database role may only read and add links): an
-   operator removes the link with the database owner role, in a transaction that also writes an access log entry
-   through `health.append_access_log` for the record's patient. **Gap before real data:** an unlink action for the
-   supervising authority, logged and notified, with a test.
+1. **Stop access through the link.** The supervising authority removes the link from the supervision page ("Links
+   between accounts and records"), with a reason and a note. In one transaction this revokes the consents still
+   active for the record, records the removal with the sealed note, deletes the link and writes `account-unlinked` to
+   the record's access log; the patient gets a `link-removed` notice ([12](12-runbook-gaps-and-asvs-close-out.md) §1).
+   The right person then links the record through the eID.
 2. **Scope it.** From the access log of the wrongly linked record: everything the account saw or allowed (consents
    granted, accesses that followed). Follow R-1 for what was seen.
 3. **Find the cause.** A synthetic link (dev and test only); an eID answer the bridge accepted wrongly (a test that
@@ -86,8 +86,11 @@ Follow [08](08-key-service-gateway-monitoring-and-deployment.md) §4.3 (`CivoraH
    mirrored in Medplum (each entry is mirrored once with its hash).
 3. Find who could write the table outside the bridge's function: database owner sessions in the database's own log,
    and OpenBao's audit log for signatures made outside the bridge's AppRole.
-4. The chain stays broken in the evidence. To continue, the bridge starts a **new chain** after a signed checkpoint that
-   names the break (**not built**: today the bridge would keep reporting the old break). Gap before real data.
+4. The chain stays broken in the evidence. To continue, the database owner **declares** the break with
+   `declare-log-break` (in the bridge's image: `--kind entry|checkpoint`, `--reason`, `--incident`, `--by`). The
+   declaration fingerprints what is stored there now and is signed with the health signing key; the check then passes
+   over it and nothing else, so a later change to the same entry, or a new tamper, breaks the chain again. The
+   supervision page shows the number of declared breaks ([12](12-runbook-gaps-and-asvs-close-out.md) §2).
 
 ## R-6 Restore pg-health from a backup
 

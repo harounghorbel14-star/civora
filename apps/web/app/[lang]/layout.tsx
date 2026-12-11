@@ -7,7 +7,7 @@ import { describeScopes, translator } from '@/lib/messages';
 import { pageTitle } from '@/lib/titles';
 import { formatDate } from '@civora/i18n';
 import { config, core, currentSession } from '@/server/context';
-import { signOut, stopActing } from './actions';
+import { stopActing } from './actions';
 import './globals.css';
 
 const NATIVE: Record<Lang, string> = { ar: 'العربية', fr: 'Français', en: 'English' };
@@ -66,7 +66,7 @@ export default async function LangLayout({ children, params }: { children: React
               {LANGS.map((l) => <a key={l} href={`/${l}${rest ? `/${rest}` : ''}`} lang={LOCALES[l]} hrefLang={LOCALES[l]} aria-current={l === lang ? 'true' : undefined} data-lang={l}>{NATIVE[l]}</a>)}
             </nav>
             {session
-              ? <form action={signOut}><input type="hidden" name="lang" value={lang} /><button type="submit" className="link" data-testid="sign-out">{t.t('auth.signOut')}</button></form>
+              ? <form action="/auth/logout" method="post"><input type="hidden" name="lang" value={lang} /><button type="submit" className="link" data-testid="sign-out">{t.t('auth.signOut')}</button></form>
               : <><a className="button" href={`/auth/login?${new URLSearchParams({ returnTo: path })}`} data-testid="sign-in">{t.t('auth.signIn')}</a>
                 <a href={`/${lang}/recover`} data-testid="recover-link">{t.t('recover.link')}</a></>}
           </div>

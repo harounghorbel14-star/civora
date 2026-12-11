@@ -66,8 +66,8 @@ export class Repository {
     return r.rowCount === 1;
   }
 
-  async linkFor(issuer: string, subject: string): Promise<string | null> {
-    const r = await this.pool.query('select source_patient_id from health.patient_link where subject_issuer = $1 and subject = $2', [issuer, subject]);
+  async linkFor(issuer: string, subject: string, q: Q = this.pool): Promise<string | null> {
+    const r = await q.query('select source_patient_id from health.patient_link where subject_issuer = $1 and subject = $2', [issuer, subject]);
     return (r.rows[0]?.source_patient_id as string | undefined) ?? null;
   }
 
@@ -76,11 +76,49 @@ export class Repository {
     return r.rowCount === 1;
   }
 
-  /** How this account is linked (PR-1): the method, and for an eID link its assurance level and time. */
-  async linkOf(issuer: string, subject: string): Promise<{ method: string; loa: string | null; authenticatedAt: Date | null; createdAt: Date } | null> {
-    const r = await this.pool.query('select method, loa, authenticated_at, created_at from health.patient_link where subject_issuer = $1 and subject = $2', [issuer, subject]);
-    const row = r.rows[0] as { method: string; loa: string | null; authenticated_at: Date | null; created_at: Date } | undefined;
-    return row ? { method: row.method, loa: row.loa, authenticatedAt: row.authenticated_at, createdAt: row.created_at } : null;
+  /** How this account is linked (PR-1): the method, and for an eID link its assurance level, time and digest key version. */
+  async linkOf(issuer: string, subject: string): Promise<{ method: string; loa: string | null; authenticatedAt: Date | null; createdAt: Date; nidKeyVersion: number | null } | null> {
+    const r = await this.pool.query('select method, loa, authenticated_at, created_at, nid_key_version from health.patient_link where subject_issuer = $1 and subject = $2',
+      [issuer, subject]);
+    const row = r.rows[0] as { method: string; loa: string | null; authenticated_at: Date | null; created_at: Date; nid_key_version: number | null } | undefined;
+    return row ? { method: row.method, loa: row.loa, authenticatedAt: row.authenticated_at, createdAt: row.created_at, nidKeyVersion: row.nid_key_version } : null;
+  }
+
+  /** The id of the link of this record, if any (R-3: what the supervising authority removes). */
+  async linkIdOf(patient: string): Promise<string | null> {
+    const r = await this.pool.query('select id from health.patient_link where source_patient_id = $1', [patient]);
+    return (r.rows[0]?.id as string | undefined) ?? null;
+  }
+
+  /**
+   * R-3: removes a link through health.remove_patient_link, which revokes its consents, keeps the link in the history
+   * and writes the log entry; null when there was no such link.
+   */
+  async removeLink(q: Q, r: { link: string; reason: string; by: string; note: Buffer; requestId: string | null; at: Date }): Promise<{ patient: string; revoked: number } | null> {
+    const out = await q.query('select * from health.remove_patient_link($1, $2, $3, $4, $5, $6)', [r.link, r.reason, r.by, r.note, r.requestId, r.at]);
+    const row = out.rows[0] as { o_patient: string | null; o_revoked: number | null } | undefined;
+    return row?.o_patient ? { patient: row.o_patient, revoked: Number(row.o_revoked) } : null;
+  }
+
+  async removedLinks(limit = 200): Promise<{ id: string; source_patient_id: string; method: string; linked_at: Date; removed_at: Date; removed_by: string; reason: string; note: Buffer;
+    consents_revoked: number }[]> {
+    const r = await this.pool.query(`select id, source_patient_id, method, linked_at, removed_at, removed_by, reason, note, consents_revoked
+                                     from health.patient_link_removed order by removed_at desc limit $1`, [limit]);
+    return r.rows;
+  }
+
+  /**
+   * R-2: the person of an eID link confirmed it again at the eID, after a rotation of the code key: the digest is made
+   * with the current key version. 'record-linked-elsewhere' when another link already has this identity's digest.
+   */
+  async reconfirmLink(q: Q, l: { issuer: string; subject: string; patient: string; loa: string; authenticatedAt: Date; nidDigest: string; nidKeyVersion: number }):
+    Promise<'reconfirmed' | 'record-linked-elsewhere' | 'already-linked'> {
+    const other = await q.query('select 1 from health.patient_link where nid_digest = $1 and not (subject_issuer = $2 and subject = $3)', [l.nidDigest, l.issuer, l.subject]);
+    if (other.rowCount) return 'record-linked-elsewhere';
+    const r = await q.query(`update health.patient_link set loa = $4, authenticated_at = $5, nid_digest = $6, nid_key_version = $7
+                             where subject_issuer = $1 and subject = $2 and source_patient_id = $3 and method = 'eid-simulated'`,
+    [l.issuer, l.subject, l.patient, l.loa, l.authenticatedAt, l.nidDigest, l.nidKeyVersion]);
+    return r.rowCount === 1 ? 'reconfirmed' : 'already-linked';
   }
 
   /**
@@ -88,10 +126,10 @@ export class Repository {
    * 'record-linked-elsewhere': the record, or this national identity, to another account).
    */
   async createLink(q: Q, l: { id: string; issuer: string; subject: string; patient: string; method: 'synthetic' | 'eid-simulated';
-    eid?: { loa: string; authenticatedAt: Date; nidDigest: string } }): Promise<'linked' | 'already-linked' | 'record-linked-elsewhere'> {
-    const r = await q.query(`insert into health.patient_link (id, subject_issuer, subject, source_patient_id, method, loa, authenticated_at, nid_digest)
-                             values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
-    [l.id, l.issuer, l.subject, l.patient, l.method, l.eid?.loa ?? null, l.eid?.authenticatedAt ?? null, l.eid?.nidDigest ?? null]);
+    eid?: { loa: string; authenticatedAt: Date; nidDigest: string; nidKeyVersion: number } }): Promise<'linked' | 'already-linked' | 'record-linked-elsewhere'> {
+    const r = await q.query(`insert into health.patient_link (id, subject_issuer, subject, source_patient_id, method, loa, authenticated_at, nid_digest, nid_key_version)
+                             values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
+    [l.id, l.issuer, l.subject, l.patient, l.method, l.eid?.loa ?? null, l.eid?.authenticatedAt ?? null, l.eid?.nidDigest ?? null, l.eid?.nidKeyVersion ?? null]);
     if (r.rowCount === 1) return 'linked';
     const mine = await q.query('select 1 from health.patient_link where subject_issuer = $1 and subject = $2', [l.issuer, l.subject]);
     return mine.rowCount === 1 ? 'already-linked' : 'record-linked-elsewhere';
@@ -133,10 +171,16 @@ export class Repository {
 
   /** An unused, unexpired identity check of this clinician at this clinic, locked for use; null otherwise. */
   async identityCheckFor(q: Q, id: string, practitionerId: string, clinic: string, now: Date): Promise<string | null> {
-    const r = await q.query(`select source_patient_id from health.identity_check
+    return (await this.identityCheckAt(q, id, practitionerId, clinic, now))?.patient ?? null;
+  }
+
+  /** As identityCheckFor, with the time of the look-up (V2.4.2: an emergency access cannot follow it too fast). */
+  async identityCheckAt(q: Q, id: string, practitionerId: string, clinic: string, now: Date): Promise<{ patient: string; at: Date } | null> {
+    const r = await q.query(`select source_patient_id, created_at from health.identity_check
                              where id = $1 and practitioner_id = $2 and clinic_tenant = $3 and break_glass_id is null and expires_at > $4 for update`,
     [id, practitionerId, clinic, now]);
-    return (r.rows[0]?.source_patient_id as string | undefined) ?? null;
+    const row = r.rows[0] as { source_patient_id: string; created_at: Date } | undefined;
+    return row ? { patient: row.source_patient_id, at: row.created_at } : null;
   }
 
   async useIdentityCheck(q: Q, id: string, breakGlassId: string): Promise<void> {
@@ -227,10 +271,20 @@ export class Repository {
     return r.rows[0].n as number;
   }
 
-  async verifyLog(): Promise<{ ok: boolean; entries: number; firstBad: number | null }> {
+  /** The whole chain (P7-C5); entries declared broken (R-5) are counted and passed over. */
+  async verifyLog(): Promise<{ ok: boolean; entries: number; firstBad: number | null; declared: number }> {
     const r = await this.pool.query('select * from health.verify_access_log()');
     const row = r.rows[0];
-    return { ok: row.ok as boolean, entries: Number(row.entries), firstBad: row.first_bad === null ? null : Number(row.first_bad) };
+    return { ok: row.ok as boolean, entries: Number(row.entries), firstBad: row.first_bad === null ? null : Number(row.first_bad), declared: Number(row.declared) };
+  }
+
+  /** The declared breaks (R-5), each with the fingerprint of what is stored now at its place (null: nothing there). */
+  async logBreaks(): Promise<{ id: string; kind: 'entry' | 'checkpoint'; seq: number; fingerprint: Buffer; current: Buffer | null; signature: string; reason: string;
+    incident: string; declaredAt: Date }[]> {
+    const r = await this.pool.query(`select id, kind, seq, fingerprint, health.break_fingerprint(kind, seq) as current, signature, reason, incident, declared_at
+                                     from health.log_break order by kind, seq`);
+    return r.rows.map((x) => ({ id: x.id, kind: x.kind, seq: Number(x.seq), fingerprint: x.fingerprint, current: x.current, signature: x.signature, reason: x.reason,
+      incident: x.incident, declaredAt: x.declared_at }));
   }
 
   async logHead(): Promise<{ seq: number; hash: Buffer } | null> {
@@ -243,14 +297,10 @@ export class Repository {
     return r.rows[0] ? { seq: Number(r.rows[0].seq), hash: r.rows[0].hash as Buffer, signature: r.rows[0].signature as string } : null;
   }
 
-  async checkpoints(): Promise<{ seq: number; hash: Buffer; signature: string }[]> {
-    const r = await this.pool.query('select seq, hash, signature from health.log_checkpoint order by seq');
-    return r.rows.map((x) => ({ seq: Number(x.seq), hash: x.hash as Buffer, signature: x.signature as string }));
-  }
-
-  async hashAt(seq: number): Promise<Buffer | null> {
-    const r = await this.pool.query('select hash from health.access_log where seq = $1', [seq]);
-    return (r.rows[0]?.hash as Buffer | undefined) ?? null;
+  /** Every checkpoint, with the hash stored now at its entry (null: the entry is gone). */
+  async checkpoints(): Promise<{ seq: number; hash: Buffer; signature: string; at: Buffer | null }[]> {
+    const r = await this.pool.query('select c.seq, c.hash, c.signature, l.hash as at from health.log_checkpoint c left join health.access_log l on l.seq = c.seq order by c.seq');
+    return r.rows.map((x) => ({ seq: Number(x.seq), hash: x.hash as Buffer, signature: x.signature as string, at: (x.at as Buffer | null) ?? null }));
   }
 
   async insertCheckpoint(seq: number, hash: Buffer, signature: string): Promise<void> {

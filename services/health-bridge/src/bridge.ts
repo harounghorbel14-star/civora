@@ -8,6 +8,7 @@ import type { BridgeConfig } from './config';
 import type { BreakGlassRow, GrantRow, LogEntry, Repository, TokenRow } from './db/repository';
 import type { FhirStore } from './fhir/store';
 import type { KeyService } from './keys/key-service';
+import { checkpointValid } from './maintenance';
 import type { RecordSource } from './source/record-source';
 import { patientOf, type FhirResource } from './source/synthetic-records';
 
@@ -30,6 +31,9 @@ const LINK_ATTEMPT_SECONDS = 600;
 const LINK_ATTEMPTS_PER_HOUR = 5;
 /** An identity check is valid for one emergency access within ten minutes (PR-2). */
 const IDENTITY_CHECK_SECONDS = 600;
+/** Why the supervising authority removed a link (R-3). */
+const LINK_REMOVAL_REASONS = new Set(['wrong-person', 'account-compromised', 'other']);
+const SOURCE_PATIENT = /^[A-Za-z0-9.-]{1,64}$/;
 const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
 const opaque = (): string => randomBytes(32).toString('base64url');
 
@@ -98,9 +102,18 @@ export class HealthBridge {
     const link = await this.repo.linkOf(c.issuer, c.subject);
     return {
       linked: !!link,
-      link: link ? { method: link.method, loa: link.loa, authenticatedAt: link.authenticatedAt?.toISOString() ?? null, linkedAt: link.createdAt.toISOString() } : null,
+      link: link ? { method: link.method, loa: link.loa, authenticatedAt: link.authenticatedAt?.toISOString() ?? null, linkedAt: link.createdAt.toISOString(),
+        reconfirm: this.needsReconfirm(link) } : null,
       eidLinks: !!this.eid, syntheticLinks: this.cfg.syntheticLinks, source: this.source.label,
     };
+  }
+
+  /**
+   * R-2: after the code key is rotated, an eID link's identity digest was made with an older key version: its person
+   * confirms the link at the eID once more, and the digest is made again (the identifier itself is never stored).
+   */
+  private needsReconfirm(link: { method: string; nidKeyVersion: number | null }): boolean {
+    return !!this.eid && link.method === 'eid-simulated' && link.nidKeyVersion !== this.keys.codeKeyVersion;
   }
 
   /** Dev and test only (P7-DEC1): links the account to the synthetic record with this synthetic national id. */
@@ -130,7 +143,9 @@ export class HealthBridge {
     if (!this.eid) throw new Problem(404, 'not-found');
     const locale = (body as { locale?: unknown } | undefined)?.locale;
     if (locale !== undefined && (typeof locale !== 'string' || !/^(ar|fr|en)$/.test(locale))) throw new Problem(400, 'invalid-locale');
-    if (await this.repo.linkFor(c.issuer, c.subject)) throw new Problem(409, 'already-linked');
+    // A linked account starts an attempt only to confirm its link again after a key rotation (R-2).
+    const link = await this.repo.linkOf(c.issuer, c.subject);
+    if (link && !this.needsReconfirm(link)) throw new Problem(409, 'already-linked');
     const state = opaque();
     const nonce = opaque();
     const codeVerifier = opaque();
@@ -176,19 +191,24 @@ export class HealthBridge {
     }
     // A keyed digest (the health code key, with its own purpose prefix): never the identifier itself.
     const nidDigest = await this.keys.codeHash(`national-id-link\0${identity.nationalId}`);
+    const nidKeyVersion = this.keys.codeKeyVersion;
+    const eid = { loa: identity.loa, authenticatedAt: identity.authenticatedAt, nidDigest, nidKeyVersion };
     const out = await this.repo.tx(async (q) => {
-      const r = await this.repo.createLink(q, { id: randomUUID(), issuer: c.issuer, subject: c.subject, patient, method: 'eid-simulated',
-        eid: { loa: identity.loa, authenticatedAt: identity.authenticatedAt, nidDigest } });
+      // An account already linked confirms its own link (R-2); it never moves to another record.
+      const mine = await this.repo.linkFor(c.issuer, c.subject, q);
+      const r = mine === null
+        ? await this.repo.createLink(q, { id: randomUUID(), issuer: c.issuer, subject: c.subject, patient, method: 'eid-simulated', eid })
+        : mine === patient ? await this.repo.reconfirmLink(q, { issuer: c.issuer, subject: c.subject, patient, ...eid }) : 'already-linked' as const;
       await this.repo.setLinkOutcome(q, attemptId, r);
       // The record's patient sees the link, and also a refused attempt to link their identity to another account.
       if (r !== 'already-linked') {
-        await this.repo.append(q, { patient, actorKind: 'patient', actorId: c.subject, action: 'account-linked', outcome: r === 'linked' ? 'allowed' : 'refused',
-          reason: r === 'linked' ? 'eid-simulated' : r, requestId });
+        await this.repo.append(q, { patient, actorKind: 'patient', actorId: c.subject, action: 'account-linked', outcome: r === 'record-linked-elsewhere' ? 'refused' : 'allowed',
+          reason: r === 'linked' ? 'eid-simulated' : r === 'reconfirmed' ? 'eid-reconfirmed' : r, requestId });
       }
       return r;
     });
-    if (out !== 'linked') throw new Problem(409, out);
-    return { linked: true, method: 'eid-simulated', loa: identity.loa, authenticatedAt: identity.authenticatedAt.toISOString() };
+    if (out !== 'linked' && out !== 'reconfirmed') throw new Problem(409, out);
+    return { linked: true, method: 'eid-simulated', loa: identity.loa, authenticatedAt: identity.authenticatedAt.toISOString(), ...(out === 'reconfirmed' ? { reconfirmed: true } : {}) };
   }
 
   async practitioner(c: Caller, id: string): Promise<Record<string, unknown>> {
@@ -265,13 +285,13 @@ export class HealthBridge {
   async accessLog(c: Caller, actingUnderMandate: boolean): Promise<Record<string, unknown>> {
     const patient = await this.ownPatient(c, 'accesslog:read', actingUnderMandate);
     const rows = await this.repo.logOf(patient, 500);
-    const chain = await this.repo.verifyLog();
+    const [chain, breaks] = await Promise.all([this.repo.verifyLog(), this.checkBreaks()]);
     const names = new Map<string, string>();
     for (const r of rows) {
       if (r.actor_kind === 'practitioner' && !names.has(r.actor_id)) names.set(r.actor_id, (await this.source.licence(r.actor_id).catch(() => null))?.name ?? r.actor_id);
     }
     return {
-      chainVerified: chain.ok,
+      chainVerified: chain.ok && breaks.valid,
       entries: rows.map((r) => ({
         seq: Number(r.seq), at: r.at.toISOString(), actorKind: r.actor_kind,
         actor: r.actor_kind === 'practitioner' ? { id: r.actor_id, name: names.get(r.actor_id) } : r.actor_kind === 'patient' ? { id: 'you' } : { id: r.actor_kind },
@@ -434,8 +454,9 @@ export class HealthBridge {
     if (justification.length > 1000) throw new Problem(400, 'justification-too-long');
     const now = this.clock.now();
     // An identity check of this clinician at this clinic, unused and unexpired (not distinguished).
-    const patient = await this.repo.identityCheckFor(this.repo.pool, checkId, who.id, who.clinic, now);
-    if (!patient) throw new Problem(404, 'identity-check-not-found');
+    const check = await this.repo.identityCheckAt(this.repo.pool, checkId, who.id, who.clinic, now);
+    if (!check) throw new Problem(404, 'identity-check-not-found');
+    const patient = check.patient;
     const facts = await this.facts(who);
     const d = this.policy.breakGlassDecision({ practitioner: facts, patient, justificationGiven: justification.length >= 20 });
     if (!d.allowed) {
@@ -445,6 +466,16 @@ export class HealthBridge {
         await this.afterRefusal(q, who.id, null);
       });
       throw new Problem(reason === 'justification-required' ? 400 : 403, reason);
+    }
+    // ASVS V2.4.2: no person confirms a patient and writes a justification this fast; logged and counted as a refusal
+    // (anomaly rule refusal-burst). The check stays usable: the clinician sends it again.
+    if (now.getTime() - check.at.getTime() < this.cfg.identityConfirmSeconds * 1000) {
+      await this.repo.tx(async (q) => {
+        await this.repo.append(q, { patient, actorKind: 'practitioner', actorId: who.id, clinic: who.clinic, action: 'emergency-access-opened', purpose: 'ETREAT', outcome: 'refused',
+          reason: 'too-fast', requestId });
+        await this.afterRefusal(q, who.id, null);
+      });
+      throw new Problem(409, 'too-fast');
     }
     const id = randomUUID();
     const jti = randomUUID();
@@ -637,6 +668,43 @@ export class HealthBridge {
     return { id, reviewOutcome: b.outcome, reviewedAt: now.toISOString() };
   }
 
+  /**
+   * R-3: removes the link of a record made to the wrong person (or through a compromised account). Every consent given
+   * through it is revoked; the link is kept in the history with the reason and an encrypted note; the record's patient
+   * sees the removal in their access log and as a notice. The account may then link again, through the eID.
+   */
+  async removeLink(c: Caller, body: unknown, requestId: string | null): Promise<Record<string, unknown>> {
+    this.supervisor(c);
+    const b = (body ?? {}) as { patient?: unknown; reason?: unknown; note?: unknown };
+    if (typeof b.patient !== 'string' || !SOURCE_PATIENT.test(b.patient)) throw new Problem(400, 'patient-required');
+    if (typeof b.reason !== 'string' || !LINK_REMOVAL_REASONS.has(b.reason)) throw new Problem(400, 'invalid-reason');
+    const note = typeof b.note === 'string' ? b.note.trim() : '';
+    if (note.length > 1000) throw new Problem(400, 'note-too-long');
+    if (note.length < 10) throw new Problem(400, 'note-required');
+    const link = await this.repo.linkIdOf(b.patient);
+    if (!link) throw new Problem(404, 'not-linked');
+    const now = this.clock.now();
+    const sealed = await this.keys.seal(note, `patient_link_removed.note:${link}`);
+    const out = await this.repo.tx(async (q) => {
+      const r = await this.repo.removeLink(q, { link, reason: b.reason as string, by: c.subject, note: sealed, requestId, at: now });
+      if (!r) throw new Problem(404, 'not-linked');
+      await this.repo.insertNotice(q, { id: randomUUID(), recipient: 'patient', patient: r.patient, kind: 'link-removed', refId: link, at: now });
+      return r;
+    });
+    // The FHIR Consent copies follow; the revocations already hold (every read checks the bridge's database).
+    await this.syncRevocations().catch(() => 0);
+    return { id: link, patient: out.patient, reason: b.reason, removedAt: now.toISOString(), consentsRevoked: out.revoked };
+  }
+
+  async listLinkRemovals(c: Caller): Promise<Record<string, unknown>> {
+    this.supervisor(c);
+    const rows = await this.repo.removedLinks();
+    return { linkRemovals: await Promise.all(rows.map(async (r) => ({
+      id: r.id, patient: r.source_patient_id, method: r.method, linkedAt: r.linked_at.toISOString(), removedAt: r.removed_at.toISOString(), removedBy: r.removed_by,
+      reason: r.reason, note: await this.keys.open(r.note, `patient_link_removed.note:${r.id}`), consentsRevoked: r.consents_revoked,
+    }))) };
+  }
+
   async supervisorNotices(c: Caller): Promise<Record<string, unknown>> {
     this.supervisor(c);
     const [notices, anomalies] = await Promise.all([this.repo.noticesOfSupervisors(), this.repo.anomalies()]);
@@ -683,21 +751,39 @@ export class HealthBridge {
     return true;
   }
 
-  /** Checks the chain and every signed checkpoint against it. */
-  async verifyLog(): Promise<{ chain: boolean; entries: number; checkpoints: number; checkpointsValid: boolean }> {
-    const chain = await this.repo.verifyLog();
-    const cps = await this.repo.checkpoints();
+  /**
+   * The declared breaks (R-5): each must carry the bridge's signature over what it names. Returns whether all do, and
+   * the checkpoints validly declared broken that still match their declaration.
+   */
+  private async checkBreaks(): Promise<{ valid: boolean; count: number; checkpoints: Set<number> }> {
+    const breaks = await this.repo.logBreaks();
+    let valid = true;
+    const checkpoints = new Set<number>();
+    for (const b of breaks) {
+      let signed = false;
+      try {
+        const p = await this.tokens.verifySigned('civora-log-break+jwt', b.signature);
+        signed = p.id === b.id && p.kind === b.kind && p.seq === b.seq && p.fingerprint === b.fingerprint.toString('hex');
+      } catch {
+        signed = false;
+      }
+      if (!signed) valid = false;
+      else if (b.kind === 'checkpoint' && b.current?.equals(b.fingerprint)) checkpoints.add(b.seq);
+    }
+    return { valid, count: breaks.length, checkpoints };
+  }
+
+  /**
+   * Checks the chain and every signed checkpoint against it (P7-C5). Breaks declared after an incident (R-5) are
+   * passed over, so a later break is still found; a declaration that is not signed by the bridge fails the check.
+   */
+  async verifyLog(): Promise<{ chain: boolean; entries: number; firstBad: number | null; checkpoints: number; checkpointsValid: boolean; declaredBreaks: number }> {
+    const [chain, cps, breaks] = await Promise.all([this.repo.verifyLog(), this.repo.checkpoints(), this.checkBreaks()]);
     let valid = true;
     for (const cp of cps) {
-      try {
-        const p = await this.tokens.verifySigned('civora-log-checkpoint+jwt', cp.signature);
-        const at = await this.repo.hashAt(cp.seq);
-        if (p.seq !== cp.seq || p.hash !== cp.hash.toString('hex') || !at || !at.equals(cp.hash)) valid = false;
-      } catch {
-        valid = false;
-      }
+      if (!(await checkpointValid(this.tokens, cp)) && !breaks.checkpoints.has(cp.seq)) valid = false;
     }
-    return { chain: chain.ok, entries: chain.entries, checkpoints: cps.length, checkpointsValid: valid };
+    return { chain: chain.ok && breaks.valid, entries: chain.entries, firstBad: chain.firstBad, checkpoints: cps.length, checkpointsValid: valid, declaredBreaks: breaks.count };
   }
 
   /** Emergency accesses not reviewed in time: an anomaly and a notice to the supervising authority (P7-SEC2). */

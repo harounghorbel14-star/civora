@@ -99,7 +99,7 @@ routes:
     upstream_id: bridge
   # The supervising authority.
   - id: supervision-reads
-    uris: [/v1/supervision/emergency-accesses, /v1/supervision/notices, /v1/supervision/log-integrity]
+    uris: [/v1/supervision/emergency-accesses, /v1/supervision/notices, /v1/supervision/log-integrity, /v1/supervision/link-removals]
     methods: [GET]
     plugins:
       limit-count: { count: 120, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
@@ -111,6 +111,13 @@ routes:
     vars: [["uri", "~~", "^/v1/supervision/emergency-accesses/[0-9a-f-]{36}/review$"]]
     plugins:
       limit-count: { count: 60, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
+    upstream_id: bridge
+  - id: supervision-link-removal   # runbook R-3: a link between an account and a record removed; rare, logged, notified
+    uri: /v1/supervision/link-removals
+    methods: [POST]
+    plugins:
+      limit-count: { count: 30, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   # The FHIR proxy (scoped tokens). Every method is passed on: the bridge refuses writes and export-like reads and logs

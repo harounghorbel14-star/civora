@@ -10,6 +10,8 @@ import type { KeyService, SigningKeys } from './key-service';
  *   health-field    aes256-gcm96 with key derivation: the context (table.column:row id) derives the key, so a value
  *                   moved to another row or column does not decrypt
  *   health-code     hmac         the patient code's lookup hash, at a pinned key version (rotation: see docs/phase-7/08)
+ * After a rotation of health-field, the rewrap tool (src/tools/rewrap-fields.ts) rewraps the sealed columns with an
+ * AppRole of its own (policy health-rewrap: transit/rewrap/health-field only).
  * Sealed field format: version byte 2, then the Transit ciphertext (`vault:v<n>:...`, UTF-8).
  */
 export interface OpenBaoSettings {
@@ -139,6 +141,25 @@ export class OpenBaoKeys implements KeyService {
     const d = (await this.call('POST', `/v1/${this.s.mount}/decrypt/${this.s.fieldKey}`, { ciphertext, context: b64(context) })).data ?? {};
     if (typeof d.plaintext !== 'string') throw new Error('key service: unexpected plaintext');
     return Buffer.from(d.plaintext, 'base64').toString('utf8');
+  }
+
+  /**
+   * Transit `rewrap`: the ciphertext is decrypted and encrypted again with the latest key version inside OpenBao. The
+   * bridge's own policy does not allow it: the rewrap tool runs with an AppRole that may rewrap and do nothing else.
+   */
+  async rewrap(sealed: Buffer, context: string): Promise<{ sealed: Buffer; from: string; to: string } | null> {
+    if (sealed.length < 12 || sealed[0] !== SEALED_TRANSIT) throw new Error('sealed field: unknown format');
+    const ciphertext = sealed.subarray(1).toString('utf8');
+    const [from] = parseTransit(ciphertext, 'ciphertext');
+    const d = (await this.call('POST', `/v1/${this.s.mount}/rewrap/${this.s.fieldKey}`, { ciphertext, context: b64(context) })).data ?? {};
+    const [to] = parseTransit(d.ciphertext, 'ciphertext');
+    if (to < from) throw new Error('key service: unexpected rewrap');
+    if (to === from) return null;
+    return { sealed: Buffer.concat([Buffer.from([SEALED_TRANSIT]), Buffer.from(d.ciphertext as string, 'utf8')]), from: `transit:v${from}`, to: `transit:v${to}` };
+  }
+
+  get codeKeyVersion(): number {
+    return this.s.codeKeyVersion;
   }
 
   async codeHash(code: string): Promise<string> {

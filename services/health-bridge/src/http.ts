@@ -234,6 +234,12 @@ export function createBridgeServer(d: Deps): Server {
       return d.bridge.reviewEmergency(who, c.match[1]!, await readJson(c.req), reqId(c));
     } },
     { name: 'supervision-notices', method: 'GET', pattern: /^\/v1\/supervision\/notices$/, handler: async (c) => d.bridge.supervisorNotices(await caller(c)) },
+    // R-3: a link made to the wrong person's record is removed by the supervising authority, logged and notified.
+    { name: 'supervision-link-removals', method: 'GET', pattern: /^\/v1\/supervision\/link-removals$/, handler: async (c) => d.bridge.listLinkRemovals(await caller(c)) },
+    { name: 'supervision-link-removal', method: 'POST', pattern: /^\/v1\/supervision\/link-removals$/, status: 201, handler: async (c) => {
+      const who = await caller(c);
+      return d.bridge.removeLink(who, await readJson(c.req), reqId(c));
+    } },
     { name: 'supervision-integrity', method: 'GET', pattern: /^\/v1\/supervision\/log-integrity$/, handler: async (c) => {
       await d.bridge.supervisorNotices(await caller(c)); // the same check: supervisors only
       return d.bridge.verifyLog();

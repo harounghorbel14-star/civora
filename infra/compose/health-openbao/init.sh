@@ -7,6 +7,8 @@
 #       health-signing (ecdsa-p256), health-field (aes256-gcm96, derived), health-code (hmac, 32 bytes).
 #   - AppRole health-bridge: policy health-bridge only; tokens of 1 h (at most 4 h); the role id and secret id are the
 #     dev cell's generated ones (.generated/, mounted read-only here and in the bridge).
+#   - AppRole health-rewrap: policy health-rewrap only (rewrap health-field after a rotation); no secret id issued.
+#   - The bridge's secret id expires after 90 days; policy health-secret-rotator rotates it (a dev-only token is kept).
 set -eu
 export BAO_ADDR="${BAO_ADDR:-http://health-openbao:8200}"
 state=/home/openbao
@@ -38,12 +40,34 @@ for spec in "health-signing type=ecdsa-p256" "health-field type=aes256-gcm96 der
 done
 bao policy write health-bridge /etc/health-openbao/bridge-policy.hcl >/dev/null
 bao auth list -format=json | grep -q '"approle/"' || bao auth enable approle
+# The secret id expires after 90 days (ASVS 5.0 V13.3.4): infra/scripts/health-rotate-secrets.sh approle issues the next.
 bao write auth/approle/role/health-bridge token_policies=health-bridge token_no_default_policy=false token_ttl=1h token_max_ttl=4h \
-  token_type=service bind_secret_id=true secret_id_ttl=0 secret_id_num_uses=0 >/dev/null
+  token_type=service bind_secret_id=true secret_id_ttl=2160h secret_id_num_uses=0 >/dev/null
 bao write auth/approle/role/health-bridge/role-id role_id=@/run/secrets/health-bridge-role-id >/dev/null
 bao write auth/approle/role/health-bridge/custom-secret-id secret_id=@/run/secrets/health-bridge-secret-id >/dev/null
+# The rewrap tool's policy and AppRole (runbook R-2, docs/phase-7/12): rewrap health-field values, nothing else. No
+# secret id is issued here: after a rotation of health-field a custodian issues one, valid for one sign-in within an hour.
+bao policy write health-rewrap - >/dev/null <<'POLICY'
+path "transit/rewrap/health-field" {
+  capabilities = ["update"]
+}
+POLICY
+bao write auth/approle/role/health-rewrap token_policies=health-rewrap token_no_default_policy=false token_ttl=15m token_max_ttl=1h \
+  token_type=service bind_secret_id=true secret_id_ttl=1h secret_id_num_uses=1 >/dev/null
+# The rotation of the bridge's secret id (V13.3.4): issue a new one, list and destroy the old ones; nothing else. In a
+# cell a custodian holds a token with this policy. Dev cell only: one periodic token is kept on this volume, like the
+# recovery share, so that the rotation script can be run and tested here.
+bao policy write health-secret-rotator - >/dev/null <<'POLICY'
+path "auth/approle/role/health-bridge/secret-id" {
+  capabilities = ["update", "list"]
+}
+path "auth/approle/role/health-bridge/secret-id-accessor/destroy" {
+  capabilities = ["update"]
+}
+POLICY
+(umask 077; bao token create -orphan -policy=health-secret-rotator -period=768h -display-name=health-secret-rotator -field=token > "$state/rotator-token")
 # The root token is not kept: revoked, and taken out of the init file (the recovery share remains, dev only).
 bao token revoke -self >/dev/null
 sed -i 's/"root_token": *"[^"]*"/"root_token": "revoked"/' "$state/init.json"
 touch "$state/configured"
-echo "health OpenBao configured: transit keys health-signing, health-field, health-code; AppRole health-bridge; root token revoked"
+echo "health OpenBao configured: transit keys health-signing, health-field, health-code; AppRoles health-bridge, health-rewrap; rotator policy; root token revoked"

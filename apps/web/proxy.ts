@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  * Every page: a fresh nonce for a strict Content Security Policy (scripts and styles only with the nonce), the current
  * path for the language switcher, and a correlation id. Static security headers are in next.config.ts.
  */
-const CLINIC_PATHS = /^\/$|^\/(ar|fr|en)(\/clinic(\/[A-Za-z0-9_-]+)*)?\/?$|^\/auth\/(login|callback)$|^\/csp-report$/;
+const CLINIC_PATHS = /^\/$|^\/(ar|fr|en)(\/clinic(\/[A-Za-z0-9_-]+)*)?\/?$|^\/auth\/(login|callback|logout)$|^\/csp-report$/;
 
 export function proxy(request: NextRequest): NextResponse {
   // Resource isolation (ASVS 5.0 V3.5.8): another site may link to a page (a top-level GET navigation, e.g. the return

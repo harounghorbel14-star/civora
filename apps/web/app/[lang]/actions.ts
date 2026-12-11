@@ -6,7 +6,6 @@ import { redirect as navigate } from 'next/navigation';
 import { sessionCookie } from '@/lib/cookies';
 import { StepUpRequired, type CoreResult } from '@/lib/core';
 import { isLang, LOCALES, type Lang } from '@/lib/locales';
-import { endKeycloakSession } from '@/lib/oidc';
 import type { Session } from '@/lib/session';
 import { config, core, currentSession, loginUrl, store } from '@/server/context';
 
@@ -39,16 +38,6 @@ async function call(s: Session, lang: Lang, page: string, path: string, init: { 
     if (e instanceof StepUpRequired) return 'stepUp';
     throw e;
   }
-}
-
-export async function signOut(form: FormData): Promise<void> {
-  const lang = langOf(form);
-  const jar = await cookies();
-  const c = sessionCookie(config());
-  const s = store().destroy(jar.get(c.name)?.value);
-  if (s) await endKeycloakSession(config(), s.tokens);
-  jar.delete({ name: c.name, path: '/' });
-  redirect(to(lang, '', 'signedOut'));
 }
 
 export async function savePreferences(form: FormData): Promise<void> {

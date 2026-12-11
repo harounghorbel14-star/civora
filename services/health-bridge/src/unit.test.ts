@@ -219,6 +219,8 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
   const macKey = randomBytes(32);
   const calls: { path: string; token: string | null; body: Record<string, unknown> }[] = [];
   let exportable = false;
+  /** The latest version of health-field in the fake (a rotation raises it). */
+  let fieldVersion = 1;
   let expireNext = false;
   let tokenN = 0;
   const ok = (data: unknown): Response => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -244,7 +246,22 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
         const iv = randomBytes(12);
         const c = createCipheriv('aes-256-gcm', derived(body.context), iv);
         const ct = Buffer.concat([iv, c.update(Buffer.from(body.plaintext, 'base64')), c.final(), c.getAuthTag()]);
-        return ok({ data: { ciphertext: `vault:v1:${ct.toString('base64')}` } });
+        return ok({ data: { ciphertext: `vault:v${fieldVersion}:${ct.toString('base64')}` } });
+      }
+      case '/v1/transit/rewrap/health-field': {
+        // Decrypt and encrypt again with the latest version, inside the key service: the plaintext is not returned.
+        const raw = Buffer.from(String(body.ciphertext).split(':')[2]!, 'base64');
+        try {
+          const d = createDecipheriv('aes-256-gcm', derived(body.context), raw.subarray(0, 12));
+          d.setAuthTag(raw.subarray(raw.length - 16));
+          const plain = Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]);
+          const iv = randomBytes(12);
+          const c = createCipheriv('aes-256-gcm', derived(body.context), iv);
+          const ct = Buffer.concat([iv, c.update(plain), c.final(), c.getAuthTag()]);
+          return ok({ data: { ciphertext: `vault:v${fieldVersion}:${ct.toString('base64')}` } });
+        } catch {
+          return new Response('{"errors":["cipher: message authentication failed"]}', { status: 400 });
+        }
       }
       case '/v1/transit/decrypt/health-field': {
         const raw = Buffer.from(String(body.ciphertext).split(':')[2]!, 'base64');
@@ -286,6 +303,27 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
     await assert.rejects(keys.open(sealed, 'break_glass_event.justification:2'), KeyServiceError);
     await assert.rejects(keys.open(sealFieldLocal(), 'break_glass_event.justification:1'), /unknown format/);
   });
+  it('rewraps a sealed value to the latest field-key version without returning the plaintext (runbook R-2)', async () => {
+    const ctx = 'break_glass_event.justification:rw-1';
+    const v1 = await keys.seal('Synthetic justification', ctx);
+    assert.equal(await keys.rewrap(v1, ctx), null);
+    fieldVersion = 2;
+    try {
+      const r = await keys.rewrap(v1, ctx);
+      assert.ok(r);
+      assert.deepEqual([r.from, r.to, r.sealed[0]], ['transit:v1', 'transit:v2', 2]);
+      assert.match(r.sealed.subarray(1).toString(), /^vault:v2:/);
+      assert.equal(await keys.open(r.sealed, ctx), 'Synthetic justification');
+      assert.equal(await keys.rewrap(r.sealed, ctx), null);
+      // The context still binds: a value rewrapped under another row's context fails.
+      await assert.rejects(keys.rewrap(v1, 'break_glass_event.justification:rw-2'), KeyServiceError);
+      const call = calls.filter((c) => c.path === '/v1/transit/rewrap/health-field').at(-1)!;
+      assert.deepEqual(Object.keys(call.body).sort(), ['ciphertext', 'context']);
+    } finally {
+      fieldVersion = 1;
+    }
+    assert.equal(keys.codeKeyVersion, 1);
+  });
   it('hashes the patient code deterministically at the pinned version', async () => {
     const a = await keys.codeHash('ABCDEFGH23');
     assert.match(a, /^[0-9a-f]{64}$/);
@@ -317,6 +355,24 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
 });
 
 describe('key service with local files (tests only)', () => {
+  it('opens values of earlier field keys and rewraps them to the current one; code keys differ by version', async () => {
+    const sk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
+    const oldKey = randomBytes(32);
+    const newKey = randomBytes(32);
+    const before = new LocalKeys(sk, 'k1', oldKey);
+    const sealed = await before.seal('Synthetic note', 'patient_link_removed.note:1');
+    const during = new LocalKeys(sk, 'k1', newKey, { previousFieldKeys: [oldKey] });
+    assert.equal(await during.open(sealed, 'patient_link_removed.note:1'), 'Synthetic note');
+    const r = await during.rewrap(sealed, 'patient_link_removed.note:1');
+    assert.ok(r && /^local:[0-9a-f]{12}$/.test(r.from) && /^local:[0-9a-f]{12}$/.test(r.to) && r.from !== r.to);
+    assert.equal(await during.rewrap(r.sealed, 'patient_link_removed.note:1'), null);
+    assert.equal(await new LocalKeys(sk, 'k1', newKey).open(r.sealed, 'patient_link_removed.note:1'), 'Synthetic note');
+    await assert.rejects(new LocalKeys(sk, 'k1', newKey).open(sealed, 'patient_link_removed.note:1'));
+    await assert.rejects(during.rewrap(sealed, 'patient_link_removed.note:2'));
+    const v2 = new LocalKeys(sk, 'k1', oldKey, { codeKeyVersion: 2 });
+    assert.equal(v2.codeKeyVersion, 2);
+    assert.notEqual(await v2.codeHash('ABCDEFGH23'), await before.codeHash('ABCDEFGH23'));
+  });
   it('hashes codes with a key derived from the field key, not the field key itself', async () => {
     const fk = randomBytes(32);
     const k = new LocalKeys(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, 'k1', fk);
@@ -341,6 +397,7 @@ describe('rate limits and the gateway (S7-5)', () => {
     assert.equal(limitClass('fhir-search'), 'fhir');
     assert.equal(limitClass('consent-revoke'), 'consent-change');
     assert.equal(limitClass('me'), 'default');
+    assert.equal(limitClass('supervision-link-removal'), 'supervision-review');
   });
   it('serves nothing but the probes without the gateway\'s header; with it, the request goes on', async () => {
     const secret = 'gw-'.repeat(12);

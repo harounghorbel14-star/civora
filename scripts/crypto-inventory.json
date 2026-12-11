@@ -1,0 +1,187 @@
+{
+  "description": "Cryptographic inventory of the health bridge and the web app (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
+  "entries": [
+    {
+      "primitive": "cipher",
+      "algorithm": "aes-256-gcm",
+      "purpose": "Local field encryption in dev and test (LocalKeys): justification, review note, link-removal note; OpenBao Transit health-field in a cell",
+      "files": [
+        "services/health-bridge/src/field-crypto.ts"
+      ]
+    },
+    {
+      "primitive": "constant-time",
+      "algorithm": "timingSafeEqual",
+      "purpose": "Comparing the gateway secret (on SHA-256 digests) and the simulated record source secret without timing leaks",
+      "files": [
+        "services/health-bridge/src/http.ts",
+        "services/health-bridge/src/source/simulated-source.ts"
+      ]
+    },
+    {
+      "primitive": "hash",
+      "algorithm": "sha256",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids",
+      "files": [
+        "apps/web/lib/core.ts",
+        "apps/web/lib/oidc.ts",
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/health-bridge/src/bridge.ts",
+        "services/health-bridge/src/http.ts",
+        "services/health-bridge/src/keys/key-service.ts",
+        "services/health-bridge/src/tools/provision-medplum.ts"
+      ]
+    },
+    {
+      "primitive": "jws",
+      "algorithm": "ES256",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID",
+      "files": [
+        "apps/web/lib/oidc.ts",
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/health-bridge/src/auth/eid.ts",
+        "services/health-bridge/src/auth/keycloak.ts",
+        "services/health-bridge/src/auth/own-tokens.ts",
+        "services/health-bridge/src/keys/key-service.ts",
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "jws",
+      "algorithm": "ES384",
+      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys)",
+      "files": [
+        "services/health-bridge/src/auth/dpop.ts"
+      ]
+    },
+    {
+      "primitive": "jws",
+      "algorithm": "EdDSA",
+      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys)",
+      "files": [
+        "services/health-bridge/src/auth/dpop.ts"
+      ]
+    },
+    {
+      "primitive": "jws",
+      "algorithm": "PS256",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only)",
+      "files": [
+        "apps/web/lib/oidc.ts",
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/health-bridge/src/auth/eid.ts",
+        "services/health-bridge/src/auth/keycloak.ts"
+      ]
+    },
+    {
+      "primitive": "jws",
+      "algorithm": "RS256",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default)",
+      "files": [
+        "apps/web/lib/oidc.ts",
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/health-bridge/src/auth/eid.ts",
+        "services/health-bridge/src/auth/keycloak.ts"
+      ]
+    },
+    {
+      "primitive": "kdf",
+      "algorithm": "sha256",
+      "purpose": "HKDF-SHA-256: per-row field keys and the patient-code key from the local master key (dev and test)",
+      "files": [
+        "services/health-bridge/src/keys/key-service.ts"
+      ]
+    },
+    {
+      "primitive": "key-generation",
+      "algorithm": "ES256",
+      "purpose": "The web app’s DPoP key pair per session (P-256)",
+      "files": [
+        "apps/web/lib/oidc.ts"
+      ]
+    },
+    {
+      "primitive": "mac",
+      "algorithm": "sha256",
+      "purpose": "HMAC-SHA-256 for patient codes and national-id digests (local keys in dev and test; OpenBao health-code in a cell)",
+      "files": [
+        "services/health-bridge/src/keys/key-service.ts"
+      ]
+    },
+    {
+      "primitive": "openbao-transit",
+      "algorithm": "decrypt",
+      "purpose": "Opening sealed fields with OpenBao Transit health-field (derived keys, the row as context)",
+      "files": [
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "openbao-transit",
+      "algorithm": "encrypt",
+      "purpose": "Sealing fields with OpenBao Transit health-field (AES-256-GCM96, derived keys)",
+      "files": [
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "openbao-transit",
+      "algorithm": "hmac",
+      "purpose": "Patient codes and national-id digests with OpenBao Transit health-code (HMAC-SHA-256, pinned version)",
+      "files": [
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "openbao-transit",
+      "algorithm": "rewrap",
+      "purpose": "Runbook R-2: rewrapping sealed fields to the current health-field version (AppRole health-rewrap)",
+      "files": [
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "openbao-transit",
+      "algorithm": "sign",
+      "purpose": "ES256 signatures with OpenBao Transit health-signing (key never leaves OpenBao)",
+      "files": [
+        "services/health-bridge/src/keys/openbao.ts"
+      ]
+    },
+    {
+      "primitive": "random",
+      "algorithm": "randomBytes",
+      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password",
+      "files": [
+        "apps/web/app/auth/callback/route.ts",
+        "apps/web/lib/oidc.ts",
+        "apps/web/lib/session.ts",
+        "services/health-bridge/src/bridge.ts",
+        "services/health-bridge/src/field-crypto.ts",
+        "services/health-bridge/src/tools/provision-medplum.ts"
+      ]
+    },
+    {
+      "primitive": "random",
+      "algorithm": "randomInt",
+      "purpose": "Patient codes shown once (unbiased choice from a 32-character alphabet)",
+      "files": [
+        "services/health-bridge/src/bridge.ts"
+      ]
+    },
+    {
+      "primitive": "random",
+      "algorithm": "randomUUID",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces",
+      "files": [
+        "apps/web/lib/oidc.ts",
+        "apps/web/proxy.ts",
+        "apps/web/server/context.ts",
+        "services/health-bridge/src/bridge.ts",
+        "services/health-bridge/src/fhir/store.ts",
+        "services/health-bridge/src/http.ts",
+        "services/health-bridge/src/maintenance.ts"
+      ]
+    }
+  ]
+}

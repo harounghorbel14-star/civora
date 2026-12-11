@@ -59,6 +59,7 @@ so an invalid token counts for nobody and a refused request does nothing. An ans
 | `consent-change` | 20 in 10 minutes | |
 | `link` | 10 an hour | linking an account to the record source (synthetic link and the eID link, [09](09-verified-link-identity-check-and-privacy-notice.md) §1) |
 | `supervision-review` | 60 in 10 minutes | |
+| `supervision-link-removal` | 30 in 10 minutes | removing a link between an account and a record (runbook R-3, [12](12-runbook-gaps-and-asvs-close-out.md) §1) |
 | other routes | 300 a minute | |
 
 The counters are in each replica's memory: with two replicas a person can reach at most twice a limit. That bound is
@@ -84,7 +85,7 @@ The bridge's keys are in an OpenBao of the health cluster, never the core's (P7-
 | Transit key | Type | Use |
 |---|---|---|
 | `health-signing` | ecdsa-p256, not exportable, no plaintext backup | receipts, scoped tokens, log checkpoints; key id `health-signing-v<version>` |
-| `health-field` | aes256-gcm96 with key derivation | the two free-text fields; the context (`table.column:row id`) derives the key, so a value moved to another row or column does not decrypt |
+| `health-field` | aes256-gcm96 with key derivation | the free-text fields (justification, review note, link-removal note); the context (`table.column:row id`) derives the key, so a value moved to another row or column does not decrypt |
 | `health-code` | hmac | the patient code's lookup hash (privacy finding PR-6): the code is never stored in clear |
 
 **The bridge's access.** AppRole `health-bridge`; tokens of 1 hour, at most 4. Its policy
@@ -92,6 +93,15 @@ The bridge's keys are in an OpenBao of the health cluster, never the core's (P7-
 encrypting and decrypting with the field key, and the HMAC: no export, no backup, no rotation, no key configuration, no
 other key or mount. `keys.live.test.ts` checks every refusal against a running OpenBao. The bridge refuses to use a
 signing key that is exportable or of another type.
+
+**Other AppRoles and tokens** (added 11 Dec 2026, [12](12-runbook-gaps-and-asvs-close-out.md)):
+
+- The `health-bridge` secret id **expires after 90 days** (`secret_id_ttl=2160h`, ASVS V13.3.4).
+- `health-rewrap` may only call `transit/rewrap/health-field`. Its tokens last 15 minutes. It has no standing secret
+  id: a custodian issues one for a single run of `rewrap-fields` after a rotation.
+- Policy `health-secret-rotator` may create, list and destroy secret ids of the `health-bridge` role, and nothing
+  else. A custodian holds a token with it to run `health-rotate-secrets.sh approle`. In the dev cell, `init.sh` keeps
+  one periodic token on its own volume so that the script can be run there.
 
 **Initialisation.** In the dev cell, `init.sh` creates the keys, the policy and the AppRole, then revokes the root token.
 In a cell the same steps are done once by the health key custodians after the first sync, with M-of-N unseal shares
@@ -103,11 +113,15 @@ until an HSM or KMS seal exists in the cell (ADR-012). The dev cell's static uns
   (cache of 60 s) and signs with the newest version; older versions stay in the published key set, so receipts and
   tokens signed before stay verifiable. A token naming a key id the bridge has not seen makes it read the list at once.
 - **Field key.** Rotating `health-field` changes the key for new values; old values still decrypt (Transit keeps
-  the versions). Re-encrypting old values (`rewrap`) is not built and not needed while the data is synthetic.
+  the versions). `rewrap-fields` then moves every old value to the new version through Transit `rewrap`, without the
+  values leaving OpenBao in clear, and records each change; after it, `min_decryption_version` can retire the old
+  version ([12](12-runbook-gaps-and-asvs-close-out.md) §3). Tested against local keys and a fake Transit; the live
+  drill belongs to the key ceremony.
 - **Code key.** The lookup hash uses a pinned key version (`HEALTH_CODE_KEY_VERSION`, chart value
   `bridge.codeKeyVersion`). Moving to a new version makes the codes already given to clinics unusable: the consents
   stay listed, revocable and in the log, and a patient gives a new consent for a new code. So this key is rotated only
-  on suspected compromise, or at an announced moment.
+  on suspected compromise, or at an announced moment. eID links record their code-key version; after a change the
+  patient is asked to confirm through the eID, which recomputes the national-id digest ([12](12-runbook-gaps-and-asvs-close-out.md) §4).
 
 ## 4. Monitoring (S7-8)
 
@@ -305,4 +319,4 @@ data is involved.
 | Client certificates per client system at the gateway (§2.3) | Engineering, once the cell PKI and the clinics' onboarding exist |
 | The supervising authority's tenant (Q7-6) and an authorised record source (ADR-028, counsel's opinion on Q1(d)/Q9) | Founder; counsel |
 | The new HIGH finding in the Medplum image's C library (`CVE-2026-136270`, §6): move to a fixed release, or assess and record an exception | Security lead; engineering moves the pin |
-| Drills of the security runbooks ([11](11-health-security-runbooks.md)), including a pg-health restore (R-6); the gaps they name (an unlink action, a new access-log chain after a break, rewrap of the field key, automatic rotation of the 90-day secrets) | Engineering builds the gaps; the security lead runs the drills |
+| Drills of the security runbooks ([11](11-health-security-runbooks.md)), including a pg-health restore (R-6); the gaps they named are built ([12](12-runbook-gaps-and-asvs-close-out.md)) except the R-6 re-import | The security lead runs the drills |

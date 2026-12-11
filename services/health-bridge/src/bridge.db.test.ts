@@ -13,10 +13,13 @@ import { Client, Pool } from 'pg';
 import { SimulatedEid } from './auth/eid';
 import { KeycloakVerifier } from './auth/keycloak';
 import { OwnTokens } from './auth/own-tokens';
-import { HealthBridge } from './bridge';
+import type { Caller } from './auth/keycloak';
+import { HealthBridge, Problem } from './bridge';
 import type { BridgeConfig } from './config';
 import { Repository } from './db/repository';
 import { keyService } from './keys';
+import { LocalKeys } from './keys/key-service';
+import { declareLogBreak, rewrapFields } from './maintenance';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
 import { LIMITS, RateLimiter } from './rate-limit';
@@ -89,6 +92,10 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   let base = '';
   let tmp = '';
   let bridge: HealthBridge;
+  let cfg: BridgeConfig;
+  let repo: Repository;
+  let tokens: OwnTokens;
+  let eid: SimulatedEid;
   let kcKey: CryptoKey;
   let dpopKey: { privateKey: CryptoKey; jwk: JWK; jkt: string };
   let ownJwks: { keys: JWK[] };
@@ -199,20 +206,20 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     const secret = randomBytes(24).toString('hex');
     source = await startSimulatedSource(0, secret, '127.0.0.1');
     const sourceUrl = `http://127.0.0.1:${(source.address() as AddressInfo).port}`;
-    const cfg: BridgeConfig = {
+    cfg = {
       env: 'test', port: 0, metricsPort: 0, databaseUrl: u.toString(), issuers: { citizens: ISS_C, staff: ISS_S }, jwksUrls: {}, localJwksFile: join(tmp, 'jwks.json'),
       audience: 'civora-health', publicUrls: [], dpopRequiredClients: new Set(['civora-clinic']), selfIssuer: 'http://health.test',
       keys: { kind: 'files', signingKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, signingKeyId: 'health-test', fieldKey: randomBytes(32) }, sourceUrl, sourceSecret: secret,
-      medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,
+      medplum: null, supervisorTenant: SUPERVISOR_TENANT, stepUpMaxAge: 300, emergencyMinutes: 30, identityConfirmSeconds: 0, tokenMinutes: 15, reviewHours: 72, syntheticLinks: true, gatewaySecret: null,
       eid: { issuer: EID_ISS, internalUrl: null, clientId: 'civora-health-eid', clientSecret: EID_SECRET, redirectUri: 'http://app.test/health/eid/callback', maxAuthAgeSeconds: 600 },
     };
     const e = await generateKeyPair('ES256', { extractable: true });
     eidKey = e.privateKey;
     eidJwks = { keys: [{ ...(await exportJWK(e.publicKey)), kid: 'eid-test', alg: 'ES256', use: 'sig' }] };
-    const eid = new SimulatedEid(cfg.eid!, { keys: createLocalJWKSet(eidJwks), fetch: eidFetch, now: () => clock.now().getTime() });
-    const repo = new Repository(pool);
+    eid = new SimulatedEid(cfg.eid!, { keys: createLocalJWKSet(eidJwks), fetch: eidFetch, now: () => clock.now().getTime() });
+    repo = new Repository(pool);
     const keys = keyService(cfg.keys);
-    const tokens = new OwnTokens(keys, cfg.selfIssuer);
+    tokens = new OwnTokens(keys, cfg.selfIssuer);
     ownJwks = await tokens.jwks();
     bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock, eid);
     // This suite tests the bridge's rules, with many emergency accesses by one clinician in a few seconds: the per-person
@@ -521,7 +528,14 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal((await open(DR_LEILA, { identityCheckId: randomUUID(), justification })).body.code, 'identity-check-not-found');
     assert.equal((await open(DR_KARIM, { identityCheckId: checkId, justification })).body.code, 'identity-check-not-found');
     assert.equal((await open(DR_LEILA, { identityCheckId: checkId, justification: 'urgent' })).body.code, 'justification-required');
+    // ASVS V2.4.2: too soon after the look-up for a person; refused and logged, and the check can still be used.
+    cfg.identityConfirmSeconds = 2;
+    const fast = await open(DR_LEILA, { identityCheckId: checkId, justification });
+    assert.deepEqual([fast.status, fast.body.code], [409, 'too-fast']);
+    assert.equal((await pool.query(`select count(*)::int n from health.access_log where source_patient_id = 'sim-99000002' and reason = 'too-fast'`)).rows[0].n, 1);
+    await new Promise((res) => setTimeout(res, 2100));
     const r = await open(DR_LEILA, { identityCheckId: checkId, justification });
+    cfg.identityConfirmSeconds = 0;
     assert.equal(r.status, 201);
     // One check opens one emergency access.
     assert.equal((await open(DR_LEILA, { identityCheckId: checkId, justification })).body.code, 'identity-check-not-found');
@@ -687,6 +701,138 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     }
   });
 
+  it('R-3: the supervising authority removes a link made to the wrong record; its consents end, the patient sees it', async () => {
+    const WRONG = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };
+    const tw = await kc(WRONG);
+    assert.equal((await call('POST', '/v1/health/link', { token: tw, body: { nationalId: '99000004' } })).status, 201);
+    const c = await call('POST', '/v1/health/consents', { token: tw, body: { practitionerId: 'PR-99000101', resourceTypes: ['AllergyIntolerance'], hours: 2 } });
+    assert.equal(c.status, 201);
+    const req = await call('POST', '/v1/health/access-requests', { token: await kc(DR_KARIM), body: { patientCode: c.body.patientCode } });
+    assert.equal(req.status, 201);
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000004', { token: req.body.access_token })).status, 200);
+    const sup = await kc(SUPERVISOR);
+    const path = '/v1/supervision/link-removals';
+    const note = 'The account holder is not the patient of this record (synthetic incident INC-T-1).';
+    // The supervising authority only; a reason from the list and a note are required.
+    assert.equal((await call('POST', path, { token: await kc(OTHER_SUPERVISOR), body: { patient: 'sim-99000004', reason: 'wrong-person', note } })).status, 403);
+    assert.equal((await call('POST', path, { token: tw, body: { patient: 'sim-99000004', reason: 'wrong-person', note } })).status, 403);
+    assert.equal((await call('POST', path, { token: sup, body: { patient: 'sim-99000004', reason: 'mistake', note } })).body.code, 'invalid-reason');
+    assert.equal((await call('POST', path, { token: sup, body: { patient: 'sim-99000004', reason: 'wrong-person' } })).body.code, 'note-required');
+    assert.equal((await call('POST', path, { token: sup, body: { patient: '../x', reason: 'wrong-person', note } })).body.code, 'patient-required');
+    assert.equal((await call('POST', path, { token: sup, body: { patient: 'sim-99009999', reason: 'wrong-person', note } })).body.code, 'not-linked');
+    // Neither the bridge's database role nor the owner outside the function removes or moves a link.
+    await assert.rejects(app.query(`delete from health.patient_link where source_patient_id = 'sim-99000004'`), /permission denied/);
+    await assert.rejects(app.query(`update health.patient_link set source_patient_id = 'sim-99000005' where source_patient_id = 'sim-99000004'`), /permission denied/);
+    await assert.rejects(owner.query(`delete from health.patient_link where source_patient_id = 'sim-99000004'`), /only through health.remove_patient_link/);
+    const ok = await call('POST', path, { token: sup, body: { patient: 'sim-99000004', reason: 'wrong-person', note } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.consentsRevoked, 1);
+    assert.equal((await call('POST', path, { token: sup, body: { patient: 'sim-99000004', reason: 'wrong-person', note } })).body.code, 'not-linked');
+    // The account is no longer linked; the consent given through it is revoked and the clinic's token reads nothing.
+    assert.equal((await call('GET', '/v1/health/me', { token: tw })).body.linked, false);
+    assert.equal((await call('GET', '/fhir/R4/AllergyIntolerance?patient=sim-99000004', { token: req.body.access_token })).status, 403);
+    const grant = (await owner.query('select revoked_at, fhir_inactive_at from health.access_grant where id = $1', [c.body.id])).rows[0];
+    assert.ok(grant.revoked_at && grant.fhir_inactive_at);
+    // A consent needs a linked account, in the database too.
+    await assert.rejects(app.query(`insert into health.access_grant (id, source_patient_id, practitioner_id, purpose, resource_types, valid_from, valid_until, patient_code_hash, receipt)
+                                    values ($1, 'sim-99000004', 'PR-99000101', 'TREAT', array['Condition'], now(), now() + interval '1 hour', repeat('a', 64), 'x')`, [randomUUID()]),
+    /no account is linked/);
+    // The history keeps the link, the reason and the note, encrypted; the supervising authority reads it back.
+    const row = (await owner.query(`select reason, note, consents_revoked, removed_by from health.patient_link_removed where source_patient_id = 'sim-99000004'`)).rows[0];
+    assert.deepEqual([row.reason, row.consents_revoked, row.removed_by], ['wrong-person', 1, SUPERVISOR.sub]);
+    assert.ok(!(row.note as Buffer).toString('utf8').includes('account holder'));
+    await assert.rejects(owner.query(`update health.patient_link_removed set reason = 'other'`), /append-only/);
+    const list = await call('GET', path, { token: sup });
+    assert.equal(list.body.linkRemovals.find((x: { patient: string }) => x.patient === 'sim-99000004').note, note);
+    assert.equal((await call('GET', path, { token: await kc(DR_KARIM) })).status, 403);
+    // The record's own patient links through the eID and sees the removal in their log and as a notice.
+    const tr = await kc({ realm: 'citizens', sub: `cit-${randomUUID()}` });
+    const s = await call('POST', '/v1/health/link/eid', { token: tr, body: {} });
+    assert.equal((await call('POST', `/v1/health/link/eid/${s.body.id}:complete`, { token: tr, body: eidAuthenticate(s.body.authorizationUrl, '99000004') })).status, 200);
+    const log = (await call('GET', '/v1/health/access-log', { token: tr })).body;
+    assert.equal(log.chainVerified, true);
+    assert.ok((log.entries as { action: string; actorKind: string; reason: string; count: number }[])
+      .some((x) => x.action === 'account-unlinked' && x.actorKind === 'supervisor' && x.reason === 'wrong-person' && x.count === 1));
+    assert.ok(((await call('GET', '/v1/health/notices', { token: tr })).body.notices as { kind: string }[]).some((n) => n.kind === 'link-removed'));
+    // The removed account sees nothing of the record any more.
+    assert.equal((await call('GET', '/v1/health/access-log', { token: tw })).body.code, 'no-linked-record');
+  });
+
+  it('R-2: after the code key is rotated, an eID link is confirmed again at the eID and its digest made with the new key', async () => {
+    const P5 = { realm: 'citizens' as const, sub: `cit-${randomUUID()}` };
+    const t5 = await kc(P5);
+    const s = await call('POST', '/v1/health/link/eid', { token: t5, body: {} });
+    assert.equal((await call('POST', `/v1/health/link/eid/${s.body.id}:complete`, { token: t5, body: eidAuthenticate(s.body.authorizationUrl, '99000005') })).status, 200);
+    const digest = async (): Promise<{ nid_digest: string; nid_key_version: number }> =>
+      (await owner.query(`select nid_digest, nid_key_version from health.patient_link where source_patient_id = 'sim-99000005'`)).rows[0];
+    const before = await digest();
+    assert.equal(before.nid_key_version, 1);
+    assert.equal((await call('GET', '/v1/health/me', { token: t5 })).body.link.reconfirm, false);
+    // The same bridge after the rotation (HEALTH_CODE_KEY_VERSION=2).
+    const k = cfg.keys as Extract<BridgeConfig['keys'], { kind: 'files' }>;
+    const v2 = new LocalKeys(k.signingKey, k.signingKeyId, k.fieldKey, { codeKeyVersion: 2 });
+    const rotated = new HealthBridge(cfg, repo, new HttpRecordSource(cfg.sourceUrl, cfg.sourceSecret), store, HealthPolicyEngine.load(), tokens, v2, clock, eid);
+    const who: Caller = { realm: 'citizens', issuer: ISS_C, subject: P5.sub, tenantId: null, roles: [], practitionerId: null, authTime: Math.floor(Date.now() / 1000), acr: '1',
+      jkt: null, clientId: 'civora-test' };
+    assert.equal(((await rotated.me(who)).link as { reconfirm: boolean }).reconfirm, true);
+    // Another person's identity does not move the link.
+    const a1 = await rotated.startEidLink(who, {}) as { id: string; authorizationUrl: string };
+    await assert.rejects(rotated.completeEidLink(who, a1.id, eidAuthenticate(a1.authorizationUrl, '99000001'), null), (e: unknown) => e instanceof Problem && e.code === 'already-linked');
+    assert.deepEqual(await digest(), before);
+    const a2 = await rotated.startEidLink(who, {}) as { id: string; authorizationUrl: string };
+    const out = await rotated.completeEidLink(who, a2.id, eidAuthenticate(a2.authorizationUrl, '99000005'), null);
+    assert.equal(out.reconfirmed, true);
+    const after = await digest();
+    assert.equal(after.nid_key_version, 2);
+    assert.notEqual(after.nid_digest, before.nid_digest);
+    assert.equal(after.nid_digest, await v2.codeHash('national-id-link\u0000' + '99000005'));
+    assert.equal(((await rotated.me(who)).link as { reconfirm: boolean }).reconfirm, false);
+    await assert.rejects(rotated.startEidLink(who, {}), (e: unknown) => e instanceof Problem && e.code === 'already-linked');
+    const log = (await owner.query(`select reason from health.access_log where source_patient_id = 'sim-99000005' and action = 'account-linked' order by seq`)).rows.map((r) => r.reason);
+    assert.deepEqual(log, ['eid-simulated', 'eid-reconfirmed']);
+    // The bridge's role may change the identity fields of an eID link only.
+    await assert.rejects(app.query(`update health.patient_link set subject = 'someone-else' where source_patient_id = 'sim-99000005'`), /permission denied/);
+    await assert.rejects(app.query(`update health.patient_link set loa = 'high' where source_patient_id = 'sim-99000001'`), /confirmed again through the eID/);
+  });
+
+  it('R-2: after a rotation of the field key, every sealed value is rewrapped by the owner-only function, and only that changes', async () => {
+    const k = cfg.keys as Extract<BridgeConfig['keys'], { kind: 'files' }>;
+    const newKey = randomBytes(32);
+    const rotated = new LocalKeys(k.signingKey, k.signingKeyId, newKey, { previousFieldKeys: [k.fieldKey] });
+    const sealed = async (): Promise<{ field: string; id: string; v: Buffer }[]> => (await owner.query(`
+      select 'break_glass_event.justification' as field, id, justification as v from health.break_glass_event
+      union all select 'break_glass_event.review_note', id, review_note from health.break_glass_event where review_note is not null
+      union all select 'patient_link_removed.note', id, note from health.patient_link_removed`)).rows;
+    const before = await sealed();
+    assert.ok(before.length >= 5 && before.some((x) => x.field === 'break_glass_event.review_note') && before.some((x) => x.field === 'patient_link_removed.note'));
+    // The bridge's role may not rewrap.
+    await assert.rejects(app.query(`select health.rewrap_sealed('break_glass_event.justification', $1, '\\x00', '\\x01', 'a', 'b')`, [emergency.id]), /permission denied/);
+    const first = await rewrapFields(owner, rotated);
+    assert.deepEqual(first, { checked: before.length, rewrapped: before.length, skipped: 0 });
+    // Every value now opens with the new key alone, to the same text, and no longer with the old one.
+    const newOnly = new LocalKeys(k.signingKey, k.signingKeyId, newKey);
+    const oldOnly = new LocalKeys(k.signingKey, k.signingKeyId, k.fieldKey);
+    for (const x of await sealed()) {
+      const was = before.find((b) => b.field === x.field && b.id === x.id)!;
+      assert.equal(await newOnly.open(x.v, `${x.field}:${x.id}`), await oldOnly.open(was.v, `${x.field}:${x.id}`));
+      await assert.rejects(oldOnly.open(x.v, `${x.field}:${x.id}`));
+    }
+    assert.equal((await owner.query('select count(*)::int n from health.field_rewrap')).rows[0].n, before.length);
+    // A second run has nothing to do.
+    assert.deepEqual(await rewrapFields(owner, rotated), { checked: before.length, rewrapped: 0, skipped: 0 });
+    // Outside the function the owner still cannot change a sealed value; the function swaps only the value it read.
+    await assert.rejects(owner.query(`update health.break_glass_event set justification = justification || '\\x00'::bytea where id = $1`, [emergency.id]), /only reviewed, once/);
+    await assert.rejects(owner.query(`update health.patient_link_removed set note = note || '\\x00'::bytea`), /append-only/);
+    assert.equal((await owner.query(`select health.rewrap_sealed('break_glass_event.justification', $1, '\\x0001', '\\x0002', 'a', 'b') as ok`, [emergency.id])).rows[0].ok, false);
+    await assert.rejects(owner.query(`select health.rewrap_sealed('access_grant.receipt', $1, '\\x0001', '\\x0002', 'a', 'b')`, [emergency.id]), /unknown field/);
+    await assert.rejects(owner.query(`update health.field_rewrap set to_key = 'x'`), /append-only/);
+    // Back to the bridge's key (a second rotation), so that the rest of the suite reads with it.
+    const back = await rewrapFields(owner, new LocalKeys(k.signingKey, k.signingKeyId, k.fieldKey, { previousFieldKeys: [newKey] }));
+    assert.equal(back.rewrapped, before.length);
+    const list = await call('GET', '/v1/supervision/emergency-accesses?filter=all', { token: await kc(SUPERVISOR) });
+    assert.equal(list.status, 200);
+  });
+
   it('P7-C5: signed checkpoints detect a rewritten chain', async () => {
     assert.equal(await bridge.checkpoint(), true);
     assert.equal(await bridge.checkpoint(), false);
@@ -714,6 +860,57 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(log.status, 200);
   });
 
+  it('R-5: a declared break is passed over and a later one is still found; a declaration needs the owner and the bridge\'s key', async () => {
+    const incident = 'INC-T-5';
+    const by = 'incident lead (synthetic)';
+    // The previous test left a checkpoint that no longer matches the rewritten chain.
+    const bad = (await owner.query('select c.seq from health.log_checkpoint c join health.access_log l on l.seq = c.seq where l.hash <> c.hash')).rows.map((r) => Number(r.seq));
+    assert.equal(bad.length, 1);
+    await assert.rejects(declareLogBreak(owner, tokens, { kind: 'entry', reason: 'Rewritten by the owner in a test.', incident, by }), /the chain verifies/);
+    await declareLogBreak(owner, tokens, { kind: 'checkpoint', seq: bad[0], reason: 'Chain rewritten by the owner in a test (synthetic).', incident, by });
+    let v = await bridge.verifyLog();
+    assert.deepEqual([v.chain, v.checkpointsValid, v.declaredBreaks], [true, true, 1]);
+    // A valid checkpoint cannot be declared broken (a new entry first, so that the head moves).
+    assert.equal((await call('POST', '/v1/health/consents', { token: await kc(P1), body: { practitionerId: 'PR-99000102', resourceTypes: ['Condition'], hours: 1 } })).status, 201);
+    assert.equal(await bridge.checkpoint(), true);
+    const good = Number((await owner.query('select max(seq) as s from health.log_checkpoint')).rows[0].s);
+    await assert.rejects(declareLogBreak(owner, tokens, { kind: 'checkpoint', seq: good, reason: 'Not broken at all, in a test.', incident, by }), /verifies/);
+    // An entry is changed: the chain fails at it until the break is declared; the evidence stays as it is.
+    const tamper = async (seq: number): Promise<void> => {
+      await owner.query('alter table health.access_log disable trigger access_log_append_only');
+      await owner.query(`update health.access_log set reason = 'tampered' where seq = $1`, [seq]);
+      await owner.query('alter table health.access_log enable trigger access_log_append_only');
+    };
+    const head = Number((await owner.query('select max(seq) as s from health.access_log')).rows[0].s);
+    await tamper(head - 6);
+    v = await bridge.verifyLog();
+    assert.deepEqual([v.chain, v.firstBad], [false, head - 6]);
+    assert.equal((await call('GET', '/v1/supervision/log-integrity', { token: await kc(SUPERVISOR) })).body.firstBad, head - 6);
+    // The bridge's database role cannot declare; an entry that follows from the one before it cannot be declared.
+    await assert.rejects(app.query(`select health.declare_log_break($1, 'entry', 1, 'a reason of length', 'x', 'y', '\\x00', 'z')`, [randomUUID()]), /permission denied/);
+    await assert.rejects(app.query(`insert into health.log_break (id, kind, seq, fingerprint, reason, incident, declared_by, signature) values ($1, 'entry', 1, sha256('x'), 'a reason of length', 'x', 'y', 'z')`,
+      [randomUUID()]), /permission denied/);
+    await assert.rejects(declareLogBreak(owner, tokens, { kind: 'entry', seq: 2, reason: 'Entry two is fine, in a test.', incident, by }), /nothing to declare/);
+    const d = await declareLogBreak(owner, tokens, { kind: 'entry', reason: 'Reason changed by the owner in a test (synthetic).', incident, by });
+    assert.equal(d.seq, head - 6);
+    v = await bridge.verifyLog();
+    assert.deepEqual([v.chain, v.checkpointsValid, v.declaredBreaks, v.firstBad], [true, true, 2, null]);
+    assert.equal((await call('GET', '/v1/health/access-log', { token: await kc(P1) })).body.chainVerified, true);
+    await assert.rejects(owner.query(`delete from health.log_break`), /append-only/);
+    // A later change is found again, and so is a second change of the declared entry.
+    await tamper(head - 2);
+    v = await bridge.verifyLog();
+    assert.deepEqual([v.chain, v.firstBad], [false, head - 2]);
+    // A declaration signed with another key is caught by the bridge, though the database takes it.
+    const k = cfg.keys as Extract<BridgeConfig['keys'], { kind: 'files' }>;
+    const forger = new OwnTokens(new LocalKeys(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, k.signingKeyId, randomBytes(32)), cfg.selfIssuer);
+    await declareLogBreak(owner, forger, { kind: 'entry', reason: 'Declared with a key that is not the bridge\'s.', incident, by });
+    assert.equal((await owner.query('select ok from health.verify_access_log()')).rows[0].ok, true);
+    v = await bridge.verifyLog();
+    assert.equal(v.chain, false);
+    assert.equal((await call('GET', '/v1/health/access-log', { token: await kc(P1) })).body.chainVerified, false);
+  });
+
   it('the OpenAPI description (openapi/health-bridge.openapi.json) and the routes match, both ways', async () => {
     const spec = JSON.parse(readFileSync(join(pkg, 'openapi', 'health-bridge.openapi.json'), 'utf8')) as { paths: Record<string, Record<string, { operationId: string }>> };
     // The routes table of src/http.ts; the FHIR proxy is described by its CapabilityStatement, not here.
@@ -732,5 +929,21 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
       assert.ok(r.status !== 405 && !(r.status === 404 && r.body.code === 'not-found'), `${o.key} ${path}: ${r.status} ${r.body.code}`);
       assert.ok(o.path.startsWith('/v1/') ? r.status === 401 : r.status === 200, `${o.key}: ${r.status}`);
     }
+    // And the health gateway (S7-5) routes each API operation: its allow-list answers 404 for anything else, so a route
+    // left out there works in these tests and fails behind the gateway. Compose and Helm carry the same file.
+    const gw = readFileSync(join(pkg, '..', '..', 'infra', 'compose', 'health-gateway', 'apisix.yaml'), 'utf8');
+    const gwRoutes = gw.split(/\n  - id: /).slice(1).filter((b) => /upstream_id: bridge/.test(b)).map((b) => {
+      const uris = /\buris: \[([^\]]+)\]/.exec(b)?.[1]?.split(',').map((u) => u.trim()) ?? [/\buri: (\S+)/.exec(b)![1]!];
+      const methods = /\bmethods: \[([^\]]+)\]/.exec(b)![1]!.split(',').map((m) => m.trim());
+      const vars = /\["uri", "~~", "([^"]+)"\]/.exec(b)?.[1];
+      return { id: b.split('\n')[0]!.trim(), uris, methods, vars: vars ? new RegExp(vars.replace(/\\\\/g, '\\')) : null };
+    });
+    const routed = (method: string, path: string) => gwRoutes.some((g) => g.methods.includes(method) && (!g.vars || g.vars.test(path))
+      && g.uris.some((u) => (u.endsWith('*') ? path.startsWith(u.slice(0, -1)) : path === u)));
+    for (const o of ops.filter((x) => x.path.startsWith('/v1/'))) {
+      const path = o.path.replace('{id}', randomUUID()).replace('{licence}', 'PR-99000101');
+      assert.ok(routed(o.method, path), `the health gateway does not route ${o.method} ${o.path}`);
+    }
+    assert.ok(!routed('GET', '/health/ready') && !routed('GET', '/v1/supervision/unknown'), 'the gateway is an allow-list');
   });
 });
