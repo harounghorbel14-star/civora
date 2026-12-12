@@ -109,8 +109,8 @@ mail="http://127.0.0.1:$(docker port kr-mail 8025/tcp | head -1 | sed 's/.*://')
 mail_smtp=$(docker port kr-mail 1025/tcp | head -1 | sed 's/.*://')
 
 db_port=$(docker port kr-db 5432/tcp | head -1 | sed 's/.*://')
-waited=0; for _ in $(seq 1 120); do docker exec kr-db pg_isready -U civora_core >/dev/null 2>&1 && { waited=1; break; }; sleep 1; done
-[ "$waited" = 1 ] || { echo "  FAIL timed out after 120 s waiting for: docker exec kr-db pg_isready -U civora_core"; exit 1; }  # bounded wait
+waited=0; for _ in $(seq 1 120); do docker exec kr-db pg_isready -h 127.0.0.1 -U civora_core >/dev/null 2>&1 && { waited=1; break; }; sleep 1; done
+[ "$waited" = 1 ] || { echo "  FAIL timed out after 120 s waiting for: docker exec kr-db pg_isready -h 127.0.0.1 -U civora_core"; exit 1; }  # bounded wait
 sleep 2
 admin_url="postgres://civora_core:$db_pw@127.0.0.1:$db_port/civora_core"
 (cd "$repo/services/core" && DATABASE_URL="$admin_url" node_modules/.bin/node-pg-migrate up --migrations-dir migrations \

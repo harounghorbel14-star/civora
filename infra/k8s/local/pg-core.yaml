@@ -45,8 +45,11 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: pg-core-superuser, key: password } }
           ports: [{ containerPort: 5432 }]
+          # Over TCP, not the socket: during first start the image runs its init scripts on a temporary server
+          # that listens on the socket only, then restarts it. A socket probe passed in that window and the next
+          # psql hit the restart (nightly run 48966339839).
           readinessProbe:
-            exec: { command: ["pg_isready", "-U", "civora_core", "-d", "civora_core"] }
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "civora_core", "-d", "civora_core"] }
             periodSeconds: 3
           resources:
             requests: { cpu: 100m, memory: 128Mi }
