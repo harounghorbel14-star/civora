@@ -37,7 +37,7 @@ docker network rm "$net" >/dev/null 2>&1 || true
 docker network create "$net" >/dev/null
 docker run -d --name "$pg" --network "$net" -e POSTGRES_USER=evaladmin -e POSTGRES_PASSWORD="$pw" "$pg_image" >/dev/null
 docker run -d --name "$vk" --network "$net" "$vk_image" --requirepass "$pw" >/dev/null
-wait_for PostgreSQL "docker exec $pg pg_isready -U evaladmin" 60 >/dev/null
+wait_for PostgreSQL "docker exec $pg pg_isready -h 127.0.0.1 -U evaladmin" 60 >/dev/null
 sleep 2
 docker exec "$pg" psql -qU evaladmin -c "create user medplum password '$pw'" -c "create database medplum owner medplum" \
   -c "create user hapi password '$pw'" -c "create database hapi owner hapi" >/dev/null
