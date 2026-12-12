@@ -65,7 +65,10 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
         .setIssuedAt().setExpirationTime('10m').sign(privateKey);
     Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS,
       OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'), SLA_SWEEP_SECONDS: 'off', PAYMENTS_MODE: 'simulated',
-      PAYMENTS_SIM_WEBHOOK_SECRET: randomBytes(32).toString('base64url'), PAYMENTS_RETURN_URL: 'https://app.civora.example.invalid/payments' });
+      PAYMENTS_SIM_WEBHOOK_SECRET: randomBytes(32).toString('base64url'), PAYMENTS_RETURN_URL: 'https://app.civora.example.invalid/payments',
+      // As in the nightly harness: the simulated page served by the core itself, on plain http to this machine (the
+      // port here is never called: the tests reach the page through \`base\`). Migration 1767096000000.
+      PAYMENTS_SIM_PAGE_URL: 'http://127.0.0.1:9/sim-psp' });
     const { createApp } = await import('../../app.factory');
     app = await createApp({ logger: false });
     await app.listen(0, '127.0.0.1');
@@ -191,7 +194,7 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.equal(i.fee.basis, 'illustrative-synthetic');
     assert.match(i.fee.label.en, /illustrative/);
     assert.match(i.reference, /^PAY-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
-    assert.match(i.redirectUrl, /^https:\/\/sim-psp\.example\.invalid\/pay\/pay_[A-Za-z0-9_-]+$/);
+    assert.match(i.redirectUrl, /^http:\/\/127\.0\.0\.1:9\/sim-psp\/pay\/pay_[A-Za-z0-9_-]+$/);
     // The provider was asked for the pack's amount.
     const charged = [...gateway().payments.values()].filter((p) => p.intentId === i.id);
     assert.deepEqual(charged.map((p) => p.amount), [2500]);
@@ -561,11 +564,11 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
 
   // --- Week 3: the simulated provider's page (served by the core in simulated mode only; docs/phase-8/01 §4.2) ---
   const page = async (redirectUrl: string, lang = 'en') => {
-    const res = await fetch(`${base}/sim-psp${new URL(redirectUrl).pathname}?lang=${lang}`);
+    const res = await fetch(`${base}${new URL(redirectUrl).pathname}?lang=${lang}`);
     return { status: res.status, headers: res.headers, html: await res.text() };
   };
   const submit = async (redirectUrl: string, form: Record<string, string>) => {
-    const res = await fetch(`${base}/sim-psp${new URL(redirectUrl).pathname}`, { method: 'POST', redirect: 'manual',
+    const res = await fetch(`${base}${new URL(redirectUrl).pathname}`, { method: 'POST', redirect: 'manual',
       headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
     return { status: res.status, location: res.headers.get('location'), html: await res.text() };
   };

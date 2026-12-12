@@ -48,8 +48,8 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     }
   };
   const CREATE = 'select id, created from payments.create_intent($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)';
-  const args = (caseId: string, key: string, x: { fee?: string; amount?: number; ttl?: number; digestOf?: string } = {}) =>
-    [caseId, tenant, office, 'CT-TN-CIV-BIRTH-EXTRACT', '0.1.0', x.fee ?? FEE, x.amount ?? 2500, 'TND', 'simulated-card', 'simulated', key,
+  const args = (caseId: string, key: string, x: { fee?: string; amount?: number; ttl?: number; digestOf?: string; mode?: string } = {}) =>
+    [caseId, tenant, office, 'CT-TN-CIV-BIRTH-EXTRACT', '0.1.0', x.fee ?? FEE, x.amount ?? 2500, 'TND', 'simulated-card', x.mode ?? 'simulated', key,
       digest(x.digestOf ?? caseId, x.fee ?? FEE), x.ttl ?? 1800];
   const create = (who: Who, caseId: string, key: string, x: Parameters<typeof args>[2] = {}, c: Client = app) =>
     as(c, who, CREATE, args(caseId, key, x)).then((r) => r.rows[0] as { id: string; created: boolean });
@@ -176,6 +176,22 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     assert.equal((await failure(as(app, citizen, SET, [i.id, 'pay_y', 'https://sim-psp.example.invalid/pay/pay_y']))).code, '55000');
     // Still open: a second attempt is refused.
     assert.equal((await failure(create(citizen, caseId, randomUUID()))).code, 'P8003');
+  });
+
+  it('the simulated provider\'s page may be plain http to this machine; no other mode and no other http address (migration 1767096000000)', async () => {
+    const SET = 'select version, state from payments.set_redirect($1, $2, $3)';
+    for (const url of ['http://sim-psp.example.invalid/pay/pay_l', 'http://127.0.0.2/pay/pay_l', 'http://localhost.example/pay/pay_l',
+      'http://127.0.0.1@evil.example/pay/pay_l', 'http://127.0.0.1']) {
+      const i = await create(citizen, randomUUID(), randomUUID());
+      assert.equal((await failure(as(app, citizen, SET, [i.id, 'pay_l', url]))).code, '23514', url);
+    }
+    for (const url of ['http://127.0.0.1:43210/sim-psp/pay/pay_l', 'http://localhost/sim-psp/pay/pay_l']) {
+      const i = await create(citizen, randomUUID(), randomUUID());
+      assert.deepEqual((await as(app, citizen, SET, [i.id, `pay_l${i.id.slice(0, 8)}`, url])).rows[0], { version: 2, state: 'pending' }, url);
+    }
+    const sandbox = await create(citizen, randomUUID(), randomUUID(), { mode: 'sandbox' });
+    assert.equal((await failure(as(app, citizen, SET, [sandbox.id, 'pay_s', 'http://127.0.0.1:43210/sim-psp/pay/pay_s']))).code, '23514', 'sandbox: https only');
+    assert.deepEqual((await as(app, citizen, SET, [sandbox.id, 'pay_s', 'https://sandbox.example.invalid/pay/pay_s'])).rows[0], { version: 2, state: 'pending' });
   });
 
   it('at most one successful payment per case and fee (P8-AC1): a paid fee refuses a new attempt, and the index refuses a second success', async () => {

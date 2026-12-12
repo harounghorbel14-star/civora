@@ -367,9 +367,17 @@ is not part of CIVORA's API: it is left out of the OpenAPI contract and not rout
   gateway what became of this one.
 - **Limits.** The gateway keeps its payments in memory, in one process: one replica, lost on restart. Development and
   tests only. `PAYMENTS_SIM_PAGE_URL` is where the browser reaches it (…/sim-psp).
+- **On this machine (fix, migration `1767096000000`).** In development and in the nightly harness the core serves the
+  page at `http://127.0.0.1:<port>/sim-psp`. The intent's page address had to be https, so recording it failed and the
+  citizen was told the payment was refused: the first nightly run of the Chromium journey on this pull request failed
+  there (run 49032413422). A page address is still https in every mode; in simulated mode only, it may also be plain
+  http to `localhost` or `127.0.0.1`. Sandbox and production stay https only. `payments.e2e.test.ts` now runs with the
+  harness's setting (the page on `http://127.0.0.1/sim-psp`), so this path is tested on every pull request, not only
+  at night.
 
 Tests: `simulated-card-page.test.ts` (off without the gateway; languages and direction; escaping; no script and no
-card field; the amount in three decimals; the CSP); `payments.e2e.test.ts` (the page, a wrong token refused, a decline
+card field; the amount in three decimals; the CSP); `payments.db.test.ts` (a local http page address in simulated mode
+only; other http addresses and other modes refused); `payments.e2e.test.ts` (the page, a wrong token refused, a decline
 then an approval reaching CIVORA as signed webhooks, the redirect back, a closed page charging nothing, unknown pages).
 
 ## 5. Chaos tests for P8-AC1 (zero double charges)
