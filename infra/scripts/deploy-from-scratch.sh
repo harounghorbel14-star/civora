@@ -96,14 +96,22 @@ probe() { # namespace path [service]
   kc -n "$1" run "probe-$RANDOM" --rm -i --restart=Never --image=postgres:16-alpine --image-pull-policy=IfNotPresent \
     --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"p","image":"postgres:16-alpine","imagePullPolicy":"IfNotPresent","command":["wget","-qO-","-T","5","http://'"${3:-civora-core}"'.'"$ns"'.svc'"$2"'"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>/dev/null
 }
-check() { local out; if out=$( ( eval "$2" ) 2>&1 ); then   # subshell: an "exit" inside a check must not end the script
+# probe_has namespace path pattern [service]: a positive check through a probe pod. The whole response is read before it
+# is searched, and the probe is tried up to 3 times: a pod just created may be refused for a moment, until the network
+# policy controller knows its address, and wget's error is hidden with kubectl's own output. On failure, the start of
+# the last response is printed. Negative checks ("! probe ...") are never retried.
+probe_has() { local o i; for i in 1 2 3; do o=$(probe "$1" "$2" "${4:-}") || true; grep -q -- "$3" <<<"$o" && return 0; sleep 5; done
+  echo "response after 3 tries: $(head -c 300 <<<"$o")"; return 1; }
+# A check passes when its last command does: pipefail is off inside checks, so "cmd | grep -q x" is decided by grep, and
+# grep -q ending the pipe early (the writer then gets SIGPIPE) does not fail a check whose output matched.
+check() { local out; if out=$( ( set +o pipefail; eval "$2" ) 2>&1 ); then   # subshell: an "exit" inside a check must not end the script
   echo "  ok   $1"; else echo "  FAIL $1"; echo "$out" | tail -8 | sed 's/^/       /'; fail=1; fi; }
 echo "Smoke tests:"
-check "health: database up (from allowed namespace)" "probe civora-smoke /health | grep -q '\"database\":\"up\"'"
-check "locales: ar-TN is rtl"                        "probe civora-smoke /v1/meta/locales | grep -q '\"dir\":\"rtl\"'"
+check "health: database up (from allowed namespace)" "probe_has civora-smoke /health '\"database\":\"up\"'"
+check "locales: ar-TN is rtl"                        "probe_has civora-smoke /v1/meta/locales '\"dir\":\"rtl\"'"
 check "network policy blocks other namespaces"       "! probe default /health"
 check "base schemas migrated"                        "kc -n $ns exec pg-core-0 -- psql -U civora_core -d civora_core -Atc \"select count(*) from pg_namespace where nspname in ('iam','config','audit')\" | grep -qx 3"
-check "catalogue: published services answer 200 (from pg-public)" "probe civora-smoke /v1/services | grep -q '^\['"
+check "catalogue: published services answer 200 (from pg-public)" "probe_has civora-smoke /v1/services '^\['"
 check "catalogue migrated on pg-public only, on its own table" \
   "kc -n $ns exec pg-public-0 -- psql -U civora_public -d civora_public -Atc 'select count(*) > 0 from schema_migrations_public' | grep -qx t && kc -n $ns exec pg-core-0 -- psql -U civora_core -d civora_core -Atc \"select count(*) from pg_namespace where nspname = 'catalogue'\" | grep -qx 0"
 # (as the account over the pod's local socket: its grants are what is checked; the core's login is checked above)
