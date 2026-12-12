@@ -6,11 +6,13 @@ import { X509Certificate } from 'node:crypto';
 /**
  * A probe of the bridge from inside its own container (the image's HEALTHCHECK, the dev cell's checks):
  * `node dist/src/tools/probe.js [--port N] [--path /p] [--print]`. GET http(s)://127.0.0.1:PORT/PATH, 2xx or exit 1.
+ * The port defaults to the metrics port (METRICS_PORT, 9464), where the probes are served: the API port requires a client
+ * certificate in the TLS handshake.
  *
  * With TLS settings (TLS_CERT_FILE, ASVS V12.3) it speaks TLS 1.3 and verifies the bridge's certificate like any client:
  * against TLS_PROBE_CA_FILE (default TLS_CLIENT_CA_FILE, the health CA in the dev cell and the tests) and for the first
- * DNS name of the bridge's own certificate. It presents no client certificate, so it reaches only what is served
- * without one: the probes on the API port and the metrics port. Kubernetes uses its own HTTPS probes instead.
+ * DNS name of the bridge's own certificate. It presents no client certificate, so it reaches only the metrics port: the
+ * probes and the metrics. Kubernetes uses its own HTTPS probes on the same port instead.
  */
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -18,7 +20,7 @@ const opt = (name: string): string | undefined => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const env = process.env;
-const port = Number(opt('--port') ?? env.PORT ?? 3100);
+const port = Number(opt('--port') ?? env.METRICS_PORT ?? 9464);
 const path = opt('--path') ?? '/health/ready';
 const print = args.includes('--print');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--port: a port number');

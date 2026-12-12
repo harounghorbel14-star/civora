@@ -102,7 +102,7 @@ assert not [e for e in w['containers'][0]['env'] if e['name'].startswith('EID_')
 \""
 label="health chart: Medplum's certificate (cert-manager) for its Service name, from the health cell CA"
 run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"import sys,yaml; c=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='Certificate' and d['metadata']['name']=='medplum-tls'][0]['spec']; assert c['dnsNames'][0]=='medplum.civora-health.svc' and c['issuerRef']['name']=='civora-health-cell-ca' and c['privateKey']['rotationPolicy']=='Always'\""
-label="health chart: TLS 1.3 from the gateway to the bridge (ASVS V12.3, staging): the bridge's server certificate, the gateway's client certificate, HTTPS probes and metrics"
+label="health chart: TLS 1.3 from the gateway to the bridge (ASVS V12.3, staging): the bridge's server certificate, the gateway's client certificate, HTTPS probes and metrics on the metrics port"
 run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs | python3 -c \"
 import sys,yaml
 d=[x for x in yaml.safe_load_all(sys.stdin) if x]
@@ -114,7 +114,7 @@ assert all(x['issuerRef']['name']=='civora-health-cell-ca' and x['privateKey']['
 dep=lambda n: [x for x in d if x['kind']=='Deployment' and x['metadata']['name'].endswith(n)][0]['spec']['template']['spec']
 w=dep('health-bridge'); env={e['name']: e.get('value') for e in w['containers'][0]['env']}
 assert env['TLS_CERT_FILE'] and env['TLS_KEY_FILE'] and env['TLS_CLIENT_CA_FILE'] and env['TLS_CLIENT_NAMES']=='health-gateway', env
-assert all(w['containers'][0][p]['httpGet']['scheme']=='HTTPS' for p in ('livenessProbe','readinessProbe'))
+assert all(w['containers'][0][p]['httpGet']['scheme']=='HTTPS' and w['containers'][0][p]['httpGet']['port']=='metrics' for p in ('startupProbe','livenessProbe','readinessProbe'))
 gw=dep('health-gateway'); gc=gw['containers'][0]
 assert [v['secret']['secretName'] for v in gw['volumes'] if v['name']=='client-tls']==['civora-health-gateway-client-tls']
 assert {m['mountPath'] for m in gc['volumeMounts']} >= {'/usr/local/apisix/conf/health-ca', '/run/secrets/civora-health/gateway-client'}

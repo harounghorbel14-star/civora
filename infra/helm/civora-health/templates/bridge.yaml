@@ -99,17 +99,18 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "civora-health.caEnv" . | nindent 12 }}
-          # HTTPS probes: the kubelet presents no client certificate, and the probes are the only paths served without one.
+          # HTTPS probes on the metrics port: the API port requires a client certificate in the TLS handshake, and the
+          # kubelet presents none (record docs/phase-7/13 §1).
           startupProbe:
-            httpGet: { path: /health/live, port: api, scheme: HTTPS }
+            httpGet: { path: /health/live, port: metrics, scheme: HTTPS }
             periodSeconds: 2
             failureThreshold: 60
           livenessProbe:
-            httpGet: { path: /health/live, port: api, scheme: HTTPS }
+            httpGet: { path: /health/live, port: metrics, scheme: HTTPS }
             periodSeconds: 10
             timeoutSeconds: 3
           readinessProbe:
-            httpGet: { path: /health/ready, port: api, scheme: HTTPS }
+            httpGet: { path: /health/ready, port: metrics, scheme: HTTPS }
             periodSeconds: 5
             timeoutSeconds: 3
           resources: {{- toYaml .Values.bridge.resources | nindent 12 }}
