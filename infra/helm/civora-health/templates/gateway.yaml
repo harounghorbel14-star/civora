@@ -27,7 +27,7 @@ metadata:
   labels: {{- include "civora-health.labels" $c | nindent 4 }}
   annotations:
     {{- include "civora-health.checkovSkips" . | nindent 4 }}
-    checkov.io/skip4: CKV_K8S_35=APISIX substitutes the gateway secret into its routes from the environment (a placeholder in files/apisix.yaml, the dev cell's file); the value comes from a Secret
+    checkov.io/skip4: CKV_K8S_35=APISIX substitutes the gateway secret into its routes from the environment (placeholders in files/apisix.yaml, the dev cell's file); the value comes from a Secret
     argocd.argoproj.io/sync-wave: "3"
 spec:
   replicas: {{ .Values.gateway.replicaCount }}
@@ -65,6 +65,17 @@ spec:
           image: {{ include "civora-health.image" (dict "root" . "name" "gateway") }}
           imagePullPolicy: {{ .Values.images.gateway.pullPolicy }}
           securityContext: {{- include "civora-health.containerSecurity" . | nindent 12 }}
+          # The client certificate to the bridge (ASVS V12.3.5; files/apisix.yaml, ssls gateway-client) is read from the
+          # mounted Secret into the variables APISIX resolves, as in the dev cell, and a copy of what was loaded is kept.
+          # APISIX reads it at start only: when cert-manager renews it (or the CA changes) the files differ from the
+          # copy, the liveness probe fails and the container starts again with the new one, days before the old expires.
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              mkdir -p /tmp/loaded && cp {{ include "civora-health.gatewayClientDir" . }}/tls.crt /usr/local/apisix/conf/health-ca/ca.crt /tmp/loaded/ &&
+              export HEALTH_GATEWAY_CLIENT_CERT="$(cat /tmp/loaded/tls.crt)" HEALTH_GATEWAY_CLIENT_KEY="$(cat {{ include "civora-health.gatewayClientDir" . }}/tls.key)" &&
+              exec /docker-entrypoint.sh docker-start
           env:
             - name: HEALTH_GATEWAY_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.secrets.gateway }}, key: secret } }
@@ -74,11 +85,22 @@ spec:
             tcpSocket: { port: http }
             periodSeconds: 3
           livenessProbe:
-            tcpSocket: { port: http }
+            exec:
+              command:
+                - bash
+                - -c
+                - >-
+                  [ "$(cat /tmp/loaded/tls.crt)" = "$(cat {{ include "civora-health.gatewayClientDir" . }}/tls.crt)" ] &&
+                  [ "$(cat /tmp/loaded/ca.crt)" = "$(cat /usr/local/apisix/conf/health-ca/ca.crt)" ] &&
+                  exec 3<>/dev/tcp/127.0.0.1/9080
             periodSeconds: 10
+            timeoutSeconds: 3
           resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
           volumeMounts:
             - { name: conf, mountPath: /usr/local/apisix/conf }
+            # The CA the bridge's certificate is checked against (files/config.yaml, ssl_trusted_certificate).
+            - { name: ca, mountPath: /usr/local/apisix/conf/health-ca, readOnly: true }
+            - { name: client-tls, mountPath: {{ include "civora-health.gatewayClientDir" . }}, readOnly: true }
             - { name: logs, mountPath: /usr/local/apisix/logs }
             - { name: tmp, mountPath: /tmp }
             {{- range list "client_body_temp" "proxy_temp" "fastcgi_temp" "uwsgi_temp" "scgi_temp" }}
@@ -89,6 +111,9 @@ spec:
           configMap: { name: health-gateway }
         - name: conf
           emptyDir: { sizeLimit: 16Mi }
+        {{- include "civora-health.caVolume" . | nindent 8 }}
+        - name: client-tls
+          secret: { secretName: {{ .Values.secrets.gatewayClientTls }}, items: [{ key: tls.crt, path: tls.crt }, { key: tls.key, path: tls.key }], defaultMode: 0440 }
         - name: logs
           emptyDir: { sizeLimit: 64Mi }
         - name: tmp
@@ -122,4 +147,22 @@ spec:
   minAvailable: 1
   selector:
     matchLabels: {{- include "civora-health.selector" $c | nindent 6 }}
+{{- end }}
+{{- if .Values.gateway.clientCertificate.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: health-gateway-client-tls
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-health.labels" $c | nindent 4 }}
+spec:
+  secretName: {{ .Values.secrets.gatewayClientTls }}
+  duration: {{ .Values.gateway.clientCertificate.duration }}
+  renewBefore: {{ .Values.gateway.clientCertificate.renewBefore }}
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  commonName: health-gateway
+  dnsNames: [health-gateway]
+  usages: ["digital signature", "client auth"]
+  issuerRef: {{- toYaml .Values.gateway.clientCertificate.issuerRef | nindent 4 }}
 {{- end }}

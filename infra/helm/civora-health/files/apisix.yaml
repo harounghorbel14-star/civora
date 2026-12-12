@@ -12,10 +12,18 @@ global_rules:
     plugins:
       client-control: { max_body_size: 16384 }
       request-id: { header_name: X-Request-Id, include_in_response: true, algorithm: uuid }
+# The gateway's client certificate to the bridge (ASVS V12.3.5): its PEM from variables, set from mounted files.
+ssls:
+  - id: gateway-client
+    type: client
+    cert: "$env://HEALTH_GATEWAY_CLIENT_CERT"
+    key: "$env://HEALTH_GATEWAY_CLIENT_KEY"
 upstreams:
   - id: bridge
     type: roundrobin
+    scheme: https                    # TLS 1.3 to the bridge, its certificate verified (config.yaml), ours presented
     nodes: { "health-bridge:3100": 1 }
+    tls: { client_cert_id: gateway-client, verify: true }
     pass_host: pass                  # DPoP proofs name the URL the client used
     timeout: { connect: 3, send: 15, read: 15 }
 routes:
@@ -99,7 +107,7 @@ routes:
     upstream_id: bridge
   # The supervising authority.
   - id: supervision-reads
-    uris: [/v1/supervision/emergency-accesses, /v1/supervision/notices, /v1/supervision/log-integrity]
+    uris: [/v1/supervision/emergency-accesses, /v1/supervision/notices, /v1/supervision/log-integrity, /v1/supervision/link-removals]
     methods: [GET]
     plugins:
       limit-count: { count: 120, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
@@ -111,6 +119,13 @@ routes:
     vars: [["uri", "~~", "^/v1/supervision/emergency-accesses/[0-9a-f-]{36}/review$"]]
     plugins:
       limit-count: { count: 60, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+      proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
+    upstream_id: bridge
+  - id: supervision-link-removal   # runbook R-3: a link between an account and a record removed; rare, logged, notified
+    uri: /v1/supervision/link-removals
+    methods: [POST]
+    plugins:
+      limit-count: { count: 30, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
       proxy-rewrite: { headers: { set: { x-civora-health-gateway: "${{HEALTH_GATEWAY_SECRET}}" } } }
     upstream_id: bridge
   # The FHIR proxy (scoped tokens). Every method is passed on: the bridge refuses writes and export-like reads and logs

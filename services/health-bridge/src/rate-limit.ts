@@ -33,7 +33,8 @@ export function limitClass(route: string): LimitClass {
     case 'link':
     case 'link-eid-start':
     case 'link-eid-complete': return 'link';
-    case 'supervision-review': return 'supervision-review';
+    case 'supervision-review':
+    case 'supervision-link-removal': return 'supervision-review';
     default: return 'default';
   }
 }

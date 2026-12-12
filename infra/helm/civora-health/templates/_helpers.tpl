@@ -54,6 +54,7 @@ authority; a record source.
 */}}
 {{- define "civora-health.checks" -}}
 {{- $v := .Values -}}
+{{- if not $v.secrets.ca -}}{{- fail "secrets.ca is required: the gateway checks the bridge's certificate against it and the bridge checks the gateway's (ASVS V12.3)" -}}{{- end -}}
 {{- if not (has $v.environment (list "dev" "test" "staging" "pilot" "prod")) -}}
 {{- fail (printf "environment must be dev, test, staging, pilot or prod (got %q)" $v.environment) -}}
 {{- end -}}
@@ -164,4 +165,9 @@ topologySpreadConstraints:
 checkov.io/skip1: CKV_K8S_11=No CPU limit by design (avoids CFS throttling); CPU requests bound usage
 checkov.io/skip2: CKV_K8S_15=Images are deployed by immutable digest outside dev; IfNotPresent cannot run a different image
 checkov.io/skip3: CKV_K8S_43=Images are deployed by digest outside dev (the chart refuses a tag there); dev uses local tags
+{{- end -}}
+
+{{/* Where the gateway's client certificate to the bridge is mounted (ASVS V12.3.5). */}}
+{{- define "civora-health.gatewayClientDir" -}}
+/run/secrets/civora-health/gateway-client
 {{- end -}}

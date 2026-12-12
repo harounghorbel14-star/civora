@@ -1,4 +1,4 @@
-import { createHmac, createPublicKey, hkdfSync, type KeyObject, sign as signData } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, hkdfSync, type KeyObject, sign as signData } from 'node:crypto';
 import { exportJWK, type JWK } from 'jose';
 import { openField, sealField } from '../field-crypto';
 
@@ -28,21 +28,44 @@ export interface KeyService {
   /** Encrypts `plain`; `context` (table.column:row id) binds the result to its place: elsewhere it does not decrypt. */
   seal(plain: string, context: string): Promise<Buffer>;
   open(sealed: Buffer, context: string): Promise<string>;
+  /**
+   * Re-encrypts a sealed value with the current version of the field key, after a rotation (runbook R-2): the new
+   * value, or null when it is already sealed with the current version. The plaintext never leaves the key service.
+   */
+  rewrap(sealed: Buffer, context: string): Promise<{ sealed: Buffer; from: string; to: string } | null>;
   /** HMAC-SHA-256 of a patient code, 64 hex characters: deterministic, so it is the lookup key. */
   codeHash(code: string): Promise<string>;
+  /** The version of the code key that codeHash uses (a stored digest records it, so that a rotation is noticed). */
+  readonly codeKeyVersion: number;
   /** Throws when the service cannot be used (readiness). */
   check(): Promise<void>;
 }
 
+export interface LocalKeyOptions {
+  /** Field keys of earlier versions: still opened, and rewrapped to the current key (dev and test rotation). */
+  previousFieldKeys?: Buffer[];
+  /** The code key's version; each version derives a different key from the field key. */
+  codeKeyVersion?: number;
+}
+
+/** A local field key's label: `local:` and the start of its SHA-256 (never the key). */
+const localLabel = (key: Buffer): string => `local:${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+
 export class LocalKeys implements KeyService {
   readonly kind = 'local-files' as const;
+  readonly codeKeyVersion: number;
   private readonly codeKey: Buffer;
   private readonly jwk: Promise<JWK>;
+  private readonly previous: Buffer[];
 
-  constructor(private readonly signingKey: KeyObject, private readonly kid: string, private readonly fieldKey: Buffer) {
-    if (fieldKey.length !== 32) throw new Error('field key: 32 bytes');
-    // The code key is derived, so that the field key itself is never used as an HMAC key.
-    this.codeKey = Buffer.from(hkdfSync('sha256', fieldKey, Buffer.alloc(0), 'civora-health patient-code', 32));
+  constructor(private readonly signingKey: KeyObject, private readonly kid: string, private readonly fieldKey: Buffer, o: LocalKeyOptions = {}) {
+    if (fieldKey.length !== 32 || (o.previousFieldKeys ?? []).some((k) => k.length !== 32)) throw new Error('field key: 32 bytes');
+    this.previous = o.previousFieldKeys ?? [];
+    this.codeKeyVersion = o.codeKeyVersion ?? 1;
+    // The code key is derived, so that the field key itself is never used as an HMAC key. Version 1 keeps the info
+    // string it always had; each later version derives another key.
+    const info = this.codeKeyVersion === 1 ? 'civora-health patient-code' : `civora-health patient-code v${this.codeKeyVersion}`;
+    this.codeKey = Buffer.from(hkdfSync('sha256', fieldKey, Buffer.alloc(0), info, 32));
     this.jwk = exportJWK(createPublicKey(signingKey)).then((j) => ({ ...j, kid, alg: 'ES256', use: 'sig' }));
   }
 
@@ -59,8 +82,27 @@ export class LocalKeys implements KeyService {
     return sealField(this.fieldKey, plain, context);
   }
 
+  /** The key that opens `sealed` (the current one first) and the plaintext; throws when none does. */
+  private openWith(sealed: Buffer, context: string): { key: Buffer; plain: string } {
+    let last: unknown;
+    for (const key of [this.fieldKey, ...this.previous]) {
+      try {
+        return { key, plain: openField(key, sealed, context) };
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
+  }
+
   async open(sealed: Buffer, context: string): Promise<string> {
-    return openField(this.fieldKey, sealed, context);
+    return this.openWith(sealed, context).plain;
+  }
+
+  async rewrap(sealed: Buffer, context: string): Promise<{ sealed: Buffer; from: string; to: string } | null> {
+    const { key, plain } = this.openWith(sealed, context);
+    if (key === this.fieldKey) return null;
+    return { sealed: sealField(this.fieldKey, plain, context), from: localLabel(key), to: localLabel(this.fieldKey) };
   }
 
   async codeHash(code: string): Promise<string> {

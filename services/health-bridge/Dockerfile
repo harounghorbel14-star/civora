@@ -40,5 +40,6 @@ WORKDIR /app
 COPY --from=build /out /app
 USER 10001:10001
 EXPOSE 3100 9464
-HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:${PORT}/health/ready >/dev/null || exit 1
+# The probe speaks TLS 1.3 when the bridge has TLS settings (ASVS V12.3) and verifies the bridge's certificate.
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD ["node", "dist/src/tools/probe.js"]
 CMD ["node", "dist/src/main.js"]

@@ -2,6 +2,7 @@ import { createPrivateKey, type KeyObject } from 'node:crypto';
 import type { EidSettings } from './auth/eid';
 import type { OpenBaoSettings } from './keys/openbao';
 import { readFileSync } from 'node:fs';
+import type { TlsSettings } from './tls';
 
 /**
  * Settings of civora-health-bridge, from the environment. Secrets come from files mounted from the health cell's own
@@ -12,6 +13,11 @@ export interface BridgeConfig {
   port: number;
   /** The metrics listener (S7-8), separate from the API port; never behind the gateway. */
   metricsPort: number;
+  /**
+   * TLS 1.3 on the API and metrics ports, and client certificates on the API port (ASVS V12.3.1, V12.3.3, V12.3.5;
+   * tls.ts). Required outside dev and test; null in dev and test when not configured.
+   */
+  tls: TlsSettings | null;
   databaseUrl: string;
   /** Keycloak realms whose tokens the bridge accepts: citizens (patients) and staff (clinicians, supervisors). */
   issuers: { citizens?: string; staff?: string };
@@ -42,6 +48,11 @@ export interface BridgeConfig {
   /** A sign-in older than this (seconds) asks for step-up before a consent is granted or revoked. */
   stepUpMaxAge: number;
   emergencyMinutes: number;
+  /**
+   * ASVS V2.4.2 (realistic human timing): an emergency access is refused if it comes sooner than this (seconds) after
+   * the identity check it uses; a person reads the name and year of birth and writes a justification first.
+   */
+  identityConfirmSeconds: number;
   tokenMinutes: number;
   reviewHours: number;
   /** Dev and test only: a citizen may link their account to a synthetic record by its synthetic national id. */
@@ -147,6 +158,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
   if (!UUID.test(supervisorTenant)) throw new Error('SUPERVISOR_TENANT_ID: a tenant id (uuid)');
   const publicUrls = (env.HEALTH_PUBLIC_URLS ?? '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
   for (const u of publicUrls) if (!/^https?:\/\/[^/]+$/.test(u)) throw new Error(`HEALTH_PUBLIC_URLS: ${u} is not a base URL`);
+  const tlsVars = ['TLS_CERT_FILE', 'TLS_KEY_FILE', 'TLS_CLIENT_CA_FILE'] as const;
+  const tlsSet = tlsVars.filter((n) => env[n]);
+  if (tlsSet.length && tlsSet.length !== tlsVars.length) throw new Error(`${tlsVars.join(', ')}: all three or none`);
+  if (!tlsSet.length && !devOrTest(environment)) throw new Error('TLS_CERT_FILE, TLS_KEY_FILE and TLS_CLIENT_CA_FILE are required outside dev and test: the gateway reaches the API over TLS with a client certificate (ASVS V12.3)');
+  const clientNames = (env.TLS_CLIENT_NAMES ?? 'health-gateway').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const n of clientNames) if (!/^[A-Za-z0-9.-]{1,253}$/.test(n)) throw new Error(`TLS_CLIENT_NAMES: ${n} is not a name`);
+  if (!clientNames.length) throw new Error('TLS_CLIENT_NAMES: at least one name');
+  const tls: TlsSettings | null = tlsSet.length
+    ? { certFile: env.TLS_CERT_FILE!, keyFile: env.TLS_KEY_FILE!, clientCaFile: env.TLS_CLIENT_CA_FILE!, clientNames }
+    : null;
   const port = int(env, 'PORT', 3100, 1, 65535);
   const metricsPort = int(env, 'METRICS_PORT', 9464, 1, 65535);
   if (metricsPort === port) throw new Error('METRICS_PORT must differ from PORT: metrics are never served on the API port (S7-8)');
@@ -154,6 +175,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     env: environment,
     port,
     metricsPort,
+    tls,
     // From a file in a cluster (a mounted Secret, not an environment variable); from the variable in the dev cell.
     databaseUrl,
     issuers,
@@ -176,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReade
     supervisorTenant,
     stepUpMaxAge: int(env, 'STEP_UP_MAX_AGE', 300, 30, 3600),
     emergencyMinutes: int(env, 'EMERGENCY_MINUTES', 30, 5, 240),
+    identityConfirmSeconds: int(env, 'IDENTITY_CONFIRM_SECONDS', 3, 0, 60),
     tokenMinutes: int(env, 'TOKEN_MINUTES', 15, 1, 60),
     reviewHours: int(env, 'REVIEW_HOURS', 72, 1, 720),
     syntheticLinks,

@@ -7,7 +7,7 @@ import { healthPendingCookie } from './cookies';
 import { coreCall, NoCore } from './core';
 import {
   accessLogOf, accessOf, consentsOf, eidStartOf, emergenciesOf, fhirCall, AccessEnded, healthCall, healthLoginUrl, healthNotice, healthOidcConfig,
-  HealthSignInRequired, HealthStepUpRequired, HealthUnavailable, identityCheckOf, integrityOf, MANDATE_HEADER, meOf, recordLinesOf,
+  HealthSignInRequired, HealthStepUpRequired, HealthUnavailable, identityCheckOf, integrityOf, LINK_REMOVAL_REASONS, linkRemovalsOf, MANDATE_HEADER, meOf, recordLinesOf,
 } from './health';
 import { CATALOGUES } from './messages';
 import { NOTICES } from './notices';
@@ -182,8 +182,29 @@ describe('answers of the bridge', () => {
     const log = accessLogOf({ chainVerified: true, entries: [{ seq: 1, at: 't', actorKind: 'practitioner', actor: { id: 'PR-99000101', name: 'Dr K' }, action: 'read', resourceType: 'Condition', count: 2, purpose: 'TREAT', outcome: 'allowed', reason: null }, { seq: 'x' }] });
     assert.deepEqual([log!.chainVerified, log!.entries.length, log!.entries[0]!.actorName], [true, 1, 'Dr K']);
     assert.equal(emergenciesOf({ emergencyAccesses: [{ id, practitionerId: 'PR-99000102', startedAt: 'a', expiresAt: 'b', reviewDueAt: 'c', overdue: true }] })![0]!.overdue, true);
-    assert.deepEqual(integrityOf({ chain: true, entries: 5, checkpoints: 1, checkpointsValid: true }), { chain: true, entries: 5, checkpoints: 1, checkpointsValid: true });
+    assert.deepEqual(integrityOf({ chain: true, entries: 5, checkpoints: 1, checkpointsValid: true }), { chain: true, entries: 5, checkpoints: 1, checkpointsValid: true, firstBad: null, declaredBreaks: 0 });
+    assert.deepEqual(integrityOf({ chain: false, entries: 9, checkpoints: 2, checkpointsValid: true, firstBad: 4, declaredBreaks: 1 }),
+      { chain: false, entries: 9, checkpoints: 2, checkpointsValid: true, firstBad: 4, declaredBreaks: 1 });
+    assert.deepEqual(integrityOf({ chain: true, entries: 1, checkpoints: 0, firstBad: -1, declaredBreaks: 'many' }), { chain: true, entries: 1, checkpoints: 0, checkpointsValid: false, firstBad: null, declaredBreaks: 0 });
     assert.equal(integrityOf({ chain: 'yes' }), null);
+  });
+  it('link removals (finding R-3): only known reasons; the note as the bridge opened it', () => {
+    const id = '0b6c3d2e-1f4a-4b5c-8d6e-7f8091a2b3c4';
+    const row = { id, patient: 'sim-99000004', method: 'synthetic', linkedAt: 'a', removedAt: 'b', removedBy: 'sup', reason: 'wrong-person', note: 'Linked to the wrong person', consentsRevoked: 2 };
+    assert.deepEqual(linkRemovalsOf({ linkRemovals: [row, { ...row, reason: 'bored' }, { ...row, id: 'x' }] }),
+      [{ id, patient: 'sim-99000004', method: 'synthetic', linkedAt: 'a', removedAt: 'b', reason: 'wrong-person', note: 'Linked to the wrong person', consentsRevoked: 2 }]);
+    assert.equal(linkRemovalsOf({}), null);
+    assert.deepEqual([...LINK_REMOVAL_REASONS], ['wrong-person', 'account-compromised', 'other']);
+    for (const r of LINK_REMOVAL_REASONS) {
+      for (const lang of ['ar', 'fr', 'en'] as const) {
+        assert.ok(CATALOGUES[lang][`supervision.links.reason.${r}`], `${lang} ${r}`);
+        assert.ok(CATALOGUES[lang][`health.log.reason.${r}`], `${lang} log ${r}`);
+      }
+    }
+    for (const lang of ['ar', 'fr', 'en'] as const) {
+      for (const k of ['health.log.action.account-unlinked', 'health.notice.link-removed', 'health.log.reason.eid-reconfirmed', 'health.link.reconfirmIntro', 'health.link.reconfirmSubmit',
+        'supervision.integrity.firstBad', 'supervision.integrity.declared']) assert.ok(CATALOGUES[lang][k], `${lang} ${k}`);
+    }
   });
   it('access tokens: only a known purpose, a bounded life and known kinds of record', () => {
     const ok = { access_token: 't', expires_in: 1800, scope: 'patient/Condition.rs', patient: 'sim-1', purpose: 'ETREAT', id: '0b6c3d2e-1f4a-4b5c-8d6e-7f8091a2b3c4', reviewDueAt: 'd' };
@@ -208,7 +229,10 @@ describe('answers of the bridge', () => {
   it('the link (finding PR-1): how the account is linked; the eID start is taken only with an http(s) address and a state', () => {
     assert.deepEqual(meOf({ linked: false, syntheticLinks: false, eidLinks: true, link: null }), { linked: false, syntheticLinks: false, eidLinks: true, link: null });
     assert.deepEqual(meOf({ linked: true, eidLinks: true, link: { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b' } })!.link,
-      { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b' });
+      { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b', reconfirm: false });
+    // Finding R-2: the code key changed since the link was made; only `true` asks the patient to confirm again.
+    assert.equal(meOf({ linked: true, eidLinks: true, link: { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b', reconfirm: true } })!.link!.reconfirm, true);
+    assert.equal(meOf({ linked: true, eidLinks: true, link: { method: 'eid-simulated', loa: 'high', authenticatedAt: 'a', linkedAt: 'b', reconfirm: 'yes' } })!.link!.reconfirm, false);
     assert.equal(meOf({ linked: true, link: { method: 'by-post', linkedAt: 'b' } })!.link, null);
     assert.equal(meOf({ linked: true, link: { method: 'synthetic', loa: 'low', linkedAt: 'b' } })!.link!.loa, null);
     assert.equal(meOf({ linked: 'yes' }), null);
@@ -235,12 +259,12 @@ describe('answers of the bridge', () => {
   it('every refusal of the bridge maps to a notice of the allow-list, with its text in all three languages', () => {
     for (const code of ['no-linked-record', 'already-linked', 'licence-not-active', 'no-consent', 'types-not-granted', 'justification-required', 'supervisors-only', 'note-required', 'no-mandate-for-health',
       'no-record', 'record-linked-elsewhere', 'eid-rejected', 'eid-unavailable', 'no-such-link-attempt', 'code-and-state-required', 'too-many-link-attempts',
-      'identity-check-required', 'identity-check-not-found', 'identity-check-used']) {
+      'identity-check-required', 'identity-check-not-found', 'identity-check-used', 'too-fast', 'not-linked', 'invalid-reason', 'patient-required']) {
       const n = healthNotice(403, { code }, 'x');
       assert.ok(NOTICES[n], `${code} -> ${n}`);
       for (const lang of ['ar', 'fr', 'en'] as const) assert.ok(CATALOGUES[lang][NOTICES[n]!.key], `${lang} ${n}`);
     }
-    for (const n of ['healthEidLinked', 'clinicIdentityShown', 'clinicIdentityCancelled', 'clinicIdentityCheckEnded']) {
+    for (const n of ['healthEidLinked', 'healthEidReconfirmed', 'clinicIdentityShown', 'clinicIdentityCancelled', 'clinicIdentityCheckEnded', 'clinicLinkRemoved', 'clinicLinkNoteRequired', 'clinicNotLinked']) {
       for (const lang of ['ar', 'fr', 'en'] as const) assert.ok(CATALOGUES[lang][NOTICES[n]!.key], `${lang} ${n}`);
     }
     assert.equal(healthNotice(201, {}, 'healthGranted'), 'healthGranted');

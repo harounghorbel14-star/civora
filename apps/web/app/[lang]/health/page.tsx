@@ -82,6 +82,13 @@ export default async function HealthPage({ params, searchParams }: { params: Pro
                   : t.t('health.link.bySynthetic', { date: dateOf(m.link.linkedAt, lang) })}
               </p>
             )}
+            {m.link?.reconfirm && m.eidLinks && (
+              <form action={startHealthEidLink} className="notice notice-warning" data-testid="health-reconfirm-form">
+                {hidden}
+                <p>{t.t('health.link.reconfirmIntro')}</p>
+                <button type="submit" data-testid="health-reconfirm">{t.t('health.link.reconfirmSubmit')}</button>
+              </form>
+            )}
             <p><a href={`${here}/access-log`} data-testid="health-access-log-link">{t.t('health.log.link')}</a></p>
 
             <h2>{t.t('health.consents.title')}</h2>
