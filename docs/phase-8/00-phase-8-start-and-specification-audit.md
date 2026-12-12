@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Started | **11 December 2026**, decision **P8-DEC0**: the founder's instruction "I want you do 100% and go to next phase". Phase 7's build is finished but **not accepted**: its close-out (records `docs/phase-7/12` and `docs/phase-7/13`) is in [PR #41](https://github.com/harounghorbel14-star/civora/pull/41), not yet on `main`, and its human gates stay open |
-| What "started" covers | This record: the specification word for word, the dependency check, inherited constraints, open questions and the plan. One dependency, the payment service providers' sandbox agreements (F-01 to F-03), is **not met**. Building on a simulated provider needs a founder decision, **P8-DEC1, which is pending** (§2.2) |
+| Started | **11 December 2026**, decision **P8-DEC0**: the founder's instruction "I want you do 100% and go to next phase". Phase 7's build is finished but **not accepted**: its close-out (records `docs/phase-7/12` and `docs/phase-7/13`) was merged with [PR #41](https://github.com/harounghorbel14-star/civora/pull/41) on 11 Dec 2026; the fixes to that pull request's failed checks follow in [PR #43](https://github.com/harounghorbel14-star/civora/pull/43). Its human gates stay open |
+| What "started" covers | This record: the specification word for word, the dependency check, inherited constraints, open questions and the plan. One dependency, the payment service providers' sandbox agreements (F-01 to F-03), is **not met**. The founder decided on 12 Dec 2026 to build on a simulated provider (**P8-DEC1 (a)**, §2.2); the agreements now gate the sandbox test P8-T1 and acceptance |
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order (the re-sequencing of Phase 0 §19.1 is superseded). Phase 8 keeps its full original scope, deliverables and acceptance criteria (P1-D4) |
 | Data and money | **Synthetic only** (ADR-025). No real money moves, no card number or card data is ever seen or stored, no real provider is connected, and no merchant account exists. Every provider in Phase 8 is **SIMULATED** (class 4) until an agreement exists (ADR-028) |
 | Labelling | Every payment screen and receipt says it is a prototype with a simulated provider and that no money was taken |
-| Records | [01](01-payments-design.md) payments data model, API and provider contract: a design. [02](02-provider-sandbox-requests.md) draft requests to the providers for sandbox access, not sent. Both are desk work that either option of P8-DEC1 allows |
+| Records | [01](01-payments-design.md) payments data model, API and provider contract: a design. [02](02-provider-sandbox-requests.md) draft requests to the providers for sandbox access, not sent. Both were desk work that either option of P8-DEC1 allowed |
 
 ## 1. Original Phase 8 specification (Phase 0 §19, word for word)
 
@@ -77,7 +77,9 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 
 The founder's rules (P1-D4, [roadmap protection matrix](../phase-1/roadmap-protection-matrix.md) §3): "Dependencies must
 always be respected." The sandbox agreements are not met, so building Phase 8 now needs the founder's decision, as for
-Phase 7's legal opinion (P7-DEC1). **Decision P8-DEC1 — pending.**
+Phase 7's legal opinion (P7-DEC1). **Decision P8-DEC1 — decided 12 Dec 2026: option (a).** The founder chose, when
+asked, "(a) Simulated now (Recommended)": build the payments module on a SIMULATED provider; the sandbox agreements
+gate the sandbox test P8-T1 and acceptance.
 
 | Option | What it means |
 |---|---|
@@ -92,7 +94,7 @@ build to the sandbox test and to acceptance.
 Under either option this desk work is possible now, because it moves no money and touches no provider:
 - this record;
 - the payments data model and API design ([01](01-payments-design.md));
-- the provider adapter contract: the port and the list of its contract tests ([01](01-payments-design.md) §4), written as code only once P8-DEC1 is decided;
+- the provider adapter contract: the port and the list of its contract tests ([01](01-payments-design.md) §4), written as code only once P8-DEC1 was decided (it was: option (a));
 - the requests to providers for sandbox access (F-01 to F-03), for the founder to send: drafted in [02](02-provider-sandbox-requests.md), **not sent**.
 
 ## 3. Inherited decisions and constraints
@@ -150,4 +152,4 @@ The plan follows option (a). Under option (b) only the desk work of §2.2 is don
 | Id | Date | Decision | Status |
 |---|---|---|---|
 | P8-DEC0 | 11 Dec 2026 | Start Phase 8 ("I want you do 100% and go to next phase") | Recorded |
-| P8-DEC1 | — | Build on a simulated provider now (a), or wait for a sandbox agreement (b) (§2.2) | **Pending**: the founder's choice |
+| P8-DEC1 | 12 Dec 2026 | **(a)**: build on a SIMULATED provider now; the sandbox agreements (F-01 to F-03) gate the sandbox test P8-T1 and acceptance, not the build. No real money, no merchant account, nothing presented as connected to a provider (§2.2) | **Decided** |

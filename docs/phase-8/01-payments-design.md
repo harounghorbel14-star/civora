@@ -4,7 +4,7 @@
 |---|---|
 | Date | 11 Dec 2026, on the branch `claude/phase-8-payments` |
 | What this is | Desk work that both options of decision P8-DEC1 allow ([00](00-phase-8-start-and-specification-audit.md) §2.2): the design of the `payments` module, its API and the `PaymentProvider` contract. **No code moves money; no provider is contacted** |
-| Status | Design for review. Built only once P8-DEC1 is decided, and then against a SIMULATED provider until a sandbox agreement exists |
+| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists |
 
 ## 1. Principles
 
