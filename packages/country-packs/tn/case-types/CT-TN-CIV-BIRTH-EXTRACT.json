@@ -334,6 +334,19 @@
     "basis": "illustrative-synthetic",
     "rulePack": null
   },
+  "fees": [
+    {
+      "code": "SYNTHETIC-FEE",
+      "label": {
+        "ar": "رسوم اصطناعية (مبلغ توضيحي، ليس مبلغًا حقيقيًا)",
+        "fr": "Frais synthétiques (montant illustratif, pas un montant réel)",
+        "en": "Synthetic fee (illustrative amount, not a real one)"
+      },
+      "amount": 2500,
+      "basis": "illustrative-synthetic",
+      "source": null
+    }
+  ],
   "retention": null,
   "form": {
     "fields": {

@@ -1,7 +1,7 @@
 # Infrastructure alerts (docs/phase-2/15-observability-backup-and-dr.md §15.2: Database, Backup, Readiness,
 # Certificates). Application alerts (API availability burn, latency, queue age, security, regulatory deadlines)
 # need application metrics and remain Phase 3 work, as §15.2 states; the services directory's integrity and freshness
-# alerts (Phase 5, docs/phase-5/04) are the first application group. Unit tests: tests/ (promtool), run by
+# alerts (Phase 5, docs/phase-5/04) are the first application group, the payment webhooks (Phase 8) the second. Unit tests: tests/ (promtool), run by
 # infra/scripts/test-alert-rules.sh in CI. Severity: page = on-call now; ticket = next working day.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -175,3 +175,57 @@ spec:
           annotations:
             summary: "The directory's link check in {{ $labels.namespace }} has not completed a run for 2 days."
             runbook: "docs/phase-5/05-content-quality-links-and-accessibility.md §2"
+    # Payments (Phase 8 week 2, docs/phase-8/01 §4.1): the provider's webhooks, counted by the core
+    # (services/core/src/modules/payments/payments.metrics.ts). Labels are the provider's adapter id and a fixed outcome or
+    # reason only. Summed over replicas, per namespace and provider. SIMULATED provider only until F-01 to F-03 exist.
+    - name: civora-payments
+      rules:
+        - alert: CivoraPaymentAmountMismatch
+          # P8-SEC3: a verified webhook reported another amount or currency than the payment's. Recorded and refused.
+          expr: sum by (namespace, provider) (increase(civora_payment_webhooks_total{outcome="amount-mismatch"}[15m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} reported an amount or currency other than the payment's (P8-SEC3): the payment was not marked paid. Investigate as possible fraud or a provider fault."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentWebhookSignatureFailures
+          # Forged or replayed webhooks, or a webhook secret out of step with the provider (then no payment is confirmed).
+          expr: sum by (namespace, provider) (increase(civora_payment_webhooks_rejected_total{reason=~"signature|stale"}[10m])) > 5
+          labels: { severity: page }
+          annotations:
+            summary: "More than 5 webhooks claiming to come from {{ $labels.provider }} in {{ $labels.namespace }} failed the signature or time check in 10 minutes: forged or replayed webhooks, or a secret out of step with the provider."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentDuplicateCharge
+          # A second charge of a fee already paid (a late success on an attempt that was replaced): owed back (refunds, week 4).
+          expr: sum by (namespace, provider) (increase(civora_payment_webhooks_total{outcome="duplicate-payment"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "A fee was charged a second time through {{ $labels.provider }} in {{ $labels.namespace }}: the payment is marked duplicate and the money is owed back to the citizen."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentWebhookUnknownIntent
+          expr: sum by (namespace, provider) (increase(civora_payment_webhooks_total{outcome="unknown-intent"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} sent signed events for payments this cell does not know: check the provider's configuration (another cell's secret or account)."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentAttemptCheckRefused
+          # P8-AC1: asked about an earlier attempt before a new one, the provider answered something that contradicts
+          # CIVORA's record (another amount, an unknown payment). The fee is blocked (409 payment-under-review) until a person resolves it.
+          expr: sum by (namespace, provider, outcome) (increase(civora_payment_attempt_checks_total{outcome=~"amount-mismatch|unknown-intent"}[15m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "Asked about an earlier payment attempt, the provider {{ $labels.provider }} in {{ $labels.namespace }} answered {{ $labels.outcome }}: the fee cannot be paid again until a person checks it with the provider."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentAttemptDuplicateCharge
+          # A second charge found when CIVORA asked the provider (an attempt's page paid before it could be closed): owed back.
+          expr: sum by (namespace, provider) (increase(civora_payment_attempt_checks_total{outcome="duplicate-payment"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "Closing an attempt at {{ $labels.provider }} in {{ $labels.namespace }} found it already paid while the fee was paid by another: marked duplicate, the money is owed back to the citizen."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentProviderNotAnswering
+          # The provider did not answer about earlier attempts (or did not close them): new attempts of those fees are refused (503).
+          expr: sum by (namespace, provider) (increase(civora_payment_attempt_checks_total{outcome="unavailable"}[15m])) > 3
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} did not answer or close earlier attempts more than 3 times in 15 minutes: citizens cannot start a new payment of those fees."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"

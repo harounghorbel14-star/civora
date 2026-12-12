@@ -19,7 +19,9 @@ export class JsonLogger implements LoggerService {
 }
 
 export async function createApp(opts: { logger?: LoggerService | false } = {}): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule, { logger: opts.logger ?? new JsonLogger(), bufferLogs: false });
+  // rawBody: the bytes of each JSON body are kept next to the parsed body, so that a payment provider's webhook signature
+  // is checked over exactly what was sent (Phase 8, P8-SEC2; modules/payments/payment-webhooks.controller.ts).
+  const app = await NestFactory.create(AppModule, { logger: opts.logger ?? new JsonLogger(), bufferLogs: false, rawBody: true });
   const http = app.getHttpAdapter().getInstance() as { disable?: (name: string) => void };
   http.disable?.('x-powered-by');
   app.useGlobalFilters(new ProblemDetailsFilter());

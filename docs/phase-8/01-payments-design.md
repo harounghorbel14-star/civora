@@ -1,0 +1,269 @@
+# 01 — Payments: data model, API and provider contract (design)
+
+| | |
+|---|---|
+| Date | 11 Dec 2026, on the branch `claude/phase-8-payments` |
+| What this is | Desk work that both options of decision P8-DEC1 allow ([00](00-phase-8-start-and-specification-audit.md) §2.2): the design of the `payments` module, its API and the `PaymentProvider` contract. **No code moves money; no provider is contacted** |
+| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); the rest of this document is still the design |
+
+## 1. Principles
+
+1. **CIVORA never holds funds.** The citizen pays on the provider's page (a redirect or the provider's hosted fields).
+   The provider pays the institution, the merchant of record (Q8-3). CIVORA keeps an intent, the provider's
+   references and the statuses it is told about.
+2. **No card data, ever** (P8-SEC1). No field of any table, log, event or metric can hold a card number, an expiry date
+   or a security code. The schema has no column for them. A test runs every webhook fixture and payload through a check
+   that refuses anything shaped like a card number (a Luhn-valid run of 13 to 19 digits).
+3. **The intent decides the amount** (P8-SEC3). The amount and currency come from the fee on the case type, never from
+   the client. A webhook whose amount or currency differs from the intent's is recorded and refused, and raises an
+   alert.
+4. **Exactly one successful payment per fee** (P8-AC1). The database guarantees it: a unique partial index allows at
+   most one `succeeded` intent per case and fee. Retries, double clicks and duplicate webhooks find the existing row.
+5. **Everything is an event.** Each change of an intent is an append-only `payment_event`, with an outbox entry in the
+   same transaction (ADR-008). The case timeline, notifications and receipts follow from the events.
+
+## 2. Data model (`payments` schema, P8-DB1 to DB4)
+
+Amounts are integers in the currency's smallest unit: millimes for TND (3 decimals, ISO 4217), so 12.500 TND is
+`12500`. There are no floating-point amounts.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `payment_intent` | id, reference, tenant (the institution), case id, fee code, amount, currency, payer (the person), provider, provider's reference, state, idempotency key, times, version | States: `created` → `pending` (the citizen is at the provider) → `succeeded` \| `failed` \| `cancelled` \| `expired`; then `refund-pending` → `refunded` \| `partially-refunded`. Unique `(payer, idempotency_key)` (changed in week 1, §2.1); unique partial `(case_id, fee_code) WHERE state IN ('succeeded', 'refund-pending', 'refunded', 'partially-refunded')`; unique partial `(case_id, fee_code)` for unsettled intents (`created`, `pending`, and from week 2 `failed`, §2.3); CHECK amount > 0 and at most 10 000 000 |
+| `payment_event` | intent, sequence, time, kind, source (`api`, `provider`, `reconciliation`, `staff`), the provider's event id, amount, currency, outcome | Append-only (a trigger refuses UPDATE, DELETE, TRUNCATE). Unique `(provider, provider_event_id)`: a webhook delivered twice is recorded once |
+| `receipt` | id, intent, number (per institution, gap-free), amount, currency, issued at, credential id (wallet) | Issued once, on success. A refund issues a refund receipt that refers to the first |
+| `reconciliation_batch` | id, provider, institution, settlement date, file digest, counts and totals expected and found, state, differences | One per settlement file; the differences are listed by intent reference, never by card |
+
+**Row security** as in the other modules: the payer sees their own intents and receipts; the institution's staff see
+the intents of their institution, through Cedar (`payment.read`, `payment.refund`, `reconciliation.read`). Writes only
+through `SECURITY DEFINER` functions with the caller in transaction-local settings. No policy on the outbox.
+
+### 2.1 As built in week 1 (migration `1766707200000_payments.sql`)
+
+- **Idempotency keys are per payer**, not per tenant as first written above: the key is made by the client, so it
+  belongs to the person who sent it. Another person's identical key neither collides with it nor tells them anything.
+  The key is kept with a SHA-256 digest of the request it was first used with (the case and the fee): the same key
+  with another request is refused.
+- **One attempt at a time.** Besides "at most one success per fee", a second unique partial index allows at most one
+  open intent (`created` or `pending`) per case and fee, so a second charge cannot be started while one is open. An open
+  intent stays open for 30 minutes; the next attempt after that marks it `expired` (an event and an outbox entry) and
+  starts a new one. What happens when a provider reports success on an expired intent is week 2 (§4): it is accepted
+  only if no other intent of the fee succeeded; otherwise it is recorded as a duplicate and refunded. *Changed in week 2
+  (§2.3): an attempt is no longer marked expired on CIVORA's clock alone; the provider is asked first.*
+- **Locks**, always in this order: the payer's key (an advisory lock), the case's fee (an advisory lock), the intent's
+  row. Twenty concurrent requests with twenty keys make one intent; twenty with one key all get the same one
+  (`payments.db.test.ts`).
+- **Errors** are SQLSTATEs of the `P8` class: `P8001` the key was used with another request, `P8002` the fee is paid,
+  `P8003` a payment of the fee is open (its id in the HINT, for its payer only).
+- **The case type's version.** The fee is read from the case type the case was opened under. When the pack has moved
+  to another version of that case type, the payment is refused (409) until the institution confirms the fee: the
+  amount is never guessed.
+- **No card data** (P8-SEC1): no column for it, and the provider's reference and event id are refused by a CHECK when
+  they are a bare run of 13 to 19 digits.
+- **Who reads.** In week 1 only the payer reads their intents (row-level security). The institution's staff read them
+  from week 3, through Cedar (`payment.read`), with the refunds.
+- The payments outbox has `claim_outbox` and `outbox_published` like the cases and appointments outboxes; the relay
+  reads it from week 3 (case timeline, notifications).
+
+### 2.2 As built in week 2 (migration `1766793600000_payments-webhooks.sql`)
+
+The provider's webhook is applied by one `SECURITY DEFINER` function, `payments.apply_provider_event`, called for the
+provider (a call carrying a person or a tenant is refused). It takes the fee's advisory lock, then the intent's row, as
+`create_intent` does, and answers one of six outcomes:
+
+| Outcome | When | What is kept |
+|---|---|---|
+| `applied` | A success on an attempt of an unpaid fee (`created`, `pending`, `expired`, `failed` or `cancelled`) → `succeeded`, with `paid_at`; a failure on an open attempt (`created`, `pending`) → `failed` | An event (`succeeded` or `failed`, source `provider`, the provider's event id and time) and an outbox entry |
+| `duplicate-payment` | A success on an attempt when another attempt of the fee already succeeded → `duplicate` (a second charge, owed back; the refund is week 4) | An event `duplicate` and an outbox entry; alert `CivoraPaymentDuplicateCharge` |
+| `no-change` | A success on an attempt already paid, under another event id; a failure after a success; a failure on an attempt already closed | An event `no-change` (so that its event id is kept too); no outbox entry |
+| `amount-mismatch` | The amount or currency is not the intent's (P8-SEC3) | An event `amount-mismatch` with the reported amount, an outbox entry with `reportedAmount` and `reportedCurrency`; the intent does not move; alert `CivoraPaymentAmountMismatch` (page) |
+| `duplicate-event` | This provider's event id was applied before (P8-A4) | Nothing |
+| `unknown-intent` | No intent of this provider with this id, or the event names another payment at the provider | Nothing; alert `CivoraPaymentWebhookUnknownIntent` |
+
+- **State machine.** `created` → `pending` (the provider's page) → `succeeded` | `failed` | `expired` | `cancelled`;
+  a late success may still move `expired`, `failed` or `cancelled` to `succeeded` while the fee is unpaid, because the
+  money was taken; otherwise to `duplicate`. A success closes any other unsettled attempt of the fee (`cancelled`, source
+  `system`; §2.3) and returns its id, so that the API closes its page at the provider too. A failure never undoes a success. The new state `duplicate` is
+  outside the "paid once" index; `paid_at` is set exactly for `succeeded`, `duplicate` and the refund states (a CHECK).
+- **A lost answer.** When the provider recorded the payment but its answer never reached CIVORA (a timeout after it was
+  recorded), the intent has no provider reference yet. The signed event names the intent; the reference is taken from
+  it, unless another intent already has it.
+- **Two deliveries at once** wait for each other on the fee's lock; the second finds the event id and changes nothing.
+  The unique `(provider, provider_event_id)` constraint stays as the last guard.
+- **Down migration** refuses once provider events exist.
+- **The gap found in the first week-2 commit**, closed by §2.3: a second charge across attempts was still possible when
+  the citizen paid an attempt whose success CIVORA had not yet heard of (a webhook delivered late), the attempt expired
+  on CIVORA's clock, and the citizen paid the next attempt too. CIVORA recorded the second charge as `duplicate` and
+  alerted, but P8-AC1 requires that it does not happen.
+
+### 2.3 No second charge across attempts (week 2, migration `1766880000000_payments-attempt-check.sql`; P8-AC1)
+
+An attempt is **unsettled** while its page at the provider may still take a payment: open (`created`, `pending`) or
+declined (`failed`, since the citizen can try another card on the same page until it closes). There is at most one
+unsettled attempt per fee: the unique partial index `payment_intent_one_unsettled` replaces week 1's "one open attempt".
+
+1. **The provider's page closes when the intent expires.** `createPayment` gives the provider `payableUntil` (the
+   intent's `expires_at`); after it the provider refuses the payment and charges nothing. The redirect is no longer given
+   after that time either.
+2. **Before another attempt replaces an unsettled one, the provider is asked.** `create_intent` no longer marks an
+   attempt expired on CIVORA's clock: while it is open it answers `P8003` as before; past its expiry, or declined, it
+   answers `P8004` with the attempt's id (for the API only, never sent to the client). The API then asks the provider
+   (`paymentStatus`, by the intent's id, which also finds a payment whose creation answer was lost). If the page can
+   still be paid (`awaiting`, `declined`), the API cancels it (`cancelPayment`); a payment the provider already took
+   stays taken, and the answer says so. The final answer is applied by `payments.apply_provider_status`, for the system
+   only, with source `reconciliation`:
+
+   | The provider's answer | The attempt | Outcome |
+   |---|---|---|
+   | `charged` (amount and currency as the intent's) | as a webhook's success: `succeeded` (the fee is then paid: the start answers 409 `fee-already-paid`), or `duplicate`, or unchanged if already paid | `applied`, `duplicate-payment`, `no-change` |
+   | `charged`, another amount or currency | unchanged; recorded with the reported amount; the fee stays blocked | `amount-mismatch` |
+   | `expired`, or `none` (no payment for this intent) | unsettled → `expired` | `applied` |
+   | `cancelled` | unsettled → `cancelled` | `applied` |
+   | `none` for an attempt the provider gave a reference to, or another reference | unchanged; the fee stays blocked | `unknown-intent` |
+   | `awaiting`, `declined` | refused (22023): the page is cancelled first | — |
+
+   Then the start is tried again (at most twice more). The API fails closed: if the provider does not answer, or does
+   not close the page, nothing starts (503, `Retry-After: 5`); if its answer contradicts CIVORA's record
+   (`amount-mismatch`, `unknown-intent`), the start answers 409 `payment-under-review` and an alert pages, because
+   only a person can resolve it with the provider.
+3. **A success closes the fee's other unsettled attempt at the provider too.** `apply_provider_event` and
+   `apply_provider_status` return the ids of the attempts a success cancelled; the API cancels each at the provider. If
+   the provider answers that it was already charged, that charge is applied (`duplicate`, owed back). This is best
+   effort: if the provider does not answer, its page stays payable until it expires, and a payment there arrives as a
+   `duplicate` webhook (alerted on). With measures 1 and 2 this case needs an attempt that was already closed in CIVORA
+   while its page was open, which no path of the API produces any more.
+
+The `PaymentProvider` port gained `payableUntil` on `createPayment`, `paymentStatus` and `cancelPayment`; the simulated
+gateway implements them, and the contract tests (§4) cover them for every mode. Metric
+`civora_payment_attempt_checks_total{provider, outcome}` counts the answers applied and the provider's failures to
+answer (`unavailable`).
+
+Tests: `payments.db.test.ts` (`P8004` and its id, every answer, the contradicting answers, the input checks, the
+unsettled index even for the owner); `payments.e2e.test.ts`:
+- a page paid while its webhook is late: the next start finds it paid, answers `fee-already-paid`, and the late webhook
+  changes nothing;
+- an expired attempt whose page is still open is cancelled at the provider and can no longer be paid;
+- a decline, then a new attempt: the declined page is cancelled first;
+- the provider not answering: 503, then the same key starts the attempt once;
+- a late success closing the replacing attempt at the provider, or finding it already charged.
+
+## 3. API (P8-API1 to API5)
+
+| Endpoint | Who | Behaviour |
+|---|---|---|
+| `POST /v1/payment-intents` | The applicant of the case (citizens realm, step-up within 5 minutes) | Body `{caseId, feeCode}`; header `Idempotency-Key` (required, a UUID). The amount comes from the fee. Same key and same body → the same intent (200); same key with another body → 422. Returns the provider's redirect URL. 201 |
+| `GET /v1/payment-intents/{id}` | The payer; the institution's staff | State, amount, receipt id. Another person's or another tenant's intent → 404 |
+| `POST /v1/webhooks/payments/{provider}` | The provider only | No user token. The adapter verifies the signature (§4) before anything is read; a bad or stale signature → 401 and nothing recorded except a counter. The provider's event id is kept once. Answers 200 quickly; the state change happens in one transaction |
+| `GET /v1/receipts/{id}` | The payer; the institution's staff | The receipt and its credential offer (Phase 4) |
+| `GET /v1/admin/reconciliation` | The institution's finance role | Batches and their differences, filterable by date and provider |
+| `POST /v1/payment-intents/{id}/refunds` (P8-F3; an addition to the five endpoints of the specification, which the refunds workflow needs) | The institution's staff with `payment.refund`; a second approver above the threshold (Q8-5) | Started by the institution only (the specification's "institution-initiated"). The provider confirms by webhook |
+
+### 3.1 As built in week 1
+
+| Endpoint | Answers |
+|---|---|
+| `POST /v1/payment-intents` | (Week 2 adds, §2.3: an earlier unsettled attempt is settled with the provider first; 503 if it does not answer, 409 `code: payment-under-review` if its answer contradicts CIVORA's record.) 201 a new payment, sent to the provider (`state: pending`, `redirectUrl`: the provider's page). 200 the payment this key already made. 400 no or bad `Idempotency-Key`, bad body. 401 no recent sign-in (RFC 9470 challenge; the payments module refuses to start if `STEP_UP_MAX_AGE_SECONDS` is above 300). 403 not a citizen. 404 not the caller's case, or no such fee. 409 `code: fee-already-paid`; 409 `code: payment-open` with `Location:` the caller's open payment, to resume; 409 the case is closed or its type has changed. 422 `code: idempotency-key-reused`. 503 the provider did not answer (`Retry-After: 5`): retry with the same key; the provider keeps one payment per intent, so a retry never starts a second charge. 502 the provider refused |
+| `GET /v1/payment-intents/{id}` | The payer's payment and its history. Another person's → 404; staff → 403 until week 3 |
+| `GET /v1/me/payments` | The caller's payments, newest first |
+
+### 3.2 As built in week 2: `POST /v1/webhooks/payments/{provider}`
+
+| Answer | When |
+|---|---|
+| 200 `{received: true, outcome}` | The webhook was verified; `outcome` is one of §2.2's six. A verified event is never answered with an error, so the provider does not deliver it again in a loop |
+| 400 | Not a webhook of this provider (not JSON, missing fields, a body over 16 KiB, or anything shaped like a card number, P8-SEC1). Nothing kept |
+| 401 | Signature missing, wrong, or over a changed body; or signed more than 5 minutes from now (a replay). Nothing kept |
+| 404 | No such provider in this cell (payments are off, or another provider's path) |
+| 409 | A refund event: not applied before refunds exist (week 4); the provider delivers it again later |
+| 503 | The database refused or was busy: the provider delivers it again |
+
+The application keeps the bytes of each JSON body next to the parsed body (`rawBody` in `app.factory.ts`), so the
+signature is checked over exactly what was sent. The edge gateway routes only `POST /v1/webhooks/payments/*` without a
+user token, with a 64 KiB body limit and 300 requests a minute per client address (`infra/tests/api-gateway/routes.yaml`,
+route `payment-webhooks`; three checks in `run.sh`). The provider's published addresses become an allowlist there when a
+real provider exists.
+
+Problem bodies stay RFC 9457 with fixed fields only (ADR-015); a fixed `code` extension member was added to the
+problem filter for these cases, and it never carries request input. Every answer says `simulated: true` while the
+provider is simulated, and the fee's label and basis (`illustrative-synthetic`) come with the amount.
+
+## 4. The `PaymentProvider` port and its contract (P8-D2, A2, A3)
+
+```ts
+interface PaymentProvider {
+  readonly id: string;                         // 'simulated-card', later the provider's adapter name
+  readonly mode: 'simulated' | 'sandbox' | 'production';
+  createPayment(i: { intentId: string; amount: number; currency: 'TND'; returnUrl: string; merchant: string; payableUntil: Date }): Promise<{ providerRef: string; redirectUrl: string }>;
+  paymentStatus(intentId: string, correlationId: string): Promise<ProviderPaymentStatus>;   // week 2, §2.3
+  cancelPayment(intentId: string, correlationId: string): Promise<ProviderPaymentStatus>;   // a charged payment stays charged
+  verifyWebhook(rawBody: Buffer, headers: Record<string, string>, now: Date): WebhookEvent;  // throws when the signature or time is wrong
+  refund(r: { providerRef: string; amount: number; currency: 'TND'; refundId: string }): Promise<{ providerRefundRef: string }>;
+  settlement(day: string): Promise<SettlementLine[]>;   // for reconciliation
+}
+```
+
+- **Signatures.** The simulated card gateway signs `timestamp + "." + body` with HMAC-SHA-256 under a per-provider secret
+  from the key service, and the adapter refuses a timestamp more than 5 minutes away (Phase 2 doc 10 §10.3). Each
+  real provider's own scheme replaces it in its adapter, with the same contract tests.
+- **Contract tests**, shared by every mode:
+  - a payment created and confirmed;
+  - the page refusing payment after `payableUntil` (week 2, §2.3);
+  - the status of an intent's payment: none, awaiting, declined, charged with what was charged (week 2);
+  - a cancelled page refusing payment, and a cancel of a charged payment answering `charged` (week 2);
+  - a declined payment;
+  - a webhook delivered twice;
+  - a webhook with a wrong signature, an old timestamp or a changed body;
+  - a webhook for an unknown intent;
+  - a webhook with another amount;
+  - a timeout on creation followed by a late success;
+  - a refund;
+  - a settlement file matching the payments.
+- **Modes.** Production is refused unless the register entry is AUTHORIZED with an agreement reference, the cell flag
+  `integrations.production-adapters` is on and the tenant's activation is recorded (ADR-028).
+
+### 4.1 Webhook ingestion as built (week 2; P8-A3, P8-SEC2, P8-SEC3, P8-T2)
+
+- **Order of checks.** The signature header's form → the body's size → the time window → the HMAC over `t.` and the raw
+  body (compared in constant time) → no card-shaped digits → the body's shape → only then the database. A webhook
+  refused at any step is counted (`civora_payment_webhooks_rejected_total{provider, reason}`) and nothing of it is kept.
+- **Metrics.** `civora_payment_webhooks_total{provider, outcome}` and `civora_payment_webhooks_rejected_total{provider, reason}`
+  (`services/core/src/modules/payments/payments.metrics.ts`). The labels are fixed lists: the provider label is the
+  configured adapter's id, or `unknown` for any other path, never a value read from the request.
+- **Alerts** (`infra/k8s/monitoring/civora-infrastructure-alerts.yaml`, group `civora-payments`; promtool tests in
+  `tests/civora-payments-alerts.test.yaml`):
+
+  | Alert | Severity | Fires when |
+  |---|---|---|
+  | `CivoraPaymentAmountMismatch` | page | any amount mismatch in 15 minutes |
+  | `CivoraPaymentWebhookSignatureFailures` | page | more than 5 signature or time failures in 10 minutes (forged or replayed webhooks, or a secret out of step) |
+  | `CivoraPaymentDuplicateCharge` | ticket | any `duplicate-payment` in an hour |
+  | `CivoraPaymentWebhookUnknownIntent` | ticket | any `unknown-intent` in an hour |
+  | `CivoraPaymentAttemptCheckRefused` | page | asked about an earlier attempt, the provider's answer contradicts CIVORA's record (§2.3) |
+  | `CivoraPaymentAttemptDuplicateCharge` | ticket | closing an attempt at the provider found it already charged |
+  | `CivoraPaymentProviderNotAnswering` | ticket | more than 3 attempt checks without an answer in 15 minutes (new attempts refused) |
+
+- **Logs.** A warning for each amount mismatch, duplicate payment and unknown intent, with the provider, the event id and
+  the intent id only: never the body, a header or an amount.
+- **Tests** (P8-T2):
+  - `payments.db.test.ts` (9 more cases): every outcome, a late success after expiry, a decline then an approval in
+    either order, twenty concurrent deliveries of one event applied once, two attempts succeeding at once (one
+    `succeeded`, one `duplicate`), the input checks.
+  - `payments.e2e.test.ts` (6 more cases): the gateway's own signed webhooks over HTTP; a changed body, a wrong,
+    missing or stale signature, an unknown provider, a body that is not a webhook, a card-shaped body, a refund event,
+    a body that is not JSON; the amount mismatch; the lost answer followed by the webhook and the retry; the metrics.
+
+## 5. Chaos tests for P8-AC1 (zero double charges)
+
+The simulated provider can be told to drop, delay, repeat, reorder or corrupt its webhooks, and to time out. The test
+runs many payments of the same fees with concurrent clients and checks four things:
+- the database holds at most one successful intent per case and fee;
+- the provider's simulated ledger has charged each fee at most once;
+- every charge has an intent;
+- reconciliation finds no difference, or only the differences the test injected, each one named.
+
+## 6. Reconciliation (P8-D4, AC2)
+
+1. The provider's settlement lines are matched to intents by the provider's reference.
+2. A line without an intent, an intent without a line, or a line whose amount differs is listed as a difference.
+3. On test datasets, which include injected differences, the report must find every injected difference and nothing
+   else: that is the 100 % of P8-AC2.

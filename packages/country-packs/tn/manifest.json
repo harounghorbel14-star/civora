@@ -1,6 +1,6 @@
 {
   "files": {
-    "case-types/CT-TN-CIV-BIRTH-EXTRACT.json": "af08546796dfbd95086a35e86531a199cc13cc7aa033e13f26749d76b1fae33e",
+    "case-types/CT-TN-CIV-BIRTH-EXTRACT.json": "8665abc49a85530390bfce9cca3276e4588ef9362569b5063969bb8f9a971b1d",
     "case-types/CT-TN-CIV-RESIDENCE.json": "37cfa384ab1e5665fc202b8059d76043d0460d05999d93129cd12c6d32e896f6",
     "case-types/CT-TN-CON-BIRTH-TRANSCRIPTION.json": "d763cab9074764561e73bf20dc5840cbecd90954142ce8496e2b886ba7e1eeec",
     "country-pack.json": "8e888ff02d82f1f63b01bd7f1b857259fec46c968b23e5f302ad8b311051da08",
@@ -8,5 +8,5 @@
     "rule-packs/RP-BCT-2022-08.json": "72807c5a52b1d7f0dcbbe637f497e0f725f8a012c44bb85266101596745b478d",
     "rule-packs/RP-BCT-2026-10.json": "11c8035ca72a942f8b7b1958063e3a3f73ee375006f2513dc59241d9fdf0c94d"
   },
-  "digest": "53b36c73fb54cf2adcfe3818372b18f05258d5561399107181fbb8d0e93042a9"
+  "digest": "0c4c139777a2a5a3956eb3472458cccf8f66502656a900ce6afbcec92201ec0b"
 }

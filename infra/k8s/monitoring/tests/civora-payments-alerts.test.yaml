@@ -1,0 +1,83 @@
+# promtool unit tests for the payments group of civora-infrastructure-alerts.yaml (Phase 8 week 2, docs/phase-8/01 §4.1).
+# Two core replicas: the alerts are per namespace and provider, whichever replica received the webhook.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: an amount mismatch pages at once and clears after its window; signature failures page above five in ten minutes
+    interval: 1m
+    input_series:
+      # One mismatch received by replica a at 11m.
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '0x10 1x40' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="applied"}', values: '0+5x50' }
+      # Three refused signatures a minute on each replica from 20m to 23m, then none; two stale a minute at 40m only.
+      - { series: 'civora_payment_webhooks_rejected_total{namespace="civora-tn",pod="core-a",provider="simulated-card",reason="signature"}', values: '0x20 3 6 9 12 12x27' }
+      - { series: 'civora_payment_webhooks_rejected_total{namespace="civora-tn",pod="core-b",provider="simulated-card",reason="stale"}', values: '0x40 2 2x10' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraPaymentAmountMismatch, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraPaymentAmountMismatch
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn reported an amount or currency other than the payment's (P8-SEC3): the payment was not marked paid. Investigate as possible fraud or a provider fault.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 30m, alertname: CivoraPaymentAmountMismatch, exp_alerts: [] }
+      - { eval_time: 19m, alertname: CivoraPaymentWebhookSignatureFailures, exp_alerts: [] }
+      - eval_time: 23m
+        alertname: CivoraPaymentWebhookSignatureFailures
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "More than 5 webhooks claiming to come from simulated-card in civora-tn failed the signature or time check in 10 minutes: forged or replayed webhooks, or a secret out of step with the provider.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 45m, alertname: CivoraPaymentWebhookSignatureFailures, exp_alerts: [] }
+
+  - name: a duplicate charge and events for unknown payments open a ticket; ordinary outcomes alert nothing
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="duplicate-payment"}', values: '0x5 1x100' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="unknown-intent"}', values: '0x30 1x80' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="duplicate-event"}', values: '0+3x100' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="no-change"}', values: '0+1x100' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: CivoraPaymentDuplicateCharge, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: CivoraPaymentDuplicateCharge
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "A fee was charged a second time through simulated-card in civora-tn: the payment is marked duplicate and the money is owed back to the citizen.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 30m, alertname: CivoraPaymentWebhookUnknownIntent, exp_alerts: [] }
+      - eval_time: 32m
+        alertname: CivoraPaymentWebhookUnknownIntent
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn sent signed events for payments this cell does not know: check the provider's configuration (another cell's secret or account).", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 100m, alertname: CivoraPaymentWebhookUnknownIntent, exp_alerts: [] }
+
+  - name: attempt checks (P8-AC1) - a contradicting answer pages; a duplicate found or a provider not answering opens a ticket
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '0x10 1x60' }
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="duplicate-payment"}', values: '0x20 1x80' }
+      # Two unanswered checks a minute on each replica from 40m to 42m, then none; one at 70m only.
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="unavailable"}', values: '0x40 2 4 4x27 5x30' }
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="unavailable"}', values: '0x41 2 2x58' }
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="applied"}', values: '0+4x100' }
+      - { series: 'civora_payment_attempt_checks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="no-change"}', values: '0+1x100' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraPaymentAttemptCheckRefused, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraPaymentAttemptCheckRefused
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card, outcome: amount-mismatch }
+            exp_annotations: { summary: "Asked about an earlier payment attempt, the provider simulated-card in civora-tn answered amount-mismatch: the fee cannot be paid again until a person checks it with the provider.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 30m, alertname: CivoraPaymentAttemptCheckRefused, exp_alerts: [] }
+      - { eval_time: 20m, alertname: CivoraPaymentAttemptDuplicateCharge, exp_alerts: [] }
+      - eval_time: 22m
+        alertname: CivoraPaymentAttemptDuplicateCharge
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "Closing an attempt at simulated-card in civora-tn found it already paid while the fee was paid by another: marked duplicate, the money is owed back to the citizen.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 40m, alertname: CivoraPaymentProviderNotAnswering, exp_alerts: [] }
+      - eval_time: 43m
+        alertname: CivoraPaymentProviderNotAnswering
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn did not answer or close earlier attempts more than 3 times in 15 minutes: citizens cannot start a new payment of those fees.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
+      - { eval_time: 75m, alertname: CivoraPaymentProviderNotAnswering, exp_alerts: [] }

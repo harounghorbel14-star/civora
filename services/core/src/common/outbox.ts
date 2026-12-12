@@ -28,7 +28,7 @@ export interface OutboxSource {
 
 /** An outbox read through the module's own `<schema>.claim_outbox` and `<schema>.outbox_published` functions. */
 export class PgOutboxSource implements OutboxSource {
-  constructor(readonly name: 'cases' | 'appointments', private readonly pool: Pool) {}
+  constructor(readonly name: 'cases' | 'appointments' | 'payments', private readonly pool: Pool) {}
 
   async claim(limit: number, leaseSeconds: number): Promise<OutboxEvent[]> {
     const r = await this.pool.query<{ id: string; event_type: string; aggregate_id: string; seq: number; payload: Record<string, unknown>; created_at: Date }>(

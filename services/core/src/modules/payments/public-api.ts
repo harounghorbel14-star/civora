@@ -1,2 +1,2 @@
-/** Public interface of the payments module. Other modules may import ONLY from this file. Empty in Phase 2. */
-export {};
+/** Public interface of the payments module. Other modules may import ONLY from this file. */
+export { PAYMENT_OUTBOX } from './tokens';

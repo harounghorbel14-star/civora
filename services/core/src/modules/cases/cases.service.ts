@@ -1,3 +1,4 @@
+import type { ApplicantCase } from './case-references';
 import {
   type Actor, availableTransitions, type CaseType, decide, intakeValidator, type LoadedPack, nextQueue, stateOf, WorkflowError,
 } from '@civora/country-packs';
@@ -79,7 +80,7 @@ export class Cases {
   }
 
   /** CaseReferences: the citizen's own case, its institution, office and whether it is open (for appointments). */
-  async caseReference(personId: string, caseId: string): Promise<{ tenantId: string; officeId: string | null; open: boolean } | null> {
+  async caseReference(personId: string, caseId: string): Promise<ApplicantCase | null> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId)) return null;
     return this.repo.applicantCase({ personId, tenantId: null, tenantAdmin: false, actors: [], units: [], supervised: [] }, caseId);
   }

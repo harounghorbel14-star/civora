@@ -8,6 +8,9 @@ import type { Request, Response } from 'express';
  * phrase for the status, never an exception message (the router's 404 message contains the full URL with its query
  * string). Internal errors are logged with the request id only.
  */
+/** The shape of a problem code: lower-case words joined by hyphens. */
+export const PROBLEM_CODE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}$/;
+
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger('ProblemDetails');
@@ -21,6 +24,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const body = exception instanceof HttpException ? exception.getResponse() : undefined;
     const errors = status === 400 && body && typeof body === 'object' && Array.isArray((body as { errors?: unknown }).errors)
       ? ((body as { errors: unknown[] }).errors).slice(0, 20).map(String) : undefined;
+    // A fixed problem code chosen by the code (RFC 9457 extension member), e.g. "fee-already-paid"; never request input.
+    const rawCode = status < 500 && body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
+    const code = typeof rawCode === 'string' && PROBLEM_CODE.test(rawCode) ? rawCode : undefined;
     if (status >= 500) this.logger.error(`unhandled error requestId=${requestId ?? '-'} type=${(exception as Error)?.name ?? 'unknown'}`);
     res
       .status(status)
@@ -32,6 +38,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         instance: req.originalUrl?.split('?')[0],
         requestId,
         ...(errors ? { errors } : {}),
+        ...(code ? { code } : {}),
       });
   }
 }

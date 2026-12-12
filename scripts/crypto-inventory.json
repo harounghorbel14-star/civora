@@ -1,5 +1,5 @@
 {
-  "description": "Cryptographic inventory of the health bridge and the web app (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
+  "description": "Cryptographic inventory of the health bridge, the web app and the core payments code (Phase 8) (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
   "entries": [
     {
       "primitive": "cipher",
@@ -12,8 +12,9 @@
     {
       "primitive": "constant-time",
       "algorithm": "timingSafeEqual",
-      "purpose": "Comparing the gateway secret (on SHA-256 digests) and the simulated record source secret without timing leaks",
+      "purpose": "Comparing the gateway secret (on SHA-256 digests) and the simulated record source secret without timing leaks; Phase 8 payments: webhook signature comparison",
       "files": [
+        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card.adapter.ts",
         "services/health-bridge/src/http.ts",
         "services/health-bridge/src/source/simulated-source.ts"
       ]
@@ -21,10 +22,11 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
+        "services/core/src/modules/payments/payments.service.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/http.ts",
@@ -103,8 +105,10 @@
     {
       "primitive": "mac",
       "algorithm": "sha256",
-      "purpose": "HMAC-SHA-256 for patient codes and national-id digests (local keys in dev and test; OpenBao health-code in a cell)",
+      "purpose": "HMAC-SHA-256 for patient codes and national-id digests (local keys in dev and test; OpenBao health-code in a cell); Phase 8 payments: HMAC-SHA-256 webhook signature over \"t.body\" (simulated card provider; signed by the simulated gateway, verified by the adapter)",
       "files": [
+        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-gateway.ts",
+        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card.adapter.ts",
         "services/health-bridge/src/keys/key-service.ts"
       ]
     },
@@ -151,11 +155,12 @@
     {
       "primitive": "random",
       "algorithm": "randomBytes",
-      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password",
+      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password; Phase 8 payments: simulated provider references (pay_, evt_, ref_) in the simulated gateway only",
       "files": [
         "apps/web/app/auth/callback/route.ts",
         "apps/web/lib/oidc.ts",
         "apps/web/lib/session.ts",
+        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-gateway.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/field-crypto.ts",
         "services/health-bridge/src/tools/provision-medplum.ts"
@@ -172,11 +177,13 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls",
       "files": [
         "apps/web/lib/oidc.ts",
         "apps/web/proxy.ts",
         "apps/web/server/context.ts",
+        "services/core/src/modules/integrations/adapters/payment-provider/payment-provider.contract.ts",
+        "services/core/src/modules/payments/payments.service.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/fhir/store.ts",
         "services/health-bridge/src/http.ts",

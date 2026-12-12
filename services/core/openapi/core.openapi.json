@@ -1835,6 +1835,24 @@
         },
         "type": "object"
       },
+      "StartPaymentDto": {
+        "properties": {
+          "caseId": {
+            "description": "One of the caller's open cases",
+            "type": "string"
+          },
+          "feeCode": {
+            "description": "The code of one of the case type's fees (the amount comes from the fee, never from the client)",
+            "example": "SYNTHETIC-FEE",
+            "type": "string"
+          }
+        },
+        "required": [
+          "caseId",
+          "feeCode"
+        ],
+        "type": "object"
+      },
       "StartRecovery": {
         "properties": {
           "locale": {
@@ -3987,6 +4005,26 @@
         ]
       }
     },
+    "/v1/me/payments": {
+      "get": {
+        "operationId": "PaymentsController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's payments, newest first (citizens)",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/me/phone": {
       "delete": {
         "operationId": "removeMyPhone",
@@ -4627,6 +4665,81 @@
         "summary": "Give a staff member of your institution a role in a unit",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/payment-intents": {
+      "post": {
+        "operationId": "PaymentsController_start",
+        "parameters": [
+          {
+            "description": "A UUID made by the client for this payment; reused on every retry",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPaymentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The payment this Idempotency-Key already made"
+          },
+          "201": {
+            "description": "A new payment, sent to the provider"
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pay a fee of one of the caller's open cases (citizens, recent sign-in; P8-API1). Returns the provider's page to go to. The same Idempotency-Key with the same request returns the same payment (200); with another request 422. 409 when the fee is paid (code fee-already-paid), or while another payment of it is open (code payment-open; Location: the caller's open payment, to resume). An earlier attempt is first settled with the provider (its page closed, or its payment recorded): 503 if the provider does not answer; 409 code payment-under-review if its answer contradicts CIVORA's record. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payment-intents/{id}": {
+      "get": {
+        "operationId": "PaymentsController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A payment of the caller, with its history (P8-API2). Another person's → 404",
+        "tags": [
+          "payments"
         ]
       }
     },
@@ -5363,6 +5476,51 @@
         "summary": "{id}:revoke — revoke one of your credentials (reason holder-request or lost-device); final",
         "tags": [
           "wallet"
+        ]
+      }
+    },
+    "/v1/webhooks/payments/{provider}": {
+      "post": {
+        "operationId": "PaymentWebhooksController_receive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The SIMULATED provider's signature: t=<unix seconds>,v1=<HMAC-SHA-256 hex>. A real provider's adapter reads its own header",
+            "in": "header",
+            "name": "x-sim-signature",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified: { received: true, outcome }"
+          },
+          "400": {
+            "description": "Not a webhook of this provider; nothing kept"
+          },
+          "401": {
+            "description": "Signature missing or wrong, or outside the time window; nothing kept"
+          },
+          "404": {
+            "description": "No such provider in this cell"
+          },
+          "409": {
+            "description": "An event this cell does not apply yet (refunds); the provider delivers it again later"
+          }
+        },
+        "summary": "A payment provider's webhook (the provider only; no user token; P8-API2). The body is verified against the provider's signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency other than the payment's is recorded and refused. 200 for every verified event, with what was done (outcome)",
+        "tags": [
+          "payments"
         ]
       }
     },

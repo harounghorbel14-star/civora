@@ -148,6 +148,18 @@ routes:
         realm: civora
       limit-count: { count: 20, time_window: 600, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
+  # Payment providers' webhooks (Phase 8 week 2, P8-A3; docs/phase-8/01 §3, §4.1). The provider is not a user and
+  # has no access token: the core's adapter checks the provider's signature over the raw body and a five-minute window
+  # before anything in it is read. POST only, a small body, limited per client address. In production the provider's
+  # published addresses are added here as an allowlist (ip-restriction); the SIMULATED provider (P8-DEC1 (a)) has none.
+  - id: payment-webhooks
+    uri: /v1/webhooks/payments/*
+    methods: [POST]
+    priority: 20
+    plugins:
+      client-control: { max_body_size: 65536 }   # 64 KiB: a webhook is a few hundred bytes
+      limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   - id: api-v1
     uri: /v1/*
     methods: [GET, POST, PUT, PATCH, DELETE]
