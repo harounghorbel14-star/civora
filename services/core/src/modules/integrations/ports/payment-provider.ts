@@ -83,6 +83,8 @@ export interface PaymentProvider {
   readonly mode: AdapterMode;
   /** Shown on every screen and receipt while the provider is simulated. */
   readonly simulated: boolean;
+  /** The institution's merchant reference at this provider (the institution is the merchant of record, Q8-3). */
+  merchant(tenantId: string): string;
   createPayment(p: CreatePayment): Promise<CreatedPayment>;
   /** Throws WebhookRejected. Nothing of a refused webhook may be stored or acted on. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>, now: Date): WebhookEvent;

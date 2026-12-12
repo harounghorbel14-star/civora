@@ -22,10 +22,11 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
+        "services/core/src/modules/payments/payments.service.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/http.ts",
@@ -176,12 +177,13 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls",
       "files": [
         "apps/web/lib/oidc.ts",
         "apps/web/proxy.ts",
         "apps/web/server/context.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/payment-provider.contract.ts",
+        "services/core/src/modules/payments/payments.service.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/fhir/store.ts",
         "services/health-bridge/src/http.ts",

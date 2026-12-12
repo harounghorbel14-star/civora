@@ -1,9 +1,65 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import type { LoadedPack } from '@civora/country-packs';
+import { PgOutboxSource } from '../../common/outbox';
+import { resilientPool } from '../../common/pg-pool';
+import { APP_CONFIG, type AppConfig } from '../../config/app-config';
+import { COUNTRY_PACK } from '../../country-config/country-config.module';
+import { CASE_REFERENCES, type CaseReferences } from '../cases/public-api';
+import { IdentityAccessModule, STEP_UP_MAX_AGE } from '../identity-access/public-api';
+import { IntegrationsModule, PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
+import { PaymentsController } from './payments.controller';
+import { PaymentsRepository } from './payments.repository';
+import { Payments } from './payments.service';
+import { PAYMENT_OUTBOX, PAYMENTS } from './tokens';
+
+/** Payments need a sign-in within the last five minutes (docs/phase-8/01 §3). */
+export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
 
 /**
- * Bounded context: payments.
- * Built in: Phase 8.
+ * Bounded context: payments (Phase 8; docs/phase-8/01). Built against a SIMULATED provider only (founder decision
+ * P8-DEC1 (a)): off unless PAYMENTS_MODE=simulated (integrations module).
  * Rules (ADR-001): own schema only; other modules use ./public-api.ts or domain events; no cross-module database access.
+ * A case is checked through the cases module's public API (CaseReferences), looked up when needed so that neither
+ * module imports the other's Nest module.
  */
-@Module({})
-export class PaymentsModule {}
+@Module({
+  imports: [IdentityAccessModule, IntegrationsModule],
+  controllers: [PaymentsController],
+  providers: [
+    {
+      provide: PAYMENT_OUTBOX,
+      inject: [APP_CONFIG, PAYMENT_PROVIDER],
+      useFactory: (cfg: AppConfig, provider: PaymentProvider | null): PgOutboxSource | null =>
+        cfg.databaseUrl && provider
+          ? new PgOutboxSource('payments', resilientPool({ connectionString: cfg.databaseUrl, max: 2, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'payments outbox'))
+          : null,
+    },
+    {
+      provide: PAYMENTS,
+      inject: [APP_CONFIG, COUNTRY_PACK, PAYMENT_PROVIDER, STEP_UP_MAX_AGE, ModuleRef],
+      useFactory: (cfg: AppConfig, pack: LoadedPack, provider: PaymentProvider | null, stepUpMaxAge: number, refs: ModuleRef): Payments | null => {
+        if (!cfg.databaseUrl || !provider) return null;
+        if (stepUpMaxAge > PAYMENTS_MAX_STEP_UP_SECONDS) {
+          throw new Error(`payments need a sign-in within ${PAYMENTS_MAX_STEP_UP_SECONDS} seconds: STEP_UP_MAX_AGE_SECONDS is ${stepUpMaxAge}`);
+        }
+        const cases = (): CaseReferences | null => {
+          try { return refs.get<CaseReferences | null>(CASE_REFERENCES, { strict: false }); } catch { return null; }
+        };
+        const returnBase = process.env.PAYMENTS_RETURN_URL ?? 'https://app.civora.example.invalid/payments';
+        if (!/^https:\/\/[^\s]+$/.test(returnBase)) throw new Error('PAYMENTS_RETURN_URL must be an https URL');
+        return new Payments(new PaymentsRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'payments')),
+          pack, provider, cases, returnBase);
+      },
+    },
+  ],
+  exports: [PAYMENT_OUTBOX],
+})
+export class PaymentsModule implements OnApplicationShutdown {
+  constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.payments?.close();
+    await this.outbox?.close();
+  }
+}
