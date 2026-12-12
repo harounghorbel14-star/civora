@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  availableTransitions, buildManifest, type CaseType, CaseTypeDefinitionError, checkCaseType, decide, DEFAULT_PACKS_DIR,
+  availableTransitions, buildManifest, type CaseType, CaseTypeDefinitionError, checkCaseType, decide, DEFAULT_PACKS_DIR, feeOf,
   intakeValidator, loadCountryPack, nextQueue, PackIntegrityError, WorkflowError,
 } from './index';
 
@@ -206,4 +206,30 @@ test('the intake form\'s labels (presentation only): every field and every optio
   const bare = copy(RESIDENCE);
   delete bare.form;
   assert.doesNotThrow(() => checkCaseType(bare, ceilings), 'a case type without a form section is valid (the form falls back to field names)');
+});
+
+test('fees (Phase 8, P8-F1): integers in millimes, an illustrative amount only in a synthetic case type, any other cited', () => {
+  const ct = tn.caseTypes[BIRTH]!;
+  const fee = feeOf(ct, 'SYNTHETIC-FEE');
+  assert.ok(fee, 'the synthetic birth extract carries one synthetic fee');
+  assert.equal(fee.amount, 2500, '2.500 TND in millimes');
+  assert.equal(fee.basis, 'illustrative-synthetic');
+  assert.match(fee.label.en, /not a real one/, 'the label says the amount is not real');
+  assert.equal(feeOf(ct, 'NO-SUCH-FEE'), null);
+  assert.equal(feeOf(tn.caseTypes[RESIDENCE]!, 'SYNTHETIC-FEE'), null, 'a case type without fees takes no payment');
+  // A case type that is no longer synthetic: its deadline gets a cited basis first, so that only the fee rule is tested.
+  const approved = (): CaseType => { const c = copy(BIRTH); c.status = 'pilot-approved'; c.sla = { ...c.sla, basis: 'institution-confirmed' }; return c; };
+  const refused = (c: CaseType, re: RegExp) => assert.throws(() => checkCaseType(c, ceilings), (e: unknown) => e instanceof CaseTypeDefinitionError && re.test(e.message));
+  refused(approved(), /illustrative amount is allowed only in a synthetic-development-only case type/);
+  const cited = approved();
+  cited.fees![0] = { ...cited.fees![0]!, basis: 'legal-text', source: null };
+  refused(cited, /needs its cited source/);
+  cited.fees![0]!.source = 'SYNTHETIC CITATION for the test only';
+  assert.doesNotThrow(() => checkCaseType(cited, ceilings));
+  const twice = copy(BIRTH);
+  twice.fees!.push({ ...twice.fees![0]! });
+  refused(twice, /declared twice/);
+  const decimal = copy(BIRTH);
+  decimal.fees![0]!.amount = 2.5;
+  refused(decimal, /positive integer/);
 });

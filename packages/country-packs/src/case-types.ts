@@ -30,8 +30,28 @@ export interface CaseType {
   reasonCodes: ReasonCode[];
   sla: { deadline: number | null; unit: 'working-days' | 'calendar-days' | null; basis: 'illustrative-synthetic' | 'institution-confirmed' | 'legal-text' | null; rulePack: string | null };
   retention: Record<string, unknown> | null;
+  /** Fees the applicant pays (Phase 8, P8-F1); none when absent. */
+  fees?: CaseFee[];
   /** How the intake form is shown to the applicant: labels, hints and option names (presentation only). */
   form?: { fields: Record<string, FormField> };
+}
+
+/**
+ * A fee of a case type. The amount is an integer in the smallest unit of the pack's currency (millimes for TND). Its
+ * basis says where it comes from: an illustrative amount only in a synthetic case type; any other needs a cited source
+ * (ADR-017, Q8-2).
+ */
+export interface CaseFee {
+  code: string;
+  label: Label;
+  amount: number;
+  basis: 'illustrative-synthetic' | 'institution-confirmed' | 'legal-text';
+  source: string | null;
+}
+
+/** The fee of this case type with this code, or null. */
+export function feeOf(ct: CaseType, code: string): CaseFee | null {
+  return ct.fees?.find((f) => f.code === code) ?? null;
 }
 
 export interface FormField { label: Label; hint?: Label; options?: Record<string, Label> }
@@ -105,6 +125,16 @@ export function checkCaseType(ct: CaseType, ceilings: Record<string, { ceiling: 
   }
   intakeValidator(ct); // the intake schema must compile
   if (ct.form) checkForm(ct, fail);
+  const feeCodes = new Set<string>();
+  for (const f of ct.fees ?? []) {
+    if (feeCodes.has(f.code)) fail(`fee ${f.code} is declared twice`);
+    feeCodes.add(f.code);
+    if (!Number.isSafeInteger(f.amount) || f.amount < 1) fail(`fee ${f.code}: the amount is a positive integer in the currency's smallest unit`);
+    if (f.basis === 'illustrative-synthetic' && ct.status !== 'synthetic-development-only') {
+      fail(`fee ${f.code}: an illustrative amount is allowed only in a synthetic-development-only case type (ADR-017, Q8-2)`);
+    }
+    if (f.basis !== 'illustrative-synthetic' && !f.source?.trim()) fail(`fee ${f.code}: an amount that is not illustrative needs its cited source (Q8-2)`);
+  }
 }
 
 /** The form names every intake field, and every option of an enumerated field, and nothing else. */

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import type { ApplicantCase } from './case-references';
 
 /** The caller as the verified token describes it (ADR-016): never from the request body or path. */
 export interface Caller {
@@ -193,9 +194,10 @@ export class CasesRepository {
   }
 
   /** The applicant's own case, for another module (CaseReferences): row-level security shows a citizen only their own. */
-  applicantCase(caller: Caller, id: string): Promise<{ tenantId: string; officeId: string | null; open: boolean } | null> {
-    return this.as(caller, async (c) => (await c.query<{ tenantId: string; officeId: string | null; open: boolean }>(
-      'select tenant_id as "tenantId", office_id as "officeId", closed_at is null as open from cases.case where id = $1 and applicant_id = $2',
+  applicantCase(caller: Caller, id: string): Promise<ApplicantCase | null> {
+    return this.as(caller, async (c) => (await c.query<ApplicantCase>(
+      `select tenant_id as "tenantId", office_id as "officeId", closed_at is null as open, case_type as "caseType", case_type_version as "caseTypeVersion"
+         from cases.case where id = $1 and applicant_id = $2`,
       [id, caller.personId])).rows[0] ?? null);
   }
 

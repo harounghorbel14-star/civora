@@ -83,6 +83,20 @@
         "rulePack": { "type": ["string", "null"], "pattern": "^RP-[A-Z0-9-]+$", "description": "A rule pack whose ceiling the deadline may not exceed" }
       }
     },
+    "fees": {
+      "type": "array", "maxItems": 5,
+      "description": "Fees the applicant pays for this case (Phase 8, P8-F1). Optional: a case type without fees takes no payment",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "label", "amount", "basis", "source"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9-]{1,31}$" },
+          "label": { "$ref": "#/$defs/label" },
+          "amount": { "type": "integer", "minimum": 1, "maximum": 10000000, "description": "In the smallest unit of the pack's currency (millimes for TND): 12.500 TND is 12500. Never a decimal" },
+          "basis": { "enum": ["illustrative-synthetic", "institution-confirmed", "legal-text"], "description": "Where the amount comes from. An illustrative amount is allowed only in a synthetic-development-only case type (ADR-017, Q8-2)" },
+          "source": { "type": ["string", "null"], "maxLength": 400, "description": "The cited source of the amount: required unless the amount is illustrative" }
+        }
+      }
+    },
     "retention": { "type": ["object", "null"], "description": "null until set by the institution and counsel (Q6-5): nothing is deleted automatically" },
     "form": {
       "type": "object", "additionalProperties": false, "required": ["fields"],

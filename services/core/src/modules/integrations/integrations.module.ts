@@ -8,10 +8,15 @@ import { RoutingMessagingChannel, SimulatedSmsChannel } from './adapters/messagi
 import { loadSimulatedSmtpConfig, SimulatedSmtpChannel } from './adapters/messaging/simulated-smtp/simulated-smtp.adapter';
 import type { MessagingChannel } from './ports/messaging';
 import type { NationalEid } from './ports/national-eid';
-import { MESSAGING, NATIONAL_EID } from './tokens';
+import { MESSAGING, NATIONAL_EID, PAYMENT_PROVIDER } from './tokens';
+import { readSecret } from '../../config/app-config';
+import { SimulatedCardProvider } from './adapters/payment-provider/simulated-card/simulated-card.adapter';
+import { SimulatedCardGateway } from './adapters/payment-provider/simulated-card/simulated-card-gateway';
+import type { PaymentProvider } from './ports/payment-provider';
 
 /**
  * Bounded context: integrations (ADR-028 adapter framework). Phase 3: NationalEid and MessagingChannel ports, simulated only.
+ * Phase 8: the PaymentProvider port, with the SIMULATED card gateway only (decision P8-DEC1 (a); register F-01 NOT STARTED).
  * Rules (ADR-001): own schema only; other modules use ./public-api.ts or domain events; no cross-module database access.
  */
 @Module({
@@ -40,7 +45,22 @@ import { MESSAGING, NATIONAL_EID } from './tokens';
         return new RoutingMessagingChannel(email, process.env.MESSAGING_SMS === 'simulated' ? new SimulatedSmsChannel(email, stdoutIntegrationLog) : null);
       },
     },
+    {
+      // Card payments (register F-01, class 3): off unless PAYMENTS_MODE=simulated; any other mode stops the start-up.
+      // The simulated gateway runs in this process: no network, no provider, no money (P8-DEC1 (a)).
+      provide: PAYMENT_PROVIDER,
+      useFactory: (): PaymentProvider | null => {
+        const mode = process.env.PAYMENTS_MODE ?? 'off';
+        if (mode === 'off') return null;
+        if (mode !== 'simulated') throw new AdapterModeError(`PAYMENTS_MODE=${mode}: card payments (register entry F-01, class 3) may run in simulated mode only`);
+        const secret = readSecret(process.env, 'PAYMENTS_SIM_WEBHOOK_SECRET');
+        if (!secret || Buffer.byteLength(secret) < 32) throw new Error('PAYMENTS_MODE=simulated needs PAYMENTS_SIM_WEBHOOK_SECRET of at least 32 bytes');
+        const key = Buffer.from(secret);
+        const pageBase = process.env.PAYMENTS_SIM_PAGE_URL ?? 'https://sim-psp.example.invalid';
+        return new SimulatedCardProvider(new SimulatedCardGateway(key, { pageBase }), key, stdoutIntegrationLog);
+      },
+    },
   ],
-  exports: [NATIONAL_EID, MESSAGING],
+  exports: [NATIONAL_EID, MESSAGING, PAYMENT_PROVIDER],
 })
 export class IntegrationsModule {}
