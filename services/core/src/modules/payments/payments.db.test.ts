@@ -48,8 +48,8 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     }
   };
   const CREATE = 'select id, created from payments.create_intent($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)';
-  const args = (caseId: string, key: string, x: { fee?: string; amount?: number; ttl?: number; digestOf?: string } = {}) =>
-    [caseId, tenant, office, 'CT-TN-CIV-BIRTH-EXTRACT', '0.1.0', x.fee ?? FEE, x.amount ?? 2500, 'TND', 'simulated-card', 'simulated', key,
+  const args = (caseId: string, key: string, x: { fee?: string; amount?: number; ttl?: number; digestOf?: string; mode?: string } = {}) =>
+    [caseId, tenant, office, 'CT-TN-CIV-BIRTH-EXTRACT', '0.1.0', x.fee ?? FEE, x.amount ?? 2500, 'TND', 'simulated-card', x.mode ?? 'simulated', key,
       digest(x.digestOf ?? caseId, x.fee ?? FEE), x.ttl ?? 1800];
   const create = (who: Who, caseId: string, key: string, x: Parameters<typeof args>[2] = {}, c: Client = app) =>
     as(c, who, CREATE, args(caseId, key, x)).then((r) => r.rows[0] as { id: string; created: boolean });
@@ -178,6 +178,22 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     assert.equal((await failure(create(citizen, caseId, randomUUID()))).code, 'P8003');
   });
 
+  it('the simulated provider\'s page may be plain http to this machine; no other mode and no other http address (migration 1767096000000)', async () => {
+    const SET = 'select version, state from payments.set_redirect($1, $2, $3)';
+    for (const url of ['http://sim-psp.example.invalid/pay/pay_l', 'http://127.0.0.2/pay/pay_l', 'http://localhost.example/pay/pay_l',
+      'http://127.0.0.1@evil.example/pay/pay_l', 'http://127.0.0.1']) {
+      const i = await create(citizen, randomUUID(), randomUUID());
+      assert.equal((await failure(as(app, citizen, SET, [i.id, 'pay_l', url]))).code, '23514', url);
+    }
+    for (const url of ['http://127.0.0.1:43210/sim-psp/pay/pay_l', 'http://localhost/sim-psp/pay/pay_l']) {
+      const i = await create(citizen, randomUUID(), randomUUID());
+      assert.deepEqual((await as(app, citizen, SET, [i.id, `pay_l${i.id.slice(0, 8)}`, url])).rows[0], { version: 2, state: 'pending' }, url);
+    }
+    const sandbox = await create(citizen, randomUUID(), randomUUID(), { mode: 'sandbox' });
+    assert.equal((await failure(as(app, citizen, SET, [sandbox.id, 'pay_s', 'http://127.0.0.1:43210/sim-psp/pay/pay_s']))).code, '23514', 'sandbox: https only');
+    assert.deepEqual((await as(app, citizen, SET, [sandbox.id, 'pay_s', 'https://sandbox.example.invalid/pay/pay_s'])).rows[0], { version: 2, state: 'pending' });
+  });
+
   it('at most one successful payment per case and fee (P8-AC1): a paid fee refuses a new attempt, and the index refuses a second success', async () => {
     const caseId = randomUUID();
     const a = await create(citizen, caseId, randomUUID());
@@ -234,6 +250,40 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     assert.equal((await failure(as(app, citizen, 'insert into payments.payment_event (intent_id, seq, at, kind, source, state) values ($1, 9, now(), \'expired\', \'system\', \'expired\')', [i.id]))).code, '42501');
     assert.equal((await failure(as(app, citizen, 'select * from payments.outbox'))).code, '42501');
     assert.equal((await failure(as(app, citizen, 'select payments.log_change(i, 9, now(), \'expired\', \'system\', null) from payments.payment_intent i where id = $1', [i.id]))).code, '42501');
+  });
+
+  it('week 3 (P8-F1): staff read the payments of the one case the API authorised, in their own institution only; a payer\'s view does not widen', async () => {
+    const caseId = randomUUID();
+    const i = await create(citizen, caseId, randomUUID());
+    const read = async (who: Who, authorised: string) => {
+      await app.query('begin');
+      try {
+        await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(who), authorised]);
+        const intents = (await app.query('select id from payments.payment_intent where case_id = $1', [caseId])).rowCount;
+        const events = (await app.query('select seq from payments.payment_event where intent_id = $1', [i.id])).rowCount;
+        return [intents, events];
+      } finally {
+        await app.query('rollback');
+      }
+    };
+    assert.deepEqual(await read(staff, caseId), [1, 1]);
+    // Without the API's decision, or for another case, nothing; the case's institution is checked again.
+    assert.deepEqual(await read(staff, ''), [0, 0]);
+    assert.deepEqual(await read(staff, randomUUID()), [0, 0]);
+    assert.deepEqual(await read({ person: staff.person, tenant: randomUUID() }, caseId), [0, 0]);
+    // A citizen (no tenant) reads only what they paid, whatever case is named.
+    assert.deepEqual(await read(other, caseId), [0, 0]);
+    assert.deepEqual(await read(citizen, caseId), [1, 1]);
+    // Staff change nothing through it.
+    assert.equal((await failure((async () => {
+      await app.query('begin');
+      try {
+        await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(staff), caseId]);
+        await app.query("update payments.payment_intent set state = 'succeeded' where id = $1", [i.id]);
+      } finally {
+        await app.query('rollback');
+      }
+    })())).code, '42501');
   });
 
   it('the history is append-only, even for the owner', async () => {

@@ -29,7 +29,8 @@ export function proxy(request: NextRequest): NextResponse {
   const dev = process.env.NODE_ENV === 'development';
   const issuer = process.env.OIDC_ISSUER ? new URL(process.env.OIDC_ISSUER).origin : '';
   const https = (process.env.APP_ORIGIN ?? '').startsWith('https:');
-  const extraForm = (process.env.CSP_FORM_ACTION_EXTRA ?? '').split(/\s+/).filter((o) => /^https?:\/\/[a-z0-9.:-]+$/i.test(o)).join(' ');
+  // The payment provider's page (Phase 8): a payment started by a form without scripts is answered by a redirect there.
+  const extraForm = `${process.env.CSP_FORM_ACTION_EXTRA ?? ''} ${process.env.PAYMENT_PAGE_ORIGINS ?? ''}`.split(/[\s,]+/).filter((o) => /^https?:\/\/[a-z0-9.:-]+$/i.test(o)).join(' ');
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,

@@ -67,3 +67,10 @@ entity OfficeFigures = { tenant: Tenant, office: Office };
 
 action "figures:view", "figures:workload"
   appliesTo { principal: [Officer], resource: [OfficeFigures], context: WorkspaceContext };
+
+// ---- Payments (Phase 8 week 3, P8-F1): the payments of a case, seen from the Workspace. ----
+// A CasePayment stands for the payments of one case: the case's institution and the office that holds the case now.
+entity CasePayment = { tenant: Tenant, office: Office };
+
+action "payment:view"
+  appliesTo { principal: [Officer], resource: [CasePayment], context: WorkspaceContext };

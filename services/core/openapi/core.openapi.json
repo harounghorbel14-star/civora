@@ -2940,6 +2940,35 @@
         ]
       }
     },
+    "/v1/cases/{id}/payments": {
+      "get": {
+        "operationId": "PaymentsController_casePayments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The fees of a case and its payments (P8-F1): each fee with where it stands and whether the applicant can pay it now, and the history of its payments. The applicant reads their own case; staff a case of an office they work in or supervise (Cedar payment:view), with every change and its source. Anything else → 404. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/cases/{id}/transitions": {
       "post": {
         "operationId": "CasesController_transition",

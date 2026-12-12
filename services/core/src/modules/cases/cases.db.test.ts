@@ -342,7 +342,10 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     assert.deepEqual([r[0].reference, r[0].tenant_id, r[0].applicant_id, r[0].public_status], [c.reference, tenantA, citizen.person, 'received']);
     assert.deepEqual(r[0].institution, INST);
     assert.ok(r[0].since instanceof Date);
-    assert.equal((await app.query('select * from cases.status_by_reference($1)', [c.reference.toLowerCase()])).rows.length, 0, 'exact match only');
+    // Exact match only. A reference is 12 random hex digits: about 1 in 280 has no letter, and its lower-case form is
+    // itself. The near-miss then changes one digit instead.
+    const nearMiss = /[A-F]/.test(c.reference) ? c.reference.toLowerCase() : c.reference.replace(/^./, (d) => (d === '0' ? '1' : '0'));
+    assert.equal((await app.query('select * from cases.status_by_reference($1)', [nearMiss])).rows.length, 0, 'exact match only');
     assert.equal((await app.query("select * from cases.status_by_reference('%')")).rows.length, 0, 'no pattern matching');
   });
 

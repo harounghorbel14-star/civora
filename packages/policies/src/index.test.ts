@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, PolicyEngine, type ServiceCaseAction } from './index';
+import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, type PaymentAction, PolicyEngine, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -205,6 +205,46 @@ describe('Cedar policies (ADR-006)', () => {
     assert.equal(guarded.figuresDecision({ action: 'figures:view', staff: staff.otherTenant, office }).allowed, false, 'FWD1 holds');
     const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWD1-figures-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
     assert.equal(weak.figuresDecision({ action: 'figures:view', staff: staff.otherTenant, office }).allowed, true, 'the control flips without FWD1');
+  });
+
+  it('payments of a case (Phase 8 week 3, P8-F1): the staff who see the case\'s office; nothing across institutions', () => {
+    const T = 'tenant-a';
+    const north = 'office-north';
+    const south = 'office-south';
+    const staff = {
+      officer: { id: 'p-officer', tenant: T, memberOf: [north], supervises: [], actors: ['officer'] },
+      // A member of the office without a case role sees its cases (W1), so their payments too.
+      viewer: { id: 'p-viewer', tenant: T, memberOf: [north], supervises: [], actors: [] },
+      supervisor: { id: 'p-sup', tenant: T, memberOf: [], supervises: [north], actors: ['supervisor'] },
+      southOfficer: { id: 'p-south', tenant: T, memberOf: [south], supervises: [], actors: ['officer'] },
+      otherTenant: { id: 'p-b', tenant: 'tenant-b', memberOf: [north], supervises: [north], actors: ['officer', 'supervisor'] },
+    };
+    const kase = { id: 'c1', tenant: T, office: north, officeTenant: T };
+    const rows: [keyof typeof staff, typeof kase, boolean][] = [
+      ['officer', kase, true],
+      ['viewer', kase, true],
+      ['supervisor', kase, true],
+      ['southOfficer', kase, false],
+      ['otherTenant', kase, false],
+      // The office belongs to another institution than the case: refused even for its own staff.
+      ['officer', { ...kase, officeTenant: 'tenant-b' }, false],
+      ['supervisor', { ...kase, tenant: 'tenant-b' }, false],
+    ];
+    for (const [who, c, expected] of rows) {
+      const d = engine.paymentDecision({ action: 'payment:view', staff: staff[who], case: c });
+      assert.equal(d.allowed, expected, `${who} ${JSON.stringify(c)}`);
+      assert.deepEqual(d.errors, []);
+    }
+    assert.equal(engine.paymentDecision({ action: 'payment:refund' as PaymentAction, staff: staff.supervisor, case: kase }).allowed, false, 'unknown action');
+    // The other Workspace actions do not reach a case's payments.
+    assert.equal(engine.appointmentDecision({ action: 'appointment:view', staff: staff.southOfficer, resource: kase }).allowed, false);
+    // Negative control: without FWP1, a mistaken permit lets another institution's staff in.
+    const all = ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const mistaken = '\npermit (principal is Officer, action == Action::"payment:view", resource is CasePayment);';
+    const guarded = PolicyEngine.load(undefined, { policies: all + mistaken });
+    assert.equal(guarded.paymentDecision({ action: 'payment:view', staff: staff.otherTenant, case: kase }).allowed, false, 'FWP1 holds');
+    const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP1-payment-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
+    assert.equal(weak.paymentDecision({ action: 'payment:view', staff: staff.otherTenant, case: kase }).allowed, true, 'the control flips without FWP1');
   });
 
   it('health rules (Phase 7, P7-T2, P7-C4): 32 decisions on consent, resource type, emergency dataset, licence, role, write, export and mandate', () => {

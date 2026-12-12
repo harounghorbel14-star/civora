@@ -1,12 +1,13 @@
 import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { LoadedPack } from '@civora/country-packs';
+import type { PolicyEngine } from '@civora/policies';
 import { PgOutboxSource } from '../../common/outbox';
 import { resilientPool } from '../../common/pg-pool';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { COUNTRY_PACK } from '../../country-config/country-config.module';
 import { CASE_REFERENCES, type CaseReferences } from '../cases/public-api';
-import { IdentityAccessModule, STEP_UP_MAX_AGE } from '../identity-access/public-api';
+import { IdentityAccessModule, POLICY_ENGINE, STEP_UP_MAX_AGE } from '../identity-access/public-api';
 import { IntegrationsModule, PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
 import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { PaymentsController } from './payments.controller';
@@ -24,6 +25,17 @@ export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
  * A case is checked through the cases module's public API (CaseReferences), looked up when needed so that neither
  * module imports the other's Nest module.
  */
+/**
+ * Where the provider sends the citizen back (PAYMENTS_RETURN_URL; the payment's id is added): https; http only to this
+ * machine in dev and test (the realms harness runs the web app on localhost).
+ */
+export function paymentsReturnBase(value: string | undefined, environment: AppConfig['environment']): string {
+  const base = value ?? 'https://app.civora.example.invalid/payments';
+  const local = (environment === 'dev' || environment === 'test') && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s]*$/.test(base);
+  if (!/^https:\/\/[^\s]+$/.test(base) && !local) throw new Error('PAYMENTS_RETURN_URL must be an https URL (http only to localhost in dev and test)');
+  return base;
+}
+
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule],
   controllers: [PaymentsController, PaymentWebhooksController],
@@ -38,8 +50,9 @@ export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
     },
     {
       provide: PAYMENTS,
-      inject: [APP_CONFIG, COUNTRY_PACK, PAYMENT_PROVIDER, STEP_UP_MAX_AGE, ModuleRef],
-      useFactory: (cfg: AppConfig, pack: LoadedPack, provider: PaymentProvider | null, stepUpMaxAge: number, refs: ModuleRef): Payments | null => {
+      inject: [APP_CONFIG, COUNTRY_PACK, PAYMENT_PROVIDER, STEP_UP_MAX_AGE, ModuleRef, POLICY_ENGINE],
+      useFactory: (cfg: AppConfig, pack: LoadedPack, provider: PaymentProvider | null, stepUpMaxAge: number, refs: ModuleRef,
+        policy: PolicyEngine): Payments | null => {
         if (!cfg.databaseUrl || !provider) return null;
         if (stepUpMaxAge > PAYMENTS_MAX_STEP_UP_SECONDS) {
           throw new Error(`payments need a sign-in within ${PAYMENTS_MAX_STEP_UP_SECONDS} seconds: STEP_UP_MAX_AGE_SECONDS is ${stepUpMaxAge}`);
@@ -47,10 +60,9 @@ export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
         const cases = (): CaseReferences | null => {
           try { return refs.get<CaseReferences | null>(CASE_REFERENCES, { strict: false }); } catch { return null; }
         };
-        const returnBase = process.env.PAYMENTS_RETURN_URL ?? 'https://app.civora.example.invalid/payments';
-        if (!/^https:\/\/[^\s]+$/.test(returnBase)) throw new Error('PAYMENTS_RETURN_URL must be an https URL');
+        const returnBase = paymentsReturnBase(process.env.PAYMENTS_RETURN_URL, cfg.environment);
         return new Payments(new PaymentsRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'payments')),
-          pack, provider, cases, returnBase);
+          pack, provider, cases, returnBase, policy);
       },
     },
   ],

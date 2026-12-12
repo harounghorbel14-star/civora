@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
+import type { PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
 import { type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
 import { webhookMetrics, type WebhookRejection } from './payments.metrics';
@@ -18,6 +19,7 @@ export const INTENT_TTL_SECONDS = 1800;
 const SETTLE_ROUNDS = 2;
 
 const invalid = (m: string): never => { throw new PaymentsError('invalid', m); };
+const isStaff = (c: Caller | StaffCaller): c is StaffCaller => 'units' in c && typeof c.tenantId === 'string';
 
 /** The digest of what an Idempotency-Key was first used for: the case and the fee (the only inputs). */
 export function requestDigest(caseId: string, feeCode: string): string {
@@ -35,6 +37,49 @@ export interface IntentView {
   createdAt: string; updatedAt: string;
   events?: { seq: number; at: string; kind: string; source: string; state: string }[];
 }
+
+/** A member of an institution's staff, from the verified token and iam at this request (as in the cases module). */
+export interface StaffCaller extends Caller {
+  tenantId: string; tenantAdmin: boolean; actors: ('officer' | 'supervisor')[]; units: string[]; supervised: string[];
+}
+
+/** The case roles of a staff token (the same mapping as the cases module). */
+export function staffActors(roles: readonly string[]): ('officer' | 'supervisor')[] {
+  const out: ('officer' | 'supervisor')[] = [];
+  if (roles.includes('case-handler') || roles.includes('officer')) out.push('officer');
+  if (roles.includes('supervisor')) out.push('supervisor');
+  return out;
+}
+
+/**
+ * Where a fee of a case stands. `paid` and `refunded` are final (at most one success per fee: P8-AC1); `in-progress`: an
+ * attempt is open at the provider; `declined`: the last attempt was declined (another can start); `unpaid` otherwise.
+ */
+export type FeeStatus = 'unpaid' | 'in-progress' | 'declined' | 'paid' | 'refunded';
+
+export interface CaseFeeView {
+  code: string;
+  /** From the case type the case was opened under; null if the country pack has moved on since. */
+  label: Label | null; basis: string | null;
+  amount: number; status: FeeStatus;
+  /** The paid attempt, else the latest one. */
+  intentId: string | null; reference: string | null; paidAt: string | null;
+  /** The applicant can start a payment now (always false for staff). */
+  canPay: boolean;
+}
+
+/** A change of a payment of the case. Staff see every change and its source; the applicant the ones that matter to them. */
+export interface CasePaymentEventView { at: string; intentId: string; reference: string; feeCode: string; kind: string; state: string; source?: string }
+
+/** P8-F1 (week 3): the fees of a case and its payments, for the applicant or for the institution's staff. */
+export interface CasePaymentsView {
+  caseId: string; currency: string; minorUnits: number; simulated: boolean;
+  fees: CaseFeeView[]; history: CasePaymentEventView[];
+}
+
+/** What the applicant sees of a payment's history (not the hand-over to the provider, nor what only staff resolve). */
+const APPLICANT_KINDS = new Set(['created', 'succeeded', 'failed', 'cancelled', 'expired', 'duplicate']);
+const PAID = new Set(['succeeded', 'refund-pending', 'partially-refunded']);
 
 /** What the webhook endpoint answers the provider. */
 export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome } | { accepted: false; reason: WebhookRejection };
@@ -54,6 +99,7 @@ export class Payments {
     private readonly provider: PaymentProvider,
     private readonly cases: () => CaseReferences | null,
     private readonly returnBase: string,
+    private readonly policy: PolicyEngine,
   ) {}
 
   private view(i: IntentRow, events?: IntentEventRow[]): IntentView {
@@ -249,6 +295,67 @@ export class Payments {
   private refuse(provider: string, reason: WebhookRejection): WebhookAnswer {
     webhookMetrics.rejected(provider, reason);
     return { accepted: false, reason };
+  }
+
+  /**
+   * P8-F1 (week 3; docs/phase-8/01 §2.1, §2.4). The fees of a case and its payments. The applicant reads their own case;
+   * a member of staff a case the cases module lets them read, then only if Cedar `payment:view` allows it for the office
+   * that holds the case now (WP1, FWP1). Anything else, or a case that does not exist → not found. The database checks
+   * again (migration 1766966400000).
+   */
+  async casePayments(caller: Caller | StaffCaller, caseId: string, now = new Date()): Promise<CasePaymentsView> {
+    if (!UUID.test(caseId)) throw new PaymentsError('not-found', 'case not found');
+    const id = caseId.toLowerCase();
+    const refs = this.cases();
+    if (!refs) throw new PaymentsError('unavailable', 'cases are not available in this cell');
+    const staff = isStaff(caller) ? caller : null;
+    let kase;
+    if (staff) {
+      kase = await refs.staffCase(staff, id);
+      if (!kase || !kase.officeId || !kase.officeTenantId) throw new PaymentsError('not-found', 'case not found');
+      const d = this.policy.paymentDecision({
+        action: 'payment:view',
+        staff: { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors },
+        case: { id, tenant: kase.tenantId, office: kase.officeId, officeTenant: kase.officeTenantId },
+      });
+      if (!d.allowed) throw new PaymentsError('not-found', 'case not found');
+    } else {
+      if (caller.tenantId) throw new PaymentsError('forbidden', 'a member of staff reads payments as staff');
+      kase = await refs.applicantCase(caller.personId, id);
+      if (!kase) throw new PaymentsError('not-found', 'case not found');
+    }
+    const attempts = await this.repo.caseIntents(caller, id);
+    const ct = this.pack.caseTypes[kase.caseType];
+    const current = !!ct && ct.version === kase.caseTypeVersion;
+    const codes = [...(current ? (ct.fees ?? []).map((f) => f.code) : [])];
+    for (const a of attempts) if (!codes.includes(a.intent.feeCode)) codes.push(a.intent.feeCode);
+    const fees = codes.map((code): CaseFeeView => {
+      const fee = current ? feeOf(ct, code) : null;
+      const mine = attempts.filter((a) => a.intent.feeCode === code).map((a) => a.intent);
+      const paid = mine.find((i) => PAID.has(i.state) || i.state === 'refunded');
+      const latest = mine[mine.length - 1];
+      let status: FeeStatus = 'unpaid';
+      if (paid) status = paid.state === 'refunded' ? 'refunded' : 'paid';
+      else if (latest && (latest.state === 'created' || latest.state === 'pending') && latest.expiresAt.getTime() > now.getTime()) status = 'in-progress';
+      else if (latest?.state === 'failed') status = 'declined';
+      const shown = paid ?? latest;
+      return {
+        code, label: fee?.label ?? null, basis: fee?.basis ?? null, amount: fee ? fee.amount : Number(shown?.amount ?? 0), status,
+        intentId: shown?.id ?? null, reference: shown?.reference ?? null, paidAt: paid?.paidAt ? paid.paidAt.toISOString() : null,
+        canPay: !staff && kase.open && !!fee && (status === 'unpaid' || status === 'declined'),
+      };
+    });
+    const history: CasePaymentEventView[] = [];
+    for (const { intent: i, events } of attempts) {
+      for (const e of events) {
+        if (!staff && !APPLICANT_KINDS.has(e.kind)) continue;
+        history.push({ at: e.at.toISOString(), intentId: i.id, reference: i.reference, feeCode: i.feeCode, kind: e.kind, state: e.state,
+          ...(staff ? { source: e.source } : {}) });
+      }
+    }
+    history.sort((a, b) => a.at.localeCompare(b.at));
+    return { caseId: id, currency: this.pack.pack.currency.code, minorUnits: this.pack.pack.currency.minorUnits,
+      simulated: this.provider.mode === 'simulated', fees, history };
   }
 
   /** The caller's payments, newest first. */

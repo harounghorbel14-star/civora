@@ -25,6 +25,11 @@ export interface SimulatedWebhook {
 
 export type CreateFault = 'timeout-before-record' | 'timeout-after-record';
 
+/** What the simulated page shows. `closed`: cancelled by CIVORA, or past the time CIVORA gave; nothing can be charged. */
+export interface SimulatedPage {
+  amount: number; currency: string; merchant: string; state: 'awaiting' | 'declined' | 'charged' | 'closed'; returnUrl: string; payableUntil: Date;
+}
+
 interface SimPayment {
   providerRef: string;
   intentId: string;
@@ -32,6 +37,8 @@ interface SimPayment {
   currency: string;
   merchant: string;
   payableUntil: Date;
+  /** Where the page sends the citizen back (CIVORA's return page). */
+  returnUrl: string;
   state: 'awaiting' | 'charged' | 'declined' | 'cancelled';
   chargedOn: string | null;
   /** The event that reported the charge, delivered again (same id) when the page is completed again. */
@@ -84,7 +91,7 @@ export class SimulatedCardGateway {
       }
       r = ref('pay');
       this.payments.set(r, { providerRef: r, intentId: p.intentId, amount: p.amount, currency: p.currency, merchant: p.merchant,
-        payableUntil: p.payableUntil, state: 'awaiting', chargedOn: null, successEvent: null, refunds: new Map() });
+        payableUntil: p.payableUntil, returnUrl: p.returnUrl, state: 'awaiting', chargedOn: null, successEvent: null, refunds: new Map() });
       this.byIntent.set(p.intentId, r);
     }
     if (fault === 'timeout-after-record') throw new PaymentProviderUnavailable('simulated gateway: timed out (the payment was recorded)');
@@ -114,6 +121,24 @@ export class SimulatedCardGateway {
     p.chargedOn = day(at);
     p.successEvent = { id: ref('evt'), at };
     return this.webhook(p.successEvent.id, 'payment.succeeded', p, faults.reportedAmount ?? p.amount, at);
+  }
+
+  /**
+   * What the gateway's page shows for a payment (week 3, docs/phase-8/01 §4.2): its amount, the merchant, whether it can
+   * still be paid, and where it sends the citizen back. Null for an unknown reference.
+   */
+  page(providerRef: string): SimulatedPage | null {
+    const p = this.payments.get(providerRef);
+    if (!p) return null;
+    const state = p.state === 'charged' ? 'charged'
+      : p.state === 'cancelled' || this.now().getTime() > p.payableUntil.getTime() ? 'closed'
+        : p.state;
+    return { amount: p.amount, currency: p.currency, merchant: p.merchant, state, returnUrl: p.returnUrl, payableUntil: p.payableUntil };
+  }
+
+  /** A token for the page's form: only a page the gateway served can approve or decline its payment. */
+  pageToken(providerRef: string): string {
+    return createHmac('sha256', this.secret).update(`page.${providerRef}`).digest('base64url');
   }
 
   /** What the gateway knows of an intent's payment (docs/phase-8/01 §2.3). */

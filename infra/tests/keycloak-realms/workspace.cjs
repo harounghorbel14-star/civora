@@ -18,6 +18,11 @@
  *     consular transcription request in French and books a time from its page; another citizen is not offered that time;
  *     the request and "my appointments" show it; it is moved, seen by the consulate's agent in the office's day (not by
  *     another office's officer), reaches the inbox, is cancelled, and the place is free again.
+ *   - Phase 8 week 3 (P8-F1, P8-F4; doc phase-8/01 §3.3), when SIM_PSP_URL is set: in each language the citizen pays
+ *     the request's synthetic fee on the SIMULATED provider's page (no money, no card): in the first language a payment
+ *     is declined first, after a sign-in older than the step-up limit (the core asks for a recent sign-in); the payment
+ *     page here, the request page, the inbox and the officer's case page (every change with its source) show it; another
+ *     citizen cannot see it.
  * Synthetic people and documents only. Run by run.sh (WEB_URL, WORKSPACE_URL, KC_URL, CORE_URL, MAIL_URL,
  * KC_ADMIN_PASSWORD, REPO_DIR, DOC_MARKER_OUT).
  */
@@ -33,6 +38,9 @@ const WEB = process.env.WEB_URL;
 const WS = process.env.WORKSPACE_URL;
 const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
 const BIRTH = 'CT-TN-CIV-BIRTH-EXTRACT';
+// Phase 8: the birth extract's synthetic fee, paid on the simulated provider's pages (the core's /sim-psp) when set.
+const FEE = 'SYNTHETIC-FEE';
+const SIM = process.env.SIM_PSP_URL || '';
 const AREA = 'TN-11';
 // J4: the synthetic institution's consular office (a post abroad, area FR-75) and its synthetic case type.
 const CONSULAR = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
@@ -111,6 +119,12 @@ async function citizenSignIn(who) {
   const page = who.x.page;
   await page.goto(`${WEB}/${who.lang}`);
   await page.locator('[data-testid=sign-in]').first().click();
+  await keycloakSignIn(who);
+  return waitFor(() => visible(page, '[data-testid=sign-out]'), 15000);
+}
+/** The citizen's password, then their authenticator app's code, on Keycloak's pages (a sign-in or a step-up). */
+async function keycloakSignIn(who) {
+  const page = who.x.page;
   await page.waitForURL((u) => u.href.startsWith(KC), { timeout: 10000 }).catch(() => undefined);
   const until = Date.now() + 25000;
   const done = new Set();
@@ -126,7 +140,53 @@ async function citizenSignIn(who) {
       await submit(page);
     } else await sleep(250);
   }
-  return waitFor(() => visible(page, '[data-testid=sign-out]'), 15000);
+  who.signedInAt = Date.now();
+}
+
+/**
+ * Phase 8 week 3: pays the request's synthetic fee on the SIMULATED provider's page, once per outcome ('decline' or
+ * 'approve'), signing in again when the core asks for a recent sign-in. Each attempt: where it ended (the payment page
+ * back here, its state) and the language of the provider's page. The provider's page and the payment page are audited.
+ */
+async function payFee(who, req, outcomes, a11y) {
+  const { page } = who.x;
+  const lang = who.lang;
+  const out = { stepUp: false, attempts: [] };
+  const pay = `[data-testid=request-pay-${FEE}]`;
+  for (const outcome of outcomes) {
+    if (!await citizenOpen(who, `/${lang}/requests/${req.id}`, pay)) {
+      out.attempts.push({ outcome, reached: false, url: page.url(), fee: await attr(page, `[data-testid="request-fee-${FEE}"]`, 'data-status') });
+      break;
+    }
+    let onSim = false;
+    for (let i = 0; i < 2 && !onSim; i++) {
+      await Promise.all([
+        page.waitForURL((u) => u.href.startsWith(SIM) || /notice=/.test(u.search), { timeout: 20000 }).catch(() => undefined),
+        page.locator(pay).click({ timeout: 10000 }).catch(() => undefined),
+      ]);
+      onSim = page.url().startsWith(SIM);
+      if (onSim || (await notice(page)) !== 'stepUp') break;
+      out.stepUp = true;
+      await page.locator('[data-testid=step-up]').click({ timeout: 10000 }).catch(() => undefined);
+      await keycloakSignIn(who);
+      await waitFor(() => visible(page, pay), 15000);
+    }
+    if (!onSim) {
+      out.attempts.push({ outcome, reached: false, url: page.url(), notice: await notice(page) });
+      break;
+    }
+    const simLang = await page.evaluate(() => document.documentElement.lang).catch(() => '');
+    if (!out.attempts.length) a11y.push(...await audit(page, `simulated provider ${lang}`));
+    await Promise.all([
+      page.waitForURL((u) => u.href.startsWith(`${WEB}/${lang}/payments/`), { timeout: 30000 }).catch(() => undefined),
+      page.locator(`button[name=outcome][value=${outcome}]`).click({ timeout: 10000 }).catch(() => undefined),
+    ]);
+    const back = await waitFor(() => visible(page, '[data-testid=payment]'), 15000);
+    const id = (page.url().match(/\/payments\/([0-9a-f-]{36})/) ?? [])[1];
+    out.attempts.push({ outcome, reached: true, back: !!back, id, simLang, state: await attr(page, '[data-testid=payment]', 'data-state'), url: page.url().replace(WEB, '') });
+    if (back) a11y.push(...await audit(page, `citizen ${lang} payment ${outcome}`));
+  }
+  return out;
 }
 
 /** Opens a page of the citizen app (signs in again if the session ended). */
@@ -355,6 +415,27 @@ async function chooseSlot(page, not) {
       check(`[${lang}] a PDF is uploaded (scanned, stored sealed)`, added === 'documentAdded'
         && (await attr(page, '[data-testid=request-checklist]', 'data-complete')) === 'yes', String(added));
       a11y.push(...await audit(page, `citizen ${lang} request`));
+      if (SIM) {
+        // Phase 8 week 3: the synthetic fee, paid on the SIMULATED provider's page (P8-F1, P8-F4). In the first language a
+        // payment is declined first, after a sign-in older than the step-up limit of this run (30 s).
+        check(`[${lang}] the request shows its synthetic fee, not paid, a Pay button and that payments here are simulated`,
+          (await attr(page, `[data-testid="request-fee-${FEE}"]`, 'data-status')) === 'unpaid' && await visible(page, `[data-testid=request-pay-${FEE}]`)
+          && await visible(page, '[data-testid=request-fees-simulated]'));
+        if (first) { const wait = (who.signedInAt ?? 0) + 31000 - Date.now(); if (wait > 0) await sleep(wait); }
+        const paid = await payFee(who, req, first ? ['decline', 'approve'] : ['approve'], a11y);
+        const last = paid.attempts[paid.attempts.length - 1];
+        if (first) {
+          check(`[${lang}] paying asked for a recent sign-in first (step-up), then went on to the provider`, paid.stepUp, JSON.stringify(paid.attempts));
+          check(`[${lang}] declined on the provider's page: back here, the payment declined`, paid.attempts[0]?.state === 'failed', JSON.stringify(paid.attempts[0]));
+        }
+        check(`[${lang}] approved on the provider's page (in ${lang}): back here in ${lang}, the payment accepted`,
+          last?.state === 'succeeded' && last.simLang === lang, JSON.stringify(last));
+        await citizenOpen(who, `/${lang}/requests/${req.id}`, '[data-testid=request]');
+        check(`[${lang}] the request shows the fee paid (no Pay button) and the payment in its history`,
+          (await attr(page, `[data-testid="request-fee-${FEE}"]`, 'data-status')) === 'paid' && !(await visible(page, `[data-testid=request-pay-${FEE}]`))
+          && await visible(page, '[data-testid=request-payments] li[data-kind=succeeded]'));
+        who.paymentId = last?.id;
+      }
       if (first) {
         const link = await page.locator('a[href^="/case-documents/"]').first().getAttribute('href').catch(() => null);
         const res = link ? await page.request.get(`${WEB}${link}`, { maxRedirects: 0 }) : null;
@@ -375,6 +456,12 @@ async function chooseSlot(page, not) {
       }
       a11y.push(...await audit(off.x.page, `workspace ${lang} queue`));
       await staffOpen(off, `/${lang}/workspace/cases/${req.id}`, '[data-testid=ws-case]');
+      if (SIM) {
+        check(`[${lang}] the officer sees the fee paid and every change of its payments with its source (Cedar payment:view)`,
+          (await attr(off.x.page, `[data-testid="ws-fee-${FEE}"]`, 'data-status')) === 'paid'
+          && await visible(off.x.page, '[data-testid=ws-payment-history] tr[data-kind=sent-to-provider][data-source=api]')
+          && await visible(off.x.page, '[data-testid=ws-payment-history] tr[data-kind=succeeded][data-source=provider]'));
+      }
       await Promise.all([off.x.page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), off.x.page.locator('[data-testid=ws-claim]').click()]);
       check(`[${lang}] claimed`, await hasNotice(off.x.page, 'wsClaimed') && !(await visible(off.x.page, '[data-testid=ws-claim]')));
       await recordStep(off.x.page, 'start-review');
@@ -407,6 +494,15 @@ async function chooseSlot(page, not) {
       }, 60000);
       check(`[${lang}] the request for information reaches the inbox within a minute, unread, in ${lang}`, !!inboxed
         && LANG[lang].script.test(await page.locator(`[data-testid=inbox-item][data-template="case.information-requested"][data-about="${req.id}"]`).first().innerText().catch(() => '')));
+      if (SIM && who.paymentId) {
+        const paidMsg = `[data-testid=inbox-item][data-template="payment.succeeded"][data-about="${who.paymentId}"]`;
+        const got = await waitFor(async () => {
+          await citizenOpen(who, `/${lang}/notifications`, '[data-testid=inbox], [data-testid=inbox-empty]');
+          return visible(page, `${paidMsg} [data-testid=inbox-open-payment]`);
+        }, 30000);
+        check(`[${lang}] the accepted payment reaches the inbox in ${lang}, with a link to it`, !!got
+          && LANG[lang].script.test(await page.locator(paidMsg).first().innerText().catch(() => '')));
+      }
       const unreadBefore = Number(await attr(page, '[data-testid=inbox-unread]', 'data-unread'));
       a11y.push(...await audit(page, `citizen ${lang} inbox`));
       const item = page.locator(`[data-testid=inbox-item][data-template="case.information-requested"][data-about="${req.id}"]`).first();
@@ -444,6 +540,10 @@ async function chooseSlot(page, not) {
       const [a, b] = people;
       await b.x.page.goto(`${WEB}/${b.lang}/requests/${a.request.id}`);
       check('another citizen cannot open the request (not found)', !(await visible(b.x.page, '[data-testid=request]')));
+      if (SIM && a.paymentId) {
+        await b.x.page.goto(`${WEB}/${b.lang}/payments/${a.paymentId}`);
+        check('nor see its payment (not found)', await visible(b.x.page, '[data-testid=payment-missing]') && !(await visible(b.x.page, '[data-testid=payment]')));
+      }
       if (a.documentLink) {
         const res = await b.x.page.request.get(`${WEB}${a.documentLink}`, { maxRedirects: 0 });
         check('nor download its document (404, nothing said about the case)', res.status() === 404, String(res.status()));

@@ -32,7 +32,9 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
   let dbName: string;
   let dbUrl = '';
   const tenant = randomUUID();
+  const tenantB = randomUUID();
   const t: Record<string, string> = {};
+  const person: Record<string, string> = {};
 
   before(async () => {
     dbName = `payments_e2e_${Date.now()}_${process.pid}`;
@@ -63,7 +65,10 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
         .setIssuedAt().setExpirationTime('10m').sign(privateKey);
     Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS,
       OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'), SLA_SWEEP_SECONDS: 'off', PAYMENTS_MODE: 'simulated',
-      PAYMENTS_SIM_WEBHOOK_SECRET: randomBytes(32).toString('base64url'), PAYMENTS_RETURN_URL: 'https://app.civora.example.invalid/payments' });
+      PAYMENTS_SIM_WEBHOOK_SECRET: randomBytes(32).toString('base64url'), PAYMENTS_RETURN_URL: 'https://app.civora.example.invalid/payments',
+      // As in the nightly harness: the simulated page served by the core itself, on plain http to this machine (the
+      // port here is never called: the tests reach the page through \`base\`). Migration 1767096000000.
+      PAYMENTS_SIM_PAGE_URL: 'http://127.0.0.1:9/sim-psp' });
     const { createApp } = await import('../../app.factory');
     app = await createApp({ logger: false });
     await app.listen(0, '127.0.0.1');
@@ -71,12 +76,20 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
 
     t.citizen = await sign('pay-citizen-1');
     t.other = await sign('pay-citizen-2');
+    t.payer = await sign('pay-citizen-3');
     t.stale = await sign('pay-citizen-1', { authTime: now() - 3600 });
     t.noAuthTime = await sign('pay-citizen-1', { authTime: null });
     t.officer = await sign('pay-officer', { staff: { tenant, roles: ['case-handler'] } });
     t.admin = await sign('pay-admin', { staff: { tenant, roles: ['tenant-admin'] } });
+    t.supervisor = await sign('pay-supervisor', { staff: { tenant, roles: ['supervisor'] } });
+    t.south = await sign('pay-south-officer', { staff: { tenant, roles: ['case-handler'] } });
+    t.officerB = await sign('pay-officer-b', { staff: { tenant: tenantB, roles: ['case-handler'] } });
     // People exist in iam once they have called /v1/me (as in the cases and appointments tests).
-    for (const k of ['citizen', 'other', 'officer', 'admin']) assert.equal((await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${t[k]}` } })).status, 200);
+    for (const k of ['citizen', 'other', 'payer', 'officer', 'admin', 'supervisor', 'south', 'officerB']) {
+      const me = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${t[k]}` } });
+      assert.equal(me.status, 200);
+      person[k] = ((await me.json()) as { id: string }).id;
+    }
     // The institution offers the case type.
     const offer = await fetch(`${base}/v1/workspace/offerings/${BIRTH}`, { method: 'PUT',
       headers: { authorization: `Bearer ${t.admin}`, 'content-type': 'application/json' }, body: JSON.stringify({ institution: INST, active: true }) });
@@ -87,6 +100,16 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     await owner.connect();
     try {
       await owner.query("insert into iam.org_unit (id, tenant_id, parent_id, kind, name) values ($1, $2, null, 'branch', 'Payments office (synthetic)')", [unit, tenant]);
+      // Week 3: staff of the office, its supervisor, staff of another office of the institution, staff of another institution.
+      const south = randomUUID();
+      const unitB = randomUUID();
+      await owner.query(`insert into iam.org_unit (id, tenant_id, parent_id, kind, name) values
+        ($1, $2, null, 'branch', 'South office (synthetic)'), ($3, $4, null, 'branch', 'Office of B (synthetic)')`, [south, tenant, unitB, tenantB]);
+      const m = (who: string, u: string, role: string) => owner.query('insert into iam.membership (person_id, org_unit_id, role) values ($1, $2, $3)', [person[who], u, role]);
+      await m('officer', unit, 'member');
+      await m('supervisor', unit, 'supervisor');
+      await m('south', south, 'member');
+      await m('officerB', unitB, 'member');
     } finally {
       await owner.end();
     }
@@ -171,7 +194,7 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.equal(i.fee.basis, 'illustrative-synthetic');
     assert.match(i.fee.label.en, /illustrative/);
     assert.match(i.reference, /^PAY-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
-    assert.match(i.redirectUrl, /^https:\/\/sim-psp\.example\.invalid\/pay\/pay_[A-Za-z0-9_-]+$/);
+    assert.match(i.redirectUrl, /^http:\/\/127\.0\.0\.1:9\/sim-psp\/pay\/pay_[A-Za-z0-9_-]+$/);
     // The provider was asked for the pack's amount.
     const charged = [...gateway().payments.values()].filter((p) => p.intentId === i.id);
     assert.deepEqual(charged.map((p) => p.amount), [2500]);
@@ -462,5 +485,190 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.equal(retry.body.id, intentId);
     assert.equal(retry.body.state, 'succeeded');
     assert.equal(gateway().charges().get(intentId), 1);
+  });
+
+  type Fee = { code: string; status: string; canPay: boolean; amount: number; intentId: string | null; reference: string | null; paidAt: string | null; label: unknown };
+  type Change = { intentId: string; kind: string; state: string; source?: string; feeCode: string; reference: string };
+  const casePayments = (caseId: string, token?: string) => call(`/v1/cases/${caseId}/payments`, token);
+
+  it('week 3 (P8-F1): the applicant sees the fees of their case, where each stands and whether they can pay it, and the changes that matter to them', async () => {
+    const caseId = await newCase();
+    let v = await casePayments(caseId, t.citizen);
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    assert.equal(v.body.caseId, caseId);
+    assert.equal(v.body.currency, 'TND');
+    assert.equal(v.body.minorUnits, 3);
+    assert.equal(v.body.simulated, true);
+    const unpaid = (v.body.fees as Fee[]).find((f) => f.code === FEE)!;
+    assert.deepEqual([unpaid.status, unpaid.canPay, unpaid.amount, unpaid.intentId], ['unpaid', true, 2500, null]);
+    assert.ok(unpaid.label, 'the fee\'s label comes from the pack');
+    assert.deepEqual(v.body.history, []);
+
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    v = await casePayments(caseId, t.citizen);
+    assert.deepEqual((v.body.fees as Fee[]).filter((f) => f.code === FEE).map((f) => [f.status, f.canPay, f.intentId]), [['in-progress', false, a.body.id]]);
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'decline'))).body.outcome, 'applied');
+    v = await casePayments(caseId, t.citizen);
+    assert.deepEqual((v.body.fees as Fee[]).filter((f) => f.code === FEE).map((f) => [f.status, f.canPay]), [['declined', true]]);
+
+    const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal((await deliver(gateway().complete(refOf(b.body.id), 'approve'))).body.outcome, 'applied');
+    v = await casePayments(caseId, t.citizen);
+    const paid = (v.body.fees as Fee[]).find((f) => f.code === FEE)!;
+    assert.deepEqual([paid.status, paid.canPay, paid.intentId, paid.reference], ['paid', false, b.body.id, b.body.reference]);
+    assert.match(paid.paidAt!, /^\d{4}-\d{2}-\d{2}T/);
+    // Not the hand-over to the provider, and no source: what happened to each attempt, in order.
+    const h = v.body.history as Change[];
+    assert.deepEqual(h.map((e) => `${e.intentId === a.body.id ? 'a' : 'b'}:${e.kind}`),
+      ['a:created', 'a:failed', 'a:cancelled', 'b:created', 'b:succeeded']);
+    assert.ok(h.every((e) => e.source === undefined && e.feeCode === FEE));
+  });
+
+  it('week 3 (P8-F1): staff of the office that holds the case, and its supervisor, see every change and its source (Cedar payment:view); nobody else sees anything', async () => {
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'approve'))).body.outcome, 'applied');
+    for (const who of ['officer', 'supervisor']) {
+      const v = await casePayments(caseId, t[who]);
+      assert.equal(v.status, 200, `${who}: ${JSON.stringify(v.body)}`);
+      const fee = (v.body.fees as Fee[]).find((f) => f.code === FEE)!;
+      assert.deepEqual([fee.status, fee.canPay, fee.intentId], ['paid', false, a.body.id], who);
+      assert.deepEqual((v.body.history as Change[]).map((e) => `${e.kind}/${e.source}`), ['created/api', 'sent-to-provider/api', 'succeeded/provider'], who);
+    }
+    // Another office of the institution, its administrator (no office), another institution, another citizen: as if there were no case.
+    for (const who of ['south', 'admin', 'officerB', 'other']) {
+      const v = await casePayments(caseId, t[who]);
+      assert.equal(v.status, 404, `${who}: ${JSON.stringify(v.body)}`);
+      assert.equal(JSON.stringify(v.body).includes(a.body.reference), false, who);
+    }
+    assert.equal((await casePayments(randomUUID(), t.officer)).status, 404);
+    assert.equal((await casePayments('not-a-case', t.citizen)).status, 404);
+    assert.equal((await casePayments(caseId)).status, 401);
+    // Staff still do not start or read a payment by its id: they read the case's payments.
+    assert.equal((await call(`/v1/payment-intents/${a.body.id}`, t.officer)).status, 403);
+  });
+
+  it('week 3 (P8-F1): a closed case\'s unpaid fee is shown but cannot be paid', async () => {
+    const caseId = await newCase();
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query('update cases."case" set closed_at = now() where id = $1', [caseId]);
+    } finally {
+      await owner.end();
+    }
+    const v = await casePayments(caseId, t.citizen);
+    assert.equal(v.status, 200);
+    assert.deepEqual((v.body.fees as Fee[]).filter((f) => f.code === FEE).map((f) => [f.status, f.canPay]), [['unpaid', false]]);
+  });
+
+  // --- Week 3: the simulated provider's page (served by the core in simulated mode only; docs/phase-8/01 §4.2) ---
+  const page = async (redirectUrl: string, lang = 'en') => {
+    const res = await fetch(`${base}${new URL(redirectUrl).pathname}?lang=${lang}`);
+    return { status: res.status, headers: res.headers, html: await res.text() };
+  };
+  const submit = async (redirectUrl: string, form: Record<string, string>) => {
+    const res = await fetch(`${base}${new URL(redirectUrl).pathname}`, { method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
+    return { status: res.status, location: res.headers.get('location'), html: await res.text() };
+  };
+  const tokenOf = (html: string) => /name="token" value="([^"]+)"/.exec(html)![1]!;
+
+  it('week 3: the simulated page says it is a simulation, asks for no card, and its approval reaches CIVORA as a signed webhook; the citizen is sent back', async () => {
+    process.env.PAYMENTS_SIM_WEBHOOK_URL = `${base}/v1/webhooks/payments/simulated-card`;
+    try {
+      const caseId = await newCase();
+      const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+      const shown = await page(a.body.redirectUrl, 'ar');
+      assert.equal(shown.status, 200);
+      assert.match(shown.headers.get('content-type')!, /^text\/html/);
+      const csp = shown.headers.get('content-security-policy')!;
+      assert.match(csp, /default-src 'none'/);
+      assert.match(csp, /form-action 'self' https:\/\/app\.civora\.example\.invalid/);
+      assert.match(csp, /frame-ancestors 'none'/);
+      assert.doesNotMatch(csp, /script-src|unsafe-inline/);
+      assert.equal(shown.headers.get('cache-control'), 'no-store');
+      assert.match(shown.html, /<html lang="ar" dir="rtl">/);
+      assert.match(shown.html, /محاكاة/);
+      assert.match(shown.html, /SIMULATED-MERCHANT-/);
+      // No field but the hidden token and language: no card number, expiry or code can be typed here (P8-SEC1).
+      assert.deepEqual([...shown.html.matchAll(/<input [^>]*type="([^"]+)"/g)].map((m) => m[1]), ['hidden', 'hidden']);
+      assert.doesNotMatch(shown.html, /<script/);
+      // Without the page's token, nothing happens.
+      assert.equal((await submit(a.body.redirectUrl, { outcome: 'approve', token: 'x', lang: 'en' })).status, 400);
+      assert.equal(await stateOf(a.body.id), 'pending');
+
+      const declined = await submit(a.body.redirectUrl, { outcome: 'decline', token: tokenOf(shown.html), lang: 'en' });
+      assert.equal(declined.status, 303);
+      assert.equal(declined.location, `https://app.civora.example.invalid/payments/${a.body.id}`);
+      assert.equal(await stateOf(a.body.id), 'failed');
+      // Declined: the same page can be tried again until it closes.
+      const again = await page(a.body.redirectUrl);
+      assert.match(again.html, /The last try was declined/);
+      const approved = await submit(a.body.redirectUrl, { outcome: 'approve', token: tokenOf(again.html), lang: 'en' });
+      assert.equal(approved.status, 303);
+      assert.equal(await stateOf(a.body.id), 'succeeded');
+      assert.equal(gateway().charges().get(a.body.id), 1);
+      const fee = ((await casePayments(caseId, t.citizen)).body.fees as Fee[]).find((f) => f.code === FEE)!;
+      assert.equal(fee.status, 'paid');
+      // Paid: the page shows it, with a way back and no form.
+      const after = await page(a.body.redirectUrl, 'fr');
+      assert.match(after.html, /Ce paiement a été approuvé/);
+      assert.doesNotMatch(after.html, /<form/);
+    } finally {
+      delete process.env.PAYMENTS_SIM_WEBHOOK_URL;
+    }
+  });
+
+  it('week 3: a page CIVORA closed charges nothing; unknown pages are not found', async () => {
+    process.env.PAYMENTS_SIM_WEBHOOK_URL = `${base}/v1/webhooks/payments/simulated-card`;
+    try {
+      const caseId = await newCase();
+      const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+      const first = await page(a.body.redirectUrl);
+      assert.equal((await submit(a.body.redirectUrl, { outcome: 'decline', token: tokenOf(first.html), lang: 'en' })).status, 303);
+      // A new attempt closes a's page at the provider first (P8-AC1).
+      const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+      assert.equal(b.status, 201);
+      const closed = await submit(a.body.redirectUrl, { outcome: 'approve', token: tokenOf(first.html), lang: 'en' });
+      assert.equal(closed.status, 409);
+      assert.match(closed.html, /This payment page is closed\. Nothing was charged\./);
+      assert.equal(gateway().charges().get(a.body.id), undefined);
+      assert.equal(await stateOf(a.body.id), 'cancelled');
+      assert.equal((await fetch(`${base}/sim-psp/pay/pay_unknownunknownunknown`)).status, 404);
+      assert.equal((await fetch(`${base}/sim-psp/pay/${encodeURIComponent('<script>')}`)).status, 404);
+    } finally {
+      delete process.env.PAYMENTS_SIM_WEBHOOK_URL;
+    }
+  });
+
+  it('week 3: the payer hears that their payment was declined, then received, in their inbox and in their language; nobody else does', async () => {
+    type Item = { title: string; text: string; event: string; about: { kind: string; id: string }; delivery: Record<string, string> };
+    const inbox = async (token: string, lang: string) => (await call(`/v1/me/notifications?lang=${lang}`, token)).body as { items: Item[] };
+    const until = async <T>(found: () => Promise<T | undefined>): Promise<T> => {
+      const start = Date.now();
+      for (;;) {
+        const v = await found();
+        if (v !== undefined) return v;
+        if (Date.now() - start > 30_000) throw new Error('not seen within 30 s');
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    };
+    // Their own citizen: opening cases is rate-limited per person, and this file opens many as `citizen`.
+    const caseId = await newCase(t.payer);
+    const a = await pay(t.payer!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'decline'))).body.outcome, 'applied');
+    const declined = await until(async () => (await inbox(t.payer!, 'en')).items.find((i) => i.about.id === a.body.id && i.event === 'payment.failed'));
+    assert.equal(declined.about.kind, 'payment');
+    assert.equal(declined.title, 'Your payment did not go through');
+    assert.ok(declined.text.includes(a.body.reference), declined.text);
+    assert.match(declined.text, /TND\s2\.500/);
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'approve'))).body.outcome, 'applied');
+    const received = await until(async () => (await inbox(t.payer!, 'fr')).items.find((i) => i.about.id === a.body.id && i.event === 'payment.succeeded'));
+    assert.equal(received.title, 'Votre paiement est reçu');
+    assert.match(received.text, /2,500\s?DT/);
+    // Only what the payer should hear: not the hand-over to the provider; and nobody else's inbox has it.
+    assert.deepEqual((await inbox(t.payer!, 'ar')).items.filter((i) => i.about.id === a.body.id).map((i) => i.event).sort(), ['payment.failed', 'payment.succeeded']);
+    assert.equal((await inbox(t.other!, 'fr')).items.some((i) => i.about.id === a.body.id), false);
   });
 });

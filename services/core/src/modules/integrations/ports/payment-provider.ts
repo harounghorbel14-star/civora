@@ -19,8 +19,9 @@ export interface CreatePayment {
   merchant: string;
   correlationId: string;
   /**
-   * The provider's page refuses the payment after this time. CIVORA keeps the intent open a little longer (a grace
-   * period, docs/phase-8/01 §2.3), so that a payment taken at the last moment is reported before another attempt starts.
+   * The provider's page refuses the payment after this time: the intent's own expiry, with no grace period. Before
+   * another attempt replaces this one, CIVORA asks the provider what became of it and closes its page (docs/phase-8/01
+   * §2.3), so a payment taken at the last moment is never charged twice (P8-AC1).
    */
   payableUntil: Date;
 }

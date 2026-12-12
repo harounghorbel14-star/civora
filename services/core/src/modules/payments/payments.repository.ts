@@ -82,11 +82,13 @@ const INTENT_COLUMNS = `i.id, i.reference, i.tenant_id as "tenantId", i.office_i
 export class PaymentsRepository {
   constructor(private readonly pool: Pool) {}
 
-  private async as<T>(caller: Caller, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  /** `authorisedCase`: for staff, the one case whose payments the API has authorised (Cedar) for this transaction. */
+  private async as<T>(caller: Caller, fn: (c: PoolClient) => Promise<T>, authorisedCase = ''): Promise<T> {
     const c = await this.pool.connect();
     try {
       await c.query('begin');
-      await c.query("select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true)", [caller.personId, caller.tenantId ?? '']);
+      await c.query("select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.payments_case', $3, true)",
+        [caller.personId, caller.tenantId ?? '', authorisedCase]);
       const out = await fn(c);
       await c.query('commit');
       return out;
@@ -165,6 +167,23 @@ export class PaymentsRepository {
         'select seq, at, kind, source, state from payments.payment_event where intent_id = $1 order by seq limit 200', [id])).rows;
       return { intent, events };
     });
+  }
+
+  /**
+   * The intents of a case the caller may read, oldest first, with their history (P8-F1, week 3). A citizen reads the
+   * ones they paid; a member of staff (a tenant in `caller`) those of their institution, and only after the API has
+   * authorised them for this case (migration 1766966400000).
+   */
+  caseIntents(caller: Caller, caseId: string): Promise<{ intent: IntentRow; events: IntentEventRow[] }[]> {
+    return this.as(caller, async (c) => {
+      const intents = (await c.query<IntentRow>(
+        `select ${INTENT_COLUMNS} from payments.payment_intent i where i.case_id = $1 order by i.created_at, i.id limit 100`, [caseId])).rows;
+      if (intents.length === 0) return [];
+      const events = (await c.query<IntentEventRow & { intentId: string }>(
+        `select intent_id as "intentId", seq, at, kind, source, state from payments.payment_event where intent_id = any($1::uuid[])
+          order by at, intent_id, seq limit 1000`, [intents.map((i) => i.id)])).rows;
+      return intents.map((intent) => ({ intent, events: events.filter((e) => e.intentId === intent.id).map(({ intentId: _, ...e }) => e) }));
+    }, caller.tenantId ? caseId : '');
   }
 
   /** The caller's intents, newest first. */

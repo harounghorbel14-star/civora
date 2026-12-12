@@ -58,7 +58,10 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
     {
       provide: CASE_REFERENCES,
       inject: [CASES],
-      useFactory: (cases: Cases | null): CaseReferences | null => cases && { applicantCase: (personId, caseId) => cases.caseReference(personId, caseId) },
+      useFactory: (cases: Cases | null): CaseReferences | null => cases && {
+        applicantCase: (personId, caseId) => cases.caseReference(personId, caseId),
+        staffCase: (staff, caseId) => cases.staffCaseReference(staff, caseId),
+      },
     },
     {
       provide: CASES,

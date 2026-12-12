@@ -1,4 +1,4 @@
-import type { ApplicantCase } from './case-references';
+import type { ApplicantCase, StaffCase, StaffReference } from './case-references';
 import {
   type Actor, availableTransitions, type CaseType, decide, intakeValidator, type LoadedPack, nextQueue, stateOf, WorkflowError,
 } from '@civora/country-packs';
@@ -83,6 +83,18 @@ export class Cases {
   async caseReference(personId: string, caseId: string): Promise<ApplicantCase | null> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId)) return null;
     return this.repo.applicantCase({ personId, tenantId: null, tenantAdmin: false, actors: [], units: [], supervised: [] }, caseId);
+  }
+
+  /**
+   * CaseReferences for staff (Phase 8 week 3): where a case they may read is held now. Null when it is not a case of an
+   * office they work in (row-level security), or not a case at all.
+   */
+  async staffCaseReference(staff: StaffReference, caseId: string): Promise<StaffCase | null> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId) || !staff.tenantId) return null;
+    const row = await this.repo.staffCase(staff, caseId);
+    if (!row) return null;
+    const office = row.officeId ? await this.repo.office(row.officeId) : null;
+    return { ...row, officeTenantId: office?.tenantId ?? null };
   }
 
   /** Case types of this cell's country pack (configuration, no personal data). */

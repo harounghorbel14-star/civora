@@ -51,7 +51,7 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-F1 | Pay a case fee | Needs fees on case types (Q8-2) |
 | P8-F2 | Receipts | |
 | P8-F3 | Refunds workflow (institution-initiated) | |
-| P8-F4 | Payment status in case timeline | Through a domain event to the cases module (ADR-001, ADR-008) |
+| P8-F4 | Payment status in case timeline | Through a domain event to the cases module (ADR-001, ADR-008). *Week 3: built instead by reading both modules' records side by side, without copying payments into the case's history; reason and limits in doc 01 §2.4* |
 | P8-DB1 to DB4 | `payments.payment_intent`, `payments.payment_event`, `payments.receipt`, `payments.reconciliation_batch` | |
 | P8-API1 to API5 | The five endpoints above | Phase 2 doc 10 §10.4 lists the family as `/v1/payments/intents`; the original specification's paths govern; doc 10 §10.4 is aligned in this pull request |
 | P8-SEC1 | Never store card data (PCI scope stays with the PSP) | The citizen pays on the provider's page; CIVORA sees a provider reference and a status |
