@@ -2,9 +2,9 @@ import { BadGatewayException, BadRequestException, Body, Controller, ForbiddenEx
   NotFoundException, Param, Post, Req, Res, ServiceUnavailableException, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { IdentityGuard, type IdentifiedRequest, RequireStepUp } from '../identity-access/public-api';
+import { IdentityGuard, type IdentifiedRequest, RequireStepUp, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, PaymentsError } from './payments.repository';
-import type { IntentView, Payments } from './payments.service';
+import { type CasePaymentsView, type IntentView, type Payments, type StaffCaller, staffActors } from './payments.service';
 import { PAYMENTS } from './tokens';
 
 class StartPaymentDto {
@@ -45,7 +45,7 @@ function rethrow(e: unknown, res?: Response): never {
 @ApiBearerAuth()
 @Controller()
 export class PaymentsController {
-  constructor(@Inject(PAYMENTS) private readonly payments: Payments | null) {}
+  constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(STAFF_DIRECTORY) private readonly staff: StaffDirectory | null) {}
 
   private p(): Payments {
     if (!this.payments) throw new ServiceUnavailableException('Payments are not available in this cell');
@@ -56,6 +56,18 @@ export class PaymentsController {
     const id = req.identity!;
     if (id.realm !== 'citizens') throw new ForbiddenException('a fee is paid by a citizen for their own case');
     return { personId: id.personId, tenantId: null };
+  }
+
+  /** A citizen, or a member of staff with the offices they work in read from iam at this request (ADR-016). */
+  private async anyone(req: IdentifiedRequest): Promise<Caller | StaffCaller> {
+    const id = req.identity!;
+    if (id.realm === 'citizens') return { personId: id.personId, tenantId: null };
+    if (!id.tenantId) throw new ForbiddenException('a staff token carries its tenant');
+    if (!this.staff) throw new ServiceUnavailableException('Payments are not available in this cell');
+    const tenantAdmin = id.roles.includes('tenant-admin');
+    const m = await this.staff.memberships({ personId: id.personId, tenantId: id.tenantId, tenantAdmin });
+    return { personId: id.personId, tenantId: id.tenantId, tenantAdmin, actors: staffActors(id.roles),
+      units: m.map((x) => x.unitId), supervised: m.filter((x) => x.role === 'supervisor').map((x) => x.unitId) };
   }
 
   @Post('v1/payment-intents')
@@ -87,6 +99,17 @@ export class PaymentsController {
   @ApiOperation({ summary: 'A payment of the caller, with its history (P8-API2). Another person\'s → 404' })
   async get(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<IntentView> {
     try { return await this.p().get(this.citizen(req), id); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/cases/:id/payments')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({
+    summary: 'The fees of a case and its payments (P8-F1): each fee with where it stands and whether the applicant can pay it now, and '
+      + 'the history of its payments. The applicant reads their own case; staff a case of an office they work in or supervise (Cedar '
+      + 'payment:view), with every change and its source. Anything else → 404. SIMULATED provider only',
+  })
+  async casePayments(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<CasePaymentsView> {
+    try { return await this.p().casePayments(await this.anyone(req), id); } catch (e) { rethrow(e); }
   }
 
   @Get('v1/me/payments')

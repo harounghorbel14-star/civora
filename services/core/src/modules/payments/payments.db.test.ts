@@ -236,6 +236,40 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     assert.equal((await failure(as(app, citizen, 'select payments.log_change(i, 9, now(), \'expired\', \'system\', null) from payments.payment_intent i where id = $1', [i.id]))).code, '42501');
   });
 
+  it('week 3 (P8-F1): staff read the payments of the one case the API authorised, in their own institution only; a payer\'s view does not widen', async () => {
+    const caseId = randomUUID();
+    const i = await create(citizen, caseId, randomUUID());
+    const read = async (who: Who, authorised: string) => {
+      await app.query('begin');
+      try {
+        await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(who), authorised]);
+        const intents = (await app.query('select id from payments.payment_intent where case_id = $1', [caseId])).rowCount;
+        const events = (await app.query('select seq from payments.payment_event where intent_id = $1', [i.id])).rowCount;
+        return [intents, events];
+      } finally {
+        await app.query('rollback');
+      }
+    };
+    assert.deepEqual(await read(staff, caseId), [1, 1]);
+    // Without the API's decision, or for another case, nothing; the case's institution is checked again.
+    assert.deepEqual(await read(staff, ''), [0, 0]);
+    assert.deepEqual(await read(staff, randomUUID()), [0, 0]);
+    assert.deepEqual(await read({ person: staff.person, tenant: randomUUID() }, caseId), [0, 0]);
+    // A citizen (no tenant) reads only what they paid, whatever case is named.
+    assert.deepEqual(await read(other, caseId), [0, 0]);
+    assert.deepEqual(await read(citizen, caseId), [1, 1]);
+    // Staff change nothing through it.
+    assert.equal((await failure((async () => {
+      await app.query('begin');
+      try {
+        await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(staff), caseId]);
+        await app.query("update payments.payment_intent set state = 'succeeded' where id = $1", [i.id]);
+      } finally {
+        await app.query('rollback');
+      }
+    })())).code, '42501');
+  });
+
   it('the history is append-only, even for the owner', async () => {
     const i = await create(citizen, randomUUID(), randomUUID());
     assert.equal((await failure(owner.query("update payments.payment_event set kind = 'expired' where intent_id = $1", [i.id]))).code, '55000');

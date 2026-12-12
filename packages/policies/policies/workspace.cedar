@@ -91,3 +91,17 @@ when { principal.actors.contains("supervisor") && principal.supervises.contains(
 @id("FWD1-figures-tenant-isolation")
 forbid (principal is Officer, action, resource is OfficeFigures)
 when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+// ---- Payments (Phase 8 week 3, P8-F1). The office is the case's office now (a case can move after it was paid). The
+// database checks the institution again, and only for the case decided here (policy intent_visible_to_staff,
+// migration 1766966400000). ----
+
+// WP1: staff see the payments of the cases of the offices they belong to or supervise: the cases they see (W1).
+@id("WP1-view-office-case-payments")
+permit (principal is Officer, action == Action::"payment:view", resource is CasePayment)
+when { principal.memberOf.contains(resource.office) || principal.supervises.contains(resource.office) };
+
+// FWP1: nothing crosses institutions.
+@id("FWP1-payment-tenant-isolation")
+forbid (principal is Officer, action, resource is CasePayment)
+when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };

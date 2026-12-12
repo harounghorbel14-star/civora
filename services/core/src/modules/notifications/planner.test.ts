@@ -61,6 +61,22 @@ describe('which changes notify whom, and how (P6-F8)', () => {
     assert.equal(plan(ev('appointments', 'appointment.booked', { ...p, mode: 'video' }), ALL)[0]!.template_key, 'appointment.booked');
   });
 
+  it('Phase 8 week 3: a payment received or declined goes to the payer, in-app and by e-mail (never SMS); other payment changes send nothing', () => {
+    const p = { payerId: PERSON, reference: 'PAY-1A2B-3C4D-5E6F', amount: 2500, currency: 'TND', at: '2026-12-03T09:00:00.000000Z', caseId: CASE, feeCode: 'SYNTHETIC-FEE' };
+    const ok = plan(ev('payments', 'payment.succeeded', p), ALL);
+    assert.deepEqual(shape(ok), ['payment.succeeded/in-app/sent', 'payment.succeeded/email/pending']);
+    assert.equal(ok[0]!.subject_kind, 'payment');
+    assert.equal(ok[0]!.person_id, PERSON);
+    assert.deepEqual(ok[0]!.params, { reference: 'PAY-1A2B-3C4D-5E6F', amount: 2500, currency: 'TND', at: '2026-12-03T09:00:00.000000Z', timeZone: 'Africa/Tunis' });
+    assert.deepEqual(shape(plan(ev('payments', 'payment.failed', p), ALL)), ['payment.failed/in-app/sent', 'payment.failed/email/pending']);
+    for (const type of ['payment.created', 'payment.sent-to-provider', 'payment.expired', 'payment.cancelled', 'payment.duplicate', 'payment.amount-mismatch']) {
+      assert.deepEqual(plan(ev('payments', type, p), ALL), [], type);
+    }
+    // No payer, or one that is not an id: nothing.
+    assert.deepEqual(plan(ev('payments', 'payment.succeeded', { ...p, payerId: 'x' }), ALL), []);
+    assert.equal(plan(ev('payments', 'payment.succeeded', { ...p, amount: '2500' }), ALL)[0]!.params.amount, null);
+  });
+
   it('a channel the cell does not have is recorded as skipped, so the gap shows', () => {
     const m = plan(ev('cases', 'case.transitioned', { publicStatus: 'decided', previousPublicStatus: 'in-analysis', applicantId: PERSON }), { email: false, sms: false, timeZone: 'Africa/Tunis' });
     assert.deepEqual(shape(m), ['case.decided/in-app/sent', 'case.decided/email/skipped', 'case.decided/sms/skipped']);
@@ -90,6 +106,15 @@ describe('templates (P6-DB9)', () => {
     assert.ok(render({ ...t, locale: 'ar' }, params, 'ar').text.includes('مكتب'));
     const odd = render(t, { reference: '{date}', office: 'not-an-object', at: 'not-a-date' }, 'fr');
     assert.equal(odd.text, 'Votre rendez-vous {date} à  est le  à . {unknown}', 'a value is never read as a placeholder');
+  });
+
+  it('Phase 8 week 3: {amount} is the payment\'s amount in its currency, in the language (TND: three decimals); nothing for a bad amount', () => {
+    const t: TemplateRow = { key: 'payment.succeeded', channel: 'in-app', locale: 'fr', version: 1, subject: 'Paiement {reference}', body: 'Montant : {amount}.' };
+    assert.match(render(t, { reference: 'PAY-1', amount: 2500, currency: 'TND' }, 'fr').text, /^Montant : 2,500\s?DT\.$|^Montant : 2,500\s?TND\.$/);
+    assert.match(render({ ...t, locale: 'en' }, { amount: 2500, currency: 'TND' }, 'en').text, /2\.500/);
+    assert.equal(render(t, { amount: 2.5, currency: 'TND' }, 'fr').text, 'Montant : .');
+    assert.equal(render(t, { amount: 2500, currency: 'tnd' }, 'fr').text, 'Montant : .');
+    assert.equal(render(t, { amount: 2500 }, 'fr').text, 'Montant : .');
   });
 
   it('the language: ar, fr or en from a tag; Arabic otherwise', () => {

@@ -121,8 +121,19 @@ export class PolicyEngine {
     return this.officeScoped(input.action, input.staff, 'OfficeFigures', { id: `figures-${o.id}`, tenant: o.tenant, office: o.id, officeTenant: o.tenant });
   }
 
+  /**
+   * May this staff member see the payments of a case (Phase 8 week 3, P8-F1)? The facts as the database holds them now:
+   * the staff member's offices and actor kinds; the case's institution, the office that holds it, and the institution
+   * that office belongs to.
+   */
+  paymentDecision(input: { action: PaymentAction; staff: StaffFacts; case: { id: string; tenant: string; office: string; officeTenant: string } }): Decision {
+    if (!PAYMENT_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const c = input.case;
+    return this.officeScoped(input.action, input.staff, 'CasePayment', { id: `payments-${c.id}`, tenant: c.tenant, office: c.office, officeTenant: c.officeTenant });
+  }
+
   /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
-  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures', r: { id: string; tenant: string; office: string; officeTenant: string }): Decision {
+  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures' | 'CasePayment', r: { id: string; tenant: string; office: string; officeTenant: string }): Decision {
     const tenants = new Set([s.tenant, r.tenant, r.officeTenant, '-']);
     const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
     // Only the resource's office needs its facts; the caller's other offices matter by identity alone.
@@ -146,6 +157,8 @@ export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'c
 export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];
 export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
 export type FiguresAction = typeof FIGURES_ACTIONS[number];
+export const PAYMENT_ACTIONS = ['payment:view'] as const;
+export type PaymentAction = typeof PAYMENT_ACTIONS[number];
 
 // ---- Health (Phase 7, Tier T0). Loaded only by the health-bridge: PolicyEngine.loadHealth(). ----
 

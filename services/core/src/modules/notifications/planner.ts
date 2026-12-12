@@ -10,7 +10,7 @@ export interface PlannedMessage {
   source: string;
   source_event_id: number;
   event_type: string;
-  subject_kind: 'case' | 'appointment';
+  subject_kind: 'case' | 'appointment' | 'payment';
   subject_id: string;
   template_key: string;
   params: Record<string, unknown>;
@@ -29,6 +29,8 @@ export interface PlannedMessage {
  * - An appointment booked, moved or cancelled; by SMS too when the office moved or cancelled it. A remote appointment
  *   (P7-F4) has its own wording.
  * - A case past its deadline: to the office's supervisors, in the Workspace only.
+ * - A payment received or declined (Phase 8 week 3): to the payer, in the inbox and by e-mail (they are paying at that
+ *   moment: no SMS). A duplicate charge is told with its refund (week 4).
  */
 const CASE_STATUS: Record<string, { key: string; sms: boolean }> = {
   received: { key: 'case.received', sms: false },
@@ -55,7 +57,7 @@ export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
     source: e.source, source_event_id: e.id, event_type: e.type, occurred_at: e.occurredAt.toISOString(),
     tenant_id: uuid(p.tenantId), subject_id: e.aggregateId, last_error: null,
   };
-  const toPerson = (personId: string | null, kind: 'case' | 'appointment', key: string, params: Record<string, unknown>, sms: boolean): PlannedMessage[] => {
+  const toPerson = (personId: string | null, kind: PlannedMessage['subject_kind'], key: string, params: Record<string, unknown>, sms: boolean): PlannedMessage[] => {
     if (!personId) return [];
     const m = { ...base, person_id: personId, office_id: null, subject_kind: kind, template_key: key, params };
     const out: PlannedMessage[] = [{ ...m, channel: 'in-app', state: 'sent' }];
@@ -93,6 +95,13 @@ export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
     // P7-F4: a remote appointment's messages say so and do not send the applicant to the office.
     const remote = p.mode === 'remote' ? '-remote' : '';
     return toPerson(uuid(p.personId), 'appointment', `appointment.${kind}${remote}`, params, kind !== 'booked' && p.actorKind === 'staff');
+  }
+
+  if (e.source === 'payments') {
+    if (e.type !== 'payment.succeeded' && e.type !== 'payment.failed') return [];
+    const amount = typeof p.amount === 'number' && Number.isSafeInteger(p.amount) ? p.amount : null;
+    const params = { reference: str(p.reference), amount, currency: str(p.currency), at: str(p.at) ?? e.occurredAt.toISOString(), timeZone: o.timeZone };
+    return toPerson(uuid(p.payerId), 'payment', e.type, params, false);
   }
   return [];
 }

@@ -201,6 +201,13 @@ export class CasesRepository {
       [id, caller.personId])).rows[0] ?? null);
   }
 
+  /** A case the caller, a member of staff, may read (row-level security: their institution, an office they work in). */
+  staffCase(caller: Caller, id: string): Promise<ApplicantCase | null> {
+    return this.as(caller, async (c) => (await c.query<ApplicantCase>(
+      `select tenant_id as "tenantId", office_id as "officeId", closed_at is null as open, case_type as "caseType", case_type_version as "caseTypeVersion"
+         from cases.case where id = $1`, [id])).rows[0] ?? null);
+  }
+
   /** The caller's own cases as an applicant, newest first. */
   myCases(caller: Caller, limit: number): Promise<CaseRow[]> {
     return this.as(caller, async (c) => (await c.query<CaseRow>(
