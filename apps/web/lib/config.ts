@@ -48,6 +48,12 @@ export interface WebConfig {
   verifierClientId: string | null;
   /** Issuers whose credentials citizens can add to their wallet from this app (WALLET_ISSUERS, slugs, comma separated). */
   walletIssuers: string[];
+  /**
+   * Phase 8: origins of the payment provider's pages the citizen may be sent to (PAYMENT_PAGE_ORIGINS, space or comma
+   * separated; https, http only for localhost in dev and test). Empty: no provider page is linked. An address the core
+   * answers is followed only when its origin is in this list (no open redirect).
+   */
+  paymentPageOrigins: string[];
 }
 
 const devOrTest = (env: NodeJS.ProcessEnv): boolean => ['dev', 'test'].includes(env.CIVORA_ENV ?? 'dev');
@@ -109,7 +115,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
     sessionIdleSeconds: idle,
     sessionMaxSeconds: intIn(env, 'SESSION_MAX_SECONDS', 28_800, idle, 86_400),
     ...walletSettings(env),
+    paymentPageOrigins: paymentPageOrigins(env),
   };
+}
+
+/** PAYMENT_PAGE_ORIGINS: each an origin (no path), https; http only for localhost in dev and test. */
+export function paymentPageOrigins(env: NodeJS.ProcessEnv): string[] {
+  const out: string[] = [];
+  for (const raw of (env.PAYMENT_PAGE_ORIGINS ?? '').split(/[\s,]+/).filter(Boolean)) {
+    let u: URL;
+    try { u = new URL(raw); } catch { throw new Error(`PAYMENT_PAGE_ORIGINS: ${raw} is not a URL`); }
+    if (u.origin !== raw.replace(/\/$/, '')) throw new Error('PAYMENT_PAGE_ORIGINS: origins only (scheme, host, optional port), no path');
+    if (u.protocol !== 'https:' && !(devOrTest(env) && u.protocol === 'http:' && isLocal(u))) throw new Error('PAYMENT_PAGE_ORIGINS must use https (http only for localhost in dev and test)');
+    out.push(u.origin);
+  }
+  return out;
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;

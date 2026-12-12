@@ -44,7 +44,7 @@ export async function coreCall<T = unknown>(
   store: MemorySessionStore,
   session: Session,
   path: string,
-  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext } = {},
+  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext; idempotencyKey?: string } = {},
   fetchFn: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<CoreResult<T>> {
@@ -64,7 +64,7 @@ export async function coreFetch(
   store: MemorySessionStore,
   session: Session,
   path: string,
-  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext; accept?: string } = {},
+  init: { method?: string; body?: unknown; form?: FormData; correlationId?: string; browser?: BrowserContext; accept?: string; idempotencyKey?: string } = {},
   fetchFn: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<Response> {
@@ -91,6 +91,8 @@ export async function coreFetch(
       // A multipart body sets its own content type (with the boundary).
       ...(init.body !== undefined && !init.form ? { 'content-type': 'application/json' } : {}),
       ...(init.correlationId ? { 'x-request-id': init.correlationId } : {}),
+      // A payment (Phase 8): the same key on every retry of the same request, so it is made once (P8-API1).
+      ...(init.idempotencyKey && /^[0-9a-f-]{36}$/i.test(init.idempotencyKey) ? { 'idempotency-key': init.idempotencyKey } : {}),
       ...contextHeaders(init.browser),
     },
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),

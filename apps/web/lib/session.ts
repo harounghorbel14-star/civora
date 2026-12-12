@@ -56,6 +56,8 @@ export interface Session {
    * refusal's notice for 30 minutes (`at`, epoch ms); replaced by the next refusal, dropped when a request is filed.
    */
   requestDraft?: { caseType: string; values: Record<string, string>; invalid: string[]; at: number };
+  /** Phase 8: the payment this citizen last started and the language they started it in, for the page they come back to. */
+  paymentReturn?: { intentId: string; lang: string };
   /**
    * Phase 7, citizen app: tokens of the health client (audience civora-health only, P7-C8), bound to their own DPoP key;
    * got from the same Keycloak session, for the same person (subject checked). Never sent to the core.

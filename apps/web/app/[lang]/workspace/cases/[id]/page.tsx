@@ -3,6 +3,7 @@ import { Notice } from '@/components/Notice';
 import { fileSize, historyLine, intakeLines, localised, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
+import { casePaymentsOf, eventKey, feeStatusKey, formatMoney, intentStateKey, sourceKey } from '@/lib/payments';
 import { core } from '@/server/context';
 import { caseTypes, dateOf, deadlineOf, officeNames, workspaceSession } from '@/server/cases';
 import { assignCase, claimCase, recordStep } from '../../actions';
@@ -11,6 +12,7 @@ import { assignCase, claimCase, recordStep } from '../../actions';
  * One request as its office sees it (P6-D1): what the applicant entered (labelled from the country pack), the documents
  * against the checklist, the deadline, the audited history, and the steps the core says this member of staff may take
  * now (take it, give it to a member of the office, or a step of the workflow with its reason and an internal note).
+ * Phase 8 (week 3): the case's fees and every change of its payments with its source (Cedar payment:view).
  */
 export default async function StaffCasePage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -19,8 +21,9 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
   const { notice } = await searchParams;
   const here = `/${lang}/workspace/cases/${id}`;
   const session = await workspaceSession(lang, here);
-  const [r, me, types, offices] = await Promise.all([
+  const [r, me, types, offices, p] = await Promise.all([
     core(session, `/v1/cases/${id}`, here), core<{ id?: string }>(session, '/v1/me', here), caseTypes(session, here), officeNames(session, here),
+    core(session, `/v1/cases/${id}/payments`, here),
   ]);
   const c = r.status === 200 ? staffCaseOf(r.body) : null;
   if (!c) {
@@ -42,6 +45,8 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
   const handler = c.assignee ? (c.assignee === myId ? t.t('ws.handler.you') : t.t('ws.handler.colleague', { id: shortId(c.assignee) })) : t.t('ws.handler.none');
   const hidden = (<><input type="hidden" name="lang" value={lang} /><input type="hidden" name="id" value={c.id} /><input type="hidden" name="version" value={c.version} /></>);
   const sep = lang === 'ar' ? '، ' : ', ';
+  const pay = p.status === 200 ? casePaymentsOf(p.body) : null;
+  const money = (amount: number) => (pay ? formatMoney(amount, pay.currency, pay.minorUnits, lang) : '');
   return (
     <section data-testid="ws-case" data-state={c.state} data-version={c.version}>
       <p><a href={`/${lang}/workspace`}>{t.t('ws.case.back')}</a></p>
@@ -167,6 +172,44 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
           })}
         </tbody>
       </table>
+
+      {pay && (pay.fees.length || pay.history.length) ? (
+        <div data-testid="ws-payments">
+          <h2>{t.t('ws.pay.title')}</h2>
+          {pay.simulated ? <p className="notice notice-info">{t.t('ws.pay.simulated')}</p> : null}
+          <table className="worklist">
+            <caption className="visually-hidden">{t.t('pay.fees.title')}</caption>
+            <thead><tr><th scope="col">{t.t('pay.col.fee')}</th><th scope="col">{t.t('pay.col.amount')}</th><th scope="col">{t.t('pay.col.status')}</th><th scope="col">{t.t('ws.col.payment')}</th></tr></thead>
+            <tbody>
+              {pay.fees.map((f) => (
+                <tr key={f.code} data-testid={`ws-fee-${f.code}`} data-status={f.status}>
+                  <td>{localised(f.label, lang) || f.code}</td>
+                  <td><span dir="ltr">{money(f.amount)}</span></td>
+                  <td>{t.t(feeStatusKey(f.status))}{f.paidAt ? <> (<time dateTime={f.paidAt}>{dateOf(f.paidAt, lang, true)}</time>)</> : null}</td>
+                  <td>{f.reference ? <span dir="ltr">{f.reference}</span> : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {pay.history.length ? (
+            <table className="worklist" data-testid="ws-payment-history">
+              <caption className="visually-hidden">{t.t('pay.history.title')}</caption>
+              <thead><tr><th scope="col">{t.t('ws.col.when')}</th><th scope="col">{t.t('ws.col.payment')}</th><th scope="col">{t.t('ws.col.what')}</th><th scope="col">{t.t('pay.col.status')}</th><th scope="col">{t.t('ws.col.source')}</th></tr></thead>
+              <tbody>
+                {pay.history.map((e, i) => (
+                  <tr key={i} data-kind={e.kind} data-source={e.source ?? ''}>
+                    <td><time dateTime={e.at}>{dateOf(e.at, lang, true)}</time></td>
+                    <td><span dir="ltr">{e.reference}</span></td>
+                    <td>{t.t(eventKey(e.kind))}</td>
+                    <td>{t.t(intentStateKey(e.state))}</td>
+                    <td>{t.t(sourceKey(e.source))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </div>
+      ) : p.status !== 200 && p.status !== 404 && p.status !== 503 ? <p className="hint" role="status">{t.t('ws.pay.unavailable')}</p> : null}
     </section>
   );
 }

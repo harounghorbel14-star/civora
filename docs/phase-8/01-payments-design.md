@@ -194,6 +194,44 @@ cannot be paid; the simulated page (below); the payer's inbox in three languages
 with a negative control (FWP1 removed, the cross-institution request is allowed). `planner.test.ts`: which payment
 events notify, and `{amount}`.
 
+**The web app (week 3, P8-F1, P8-F4).** In the citizen app, in Arabic, French and English:
+
+- **The request page** shows the fees of the request (from §3.3): the amount in the page's language, where each stands,
+  and a *Pay* button when `canPay`. The button's form carries an Idempotency-Key made when the page was shown (one per
+  page view): a second press, or a retry after a lost answer, returns the same payment; a new attempt after a decline
+  comes from a new page view, so a new key. The amount is never sent: the core takes it from the fee. An attempt open at
+  the provider shows *Continue the payment*. The payments' changes are listed under the request's own history.
+- **Paying** (`payFee`, a server action): `POST /v1/payment-intents` with the key. A sign-in older than the limit
+  (`insufficient_user_authentication`) shows the step-up button (`/auth/login?reauth=1`), back to the same page. A
+  refusal becomes a fixed notice from the core's problem code (`payment-open`, `fee-already-paid`,
+  `payment-under-review`, 503 …), never the core's text. On success the citizen goes to the provider's page **only if
+  its origin is one this deployment was configured with** (`PAYMENT_PAGE_ORIGINS`; https, http only for localhost in
+  dev and test); otherwise to the payment's page here, which offers the link when it can. The same origins are added to
+  the pages' CSP `form-action` (a form sent without scripts is answered by a redirect there).
+- **Back from the provider**: the provider sends the browser to `PAYMENTS_RETURN_URL/{id}` (core setting; https, http
+  only to localhost in dev and test), `/payments/{id}` of the web app. That route only forwards, through the same
+  interstitial as the eID return (the session cookie is SameSite=Strict, so a request started by another site does not
+  carry it), to `/payments/{id}/return`, which opens the payment's page in the language the citizen started in.
+  Nothing is decided on the way back: the state is the core's, from the provider's signed webhook.
+- **The payment page** (`/{lang}/payments/{id}`): the fee, the amount, the state with what it means for the citizen
+  (accepted; declined, no money taken; did not go through; a second payment to be refunded), *Go to the payment page*
+  while it is open, and what happened. Another person's payment: not found.
+- **The inbox** links a payment message to its page. **The Workspace case page** shows the case's fees and every change
+  of its payments with its source, for staff of the office (the core decides, §2.4).
+- Texts in `apps/web/lib/messages-payments.ts`, drafts for the native-speaker review.
+
+Tests: `apps/web/lib/payments.test.ts` (answers read defensively: unknown states, kinds, sources and malformed fees left
+out; the applicant's events only; the provider page followed at a configured origin only, 11 refused forms of address;
+`PAYMENT_PAGE_ORIGINS` rules; notices from problem codes; every state, event, source and fee status has a text in the
+three languages; amounts; the Idempotency-Key sent, a malformed one never); `payments.config.test.ts` in the core
+(`PAYMENTS_RETURN_URL`). **Chromium journey** (`infra/tests/keycloak-realms/workspace.cjs`, part `workspace`, nightly):
+in each language a citizen pays the request's synthetic fee on the simulated provider's page; in the first language a
+payment is declined first, after a sign-in older than the step-up limit of the run, so the step-up is exercised; the
+payment page, the request page, the inbox and the officer's case page (sources `api`, `provider`) show it; another
+citizen gets not found; axe-core on the provider's page, the payment pages and the request and case pages. This journey
+needs Docker (Keycloak, the core's database) and runs in the nightly workflow on GitHub; it was not run on the
+development machine of this week, where Docker was not available.
+
 ## 3. API (P8-API1 to API5)
 
 | Endpoint | Who | Behaviour |

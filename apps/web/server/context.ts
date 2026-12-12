@@ -36,7 +36,7 @@ export async function browserContext(): Promise<BrowserContext> {
 }
 
 /** Calls the core for the signed-in person; a session the core no longer accepts goes back to sign-in. */
-export async function core<T = unknown>(session: Session, path: string, returnTo: string, init: { method?: string; body?: unknown } = {}): Promise<CoreResult<T>> {
+export async function core<T = unknown>(session: Session, path: string, returnTo: string, init: { method?: string; body?: unknown; idempotencyKey?: string } = {}): Promise<CoreResult<T>> {
   try {
     return await coreCall<T>(config(), store(), session, path, { ...init, correlationId: await correlationId(), browser: await browserContext() });
   } catch (e) {

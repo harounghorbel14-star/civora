@@ -1,18 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
 import { myAppointmentsOf, officesOf, whenOf } from '@/lib/appointments';
 import { applicantCaseOf, fileSize, intakeLines, localised, MEDIA_TYPES, statusKey, UUID } from '@/lib/cases';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
+import { casePaymentsOf, eventKey, feeStatusKey, formatMoney } from '@/lib/payments';
 import { core } from '@/server/context';
 import { caseTypes, citizenSession, dateOf } from '@/server/cases';
-import { requestStep } from '../actions';
+import { payFee, requestStep } from '../actions';
 
 /**
  * One of the citizen's requests (P6-D2): its public status and what happened (with the reasons the administration
  * gave), the answers, the documents against the checklist, adding a document while that is allowed, and the steps the
  * applicant may take (send it back after a correction, withdraw it). No internal state, note or officer is shown: the
- * core does not send them to the applicant.
+ * core does not send them to the applicant. Phase 8 (week 3): the request's fees, paying one, and its payments.
  */
 export default async function RequestPage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -21,7 +23,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const { notice } = await searchParams;
   const here = `/${lang}/requests/${id}`;
   const session = await citizenSession(here);
-  const [r, types] = await Promise.all([core(session, `/v1/cases/${id}`, here), caseTypes(session, here)]);
+  const [r, types, p] = await Promise.all([core(session, `/v1/cases/${id}`, here), caseTypes(session, here), core(session, `/v1/cases/${id}/payments`, here)]);
   const c = r.status === 200 ? applicantCaseOf(r.body) : null;
   if (!c) {
     return (
@@ -43,17 +45,58 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const booked = m && m.status === 200 ? (myAppointmentsOf(m.body) ?? []).filter((a) => a.caseId === c.id && a.state === 'booked') : [];
   const sep = lang === 'ar' ? '، ' : ', ';
   const missing = c.checklist.missingRequired.map((code) => localised(c.checklist.items.find((i) => i.code === code)?.label, lang) || code);
+  // Phase 8: the fees (none when the cell has no payments: 503, or the case type has none).
+  const pay = p.status === 200 ? casePaymentsOf(p.body) : null;
+  const money = (amount: number) => (pay ? formatMoney(amount, pay.currency, pay.minorUnits, lang) : '');
   return (
     <section data-testid="request" data-status={c.publicStatus} data-version={c.version}>
       <p><a href={`/${lang}/requests`}>{t.t('req.view.back')}</a></p>
       <h1>{localised(c.title, lang) || c.caseType} <span dir="ltr" data-testid="request-reference">{c.reference}</span></h1>
       <Notice t={t} notice={notice} />
+      {notice === 'stepUp' && (
+        <p><a className="button" data-testid="step-up" href={`/auth/login?${new URLSearchParams({ returnTo: here, reauth: '1' })}`}>{t.t('stepUp.confirm')}</a></p>
+      )}
       {ct?.status === 'synthetic-development-only' ? <p className="notice notice-info">{t.t('ws.synthetic')}</p> : null}
       <dl className="summary">
         <dt>{t.t('req.view.status')}</dt><dd data-testid="request-status"><strong>{t.t(statusKey(c.publicStatus))}</strong></dd>
         <dt>{t.t('req.col.submitted')}</dt><dd><time dateTime={c.submittedAt}>{dateOf(c.submittedAt, lang, true)}</time></dd>
         <dt>{t.t('req.col.updated')}</dt><dd><time dateTime={c.updatedAt}>{dateOf(c.updatedAt, lang, true)}</time></dd>
       </dl>
+
+      {pay && pay.fees.length ? (
+        <div data-testid="request-fees">
+          <h2>{t.t('pay.fees.title')}</h2>
+          <p>{t.t('pay.fees.intro')}</p>
+          {pay.simulated ? <p className="notice notice-info" data-testid="request-fees-simulated">{t.t('pay.simulated')}</p> : null}
+          <table className="worklist">
+            <caption className="visually-hidden">{t.t('pay.fees.title')}</caption>
+            <thead><tr><th scope="col">{t.t('pay.col.fee')}</th><th scope="col">{t.t('pay.col.amount')}</th><th scope="col">{t.t('pay.col.status')}</th><th scope="col">{t.t('pay.col.action')}</th></tr></thead>
+            <tbody>
+              {pay.fees.map((f) => (
+                <tr key={f.code} data-testid={`request-fee-${f.code}`} data-status={f.status}>
+                  <td>{localised(f.label, lang) || f.code}</td>
+                  <td><span dir="ltr">{money(f.amount)}</span></td>
+                  <td>{f.status === 'paid' && f.paidAt && f.reference
+                    ? t.t('pay.fee.paidOn', { date: dateOf(f.paidAt, lang, true), reference: f.reference })
+                    : t.t(feeStatusKey(f.status))}</td>
+                  <td>
+                    {f.canPay ? (
+                      <form action={payFee}>
+                        <input type="hidden" name="lang" value={lang} /><input type="hidden" name="caseId" value={c.id} />
+                        <input type="hidden" name="feeCode" value={f.code} /><input type="hidden" name="key" value={randomUUID()} />
+                        <button type="submit" data-testid={`request-pay-${f.code}`}>{t.t(f.status === 'declined' ? 'pay.payAgain' : 'pay.pay', { amount: money(f.amount) })}</button>
+                      </form>
+                    ) : f.status === 'in-progress' && f.intentId ? (
+                      <a href={`/${lang}/payments/${f.intentId}`} data-testid={`request-pay-continue-${f.code}`}>{t.t('pay.continue')}</a>
+                    ) : (f.status === 'unpaid' || f.status === 'declined') ? t.t('pay.cannotPay') : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {pay.fees.some((f) => f.canPay) ? <p className="hint">{t.t('pay.stepUpHint')}</p> : null}
+        </div>
+      ) : p.status !== 200 && p.status !== 404 && p.status !== 503 ? <p className="hint" role="status">{t.t('pay.fees.unavailable')}</p> : null}
 
       <h2>{t.t('req.view.history')}</h2>
       <ol className="list" data-testid="request-history">
@@ -64,6 +107,18 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
           </li>
         ))}
       </ol>
+      {pay && pay.history.length ? (
+        <>
+          <h3>{t.t('pay.history.title')}</h3>
+          <ol className="list" data-testid="request-payments">
+            {pay.history.map((e, i) => (
+              <li key={i} data-kind={e.kind}>
+                <time dateTime={e.at}>{dateOf(e.at, lang, true)}</time>: <a href={`/${lang}/payments/${e.intentId}`}>{t.t('pay.history.line', { reference: e.reference, what: t.t(eventKey(e.kind)) })}</a>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : null}
 
       {c.transitions.length ? (
         <>

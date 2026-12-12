@@ -5,6 +5,7 @@ import { redirect as navigate } from 'next/navigation';
 import { CASE_TYPE, caseTypesOf, CODE, destinationOf, fieldOfSchemaError, intakeFromForm, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
 import { isLang, type Lang } from '@/lib/locales';
+import { FEE_CODE, intentOf, paymentNotice, providerPage } from '@/lib/payments';
 import { config, core, currentSession, loginUrl, store } from '@/server/context';
 
 /**
@@ -76,6 +77,34 @@ export async function requestStep(form: FormData): Promise<void> {
     if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
     throw e;
   }
+}
+
+/**
+ * Pay a fee of one of the citizen's requests (Phase 8 week 3; P8-F1, P8-API1). The key comes with the form, made when
+ * the page was shown: a second press, or a retry after a lost answer, starts no second payment (the core returns the
+ * first). The core takes the amount from the fee, never from here, and asks for a recent sign-in. The citizen goes to
+ * the provider's page only when its origin is one this deployment knows (PAYMENT_PAGE_ORIGINS); otherwise to the
+ * payment's page here. SIMULATED provider only (P8-DEC1 (a)).
+ */
+export async function payFee(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const caseId = str(form, 'caseId'), feeCode = str(form, 'feeCode'), key = str(form, 'key');
+  if (!UUID.test(caseId) || !FEE_CODE.test(feeCode) || !UUID.test(key)) redirect(`/${lang}/requests?notice=requestInvalid`);
+  const page = `/${lang}/requests/${caseId}`;
+  const s = await citizen(lang, page);
+  let r: Awaited<ReturnType<typeof core>>;
+  try {
+    r = await core(s, '/v1/payment-intents', page, { method: 'POST', body: { caseId, feeCode }, idempotencyKey: key });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  const intent = r.status === 200 || r.status === 201 ? intentOf(r.body) : null;
+  if (intent && intent.caseId === caseId) {
+    store().update(s.id, { paymentReturn: { intentId: intent.id, lang } });
+    redirect(providerPage(intent.redirectUrl, config().paymentPageOrigins) ?? `/${lang}/payments/${intent.id}`);
+  }
+  redirect(`${page}?notice=${paymentNotice(r.status, r.body)}`);
 }
 
 /** Mark one of the citizen's messages as read. */

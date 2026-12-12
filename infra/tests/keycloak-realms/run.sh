@@ -245,10 +245,17 @@ if part workspace; then
   stamp "case documents on: SeaweedFS (S3 API), ClamAV clamd with the signatures of its image loaded, a key-encryption key made for this run"
 fi
 core_port=$(free_port)
+# Phase 8 week 3 (part workspace): card payments on the SIMULATED provider only (P8-DEC1 (a); no money, no card data).
+# Its pages are served by the core (/sim-psp); its webhook comes back to the core; the citizen comes back to the web app.
+pay_env=()
+if part workspace; then
+  pay_env=(PAYMENTS_MODE=simulated PAYMENTS_SIM_WEBHOOK_SECRET="$(rnd 48)" PAYMENTS_SIM_PAGE_URL="http://127.0.0.1:$core_port/sim-psp"
+    PAYMENTS_SIM_WEBHOOK_URL="http://127.0.0.1:$core_port/v1/webhooks/payments/simulated-card" PAYMENTS_RETURN_URL="$web/payments")
+fi
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
@@ -283,6 +290,7 @@ if part health; then
 fi
 if part web || part negative || part wallet || part workspace || part health; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
+    PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
     NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
   web_pid=$!
@@ -357,9 +365,10 @@ part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$
 part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"
 part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" EDITOR_URL="$editor" \
   ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
-part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, fees paid on the SIMULATED provider (Phase 8), axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part workspace && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
   REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" RECOVERY_MARKER_OUT="$work/recovery-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  SIM_PSP_URL="http://127.0.0.1:$core_port/sim-psp" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/workspace.cjs" || fail=1; }
 # Documents are objects, never rows or log lines: the text of the synthetic PDFs is in neither the database nor the logs.
 if part workspace; then

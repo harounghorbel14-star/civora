@@ -3,6 +3,7 @@ import { LOCALES, type Lang } from './locales';
 import { APPOINTMENT_CATALOGUES } from './messages-appointments';
 import { CASES_CATALOGUES } from './messages-cases';
 import { HEALTH_CATALOGUES } from './messages-health';
+import { PAYMENT_CATALOGUES } from './messages-payments';
 
 /**
  * Interface text in the three languages of the Tunisian cell (P3-F3). Arabic is the default and right-to-left.
@@ -1095,9 +1096,9 @@ const ar: Catalogue = {
 };
 
 export const CATALOGUES: Record<Lang, Catalogue> = {
-  en: { ...en, ...CASES_CATALOGUES.en, ...APPOINTMENT_CATALOGUES.en, ...HEALTH_CATALOGUES.en },
-  fr: { ...fr, ...CASES_CATALOGUES.fr, ...APPOINTMENT_CATALOGUES.fr, ...HEALTH_CATALOGUES.fr },
-  ar: { ...ar, ...CASES_CATALOGUES.ar, ...APPOINTMENT_CATALOGUES.ar, ...HEALTH_CATALOGUES.ar },
+  en: { ...en, ...CASES_CATALOGUES.en, ...APPOINTMENT_CATALOGUES.en, ...HEALTH_CATALOGUES.en, ...PAYMENT_CATALOGUES.en },
+  fr: { ...fr, ...CASES_CATALOGUES.fr, ...APPOINTMENT_CATALOGUES.fr, ...HEALTH_CATALOGUES.fr, ...PAYMENT_CATALOGUES.fr },
+  ar: { ...ar, ...CASES_CATALOGUES.ar, ...APPOINTMENT_CATALOGUES.ar, ...HEALTH_CATALOGUES.ar, ...PAYMENT_CATALOGUES.ar },
 };
 
 export function translator(lang: Lang): Translator {

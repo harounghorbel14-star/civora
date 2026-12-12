@@ -179,8 +179,9 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; week 3: correlation ids of the simulated provider page's webhook deliveries",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; week 3: correlation ids of the simulated provider page's webhook deliveries; week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown)",
       "files": [
+        "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/lib/oidc.ts",
         "apps/web/proxy.ts",
         "apps/web/server/context.ts",

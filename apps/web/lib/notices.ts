@@ -99,6 +99,14 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   appointmentChoose: { key: 'appt.notice.choose', tone: 'danger' },
   appointmentRefused: { key: 'appt.notice.refused', tone: 'danger' },
   appointmentUnavailable: { key: 'appt.unavailable', tone: 'warning' },
+  // Phase 8: starting a fee payment (doc phase-8/01 §3.3).
+  paymentOpen: { key: 'pay.notice.open', tone: 'warning' },
+  paymentAlreadyPaid: { key: 'pay.notice.alreadyPaid', tone: 'info' },
+  paymentUnderReview: { key: 'pay.notice.underReview', tone: 'warning' },
+  paymentConflict: { key: 'pay.notice.conflict', tone: 'warning' },
+  paymentUnavailable: { key: 'pay.notice.unavailable', tone: 'warning' },
+  paymentTooMany: { key: 'pay.notice.tooMany', tone: 'warning' },
+  paymentRefused: { key: 'pay.notice.refused', tone: 'danger' },
   // Phase 7: the patient's health pages and the clinic demo app (synthetic data only).
   healthLinked: { key: 'health.notice.linked', tone: 'success' },
   healthGranted: { key: 'health.notice.granted', tone: 'success' },
