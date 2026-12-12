@@ -4708,7 +4708,7 @@
             "bearer": []
           }
         ],
-        "summary": "Pay a fee of one of the caller's open cases (citizens, recent sign-in; P8-API1). Returns the provider's page to go to. The same Idempotency-Key with the same request returns the same payment (200); with another request 422. 409 when the fee is paid (code fee-already-paid), or while another payment of it is open (code payment-open; Location: the caller's open payment, to resume). SIMULATED provider only",
+        "summary": "Pay a fee of one of the caller's open cases (citizens, recent sign-in; P8-API1). Returns the provider's page to go to. The same Idempotency-Key with the same request returns the same payment (200); with another request 422. 409 when the fee is paid (code fee-already-paid), or while another payment of it is open (code payment-open; Location: the caller's open payment, to resume). An earlier attempt is first settled with the provider (its page closed, or its payment recorded): 503 if the provider does not answer; 409 code payment-under-review if its answer contradicts CIVORA's record. SIMULATED provider only",
         "tags": [
           "payments"
         ]

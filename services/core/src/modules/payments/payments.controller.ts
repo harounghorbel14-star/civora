@@ -24,6 +24,8 @@ function rethrow(e: unknown, res?: Response): never {
       throw new HttpException({ message: e.message, code: 'payment-open' }, HttpStatus.CONFLICT);
     }
     if (e.kind === 'already-paid') throw new HttpException({ message: e.message, code: 'fee-already-paid' }, HttpStatus.CONFLICT);
+    // An earlier attempt's answer from the provider contradicts CIVORA's record: alerted on, resolved by a person.
+    if (e.kind === 'under-review') throw new HttpException({ message: e.message, code: 'payment-under-review' }, HttpStatus.CONFLICT);
     if (e.kind === 'conflict') throw new HttpException(e.message, HttpStatus.CONFLICT);
     if (e.kind === 'unavailable') {
       res?.setHeader('Retry-After', '5');
@@ -62,7 +64,8 @@ export class PaymentsController {
     summary: 'Pay a fee of one of the caller\'s open cases (citizens, recent sign-in; P8-API1). Returns the provider\'s page to go to. '
       + 'The same Idempotency-Key with the same request returns the same payment (200); with another request 422. '
       + '409 when the fee is paid (code fee-already-paid), or while another payment of it is open (code payment-open; Location: the caller\'s '
-      + 'open payment, to resume). SIMULATED provider only',
+      + 'open payment, to resume). An earlier attempt is first settled with the provider (its page closed, or its payment recorded): '
+      + '503 if the provider does not answer; 409 code payment-under-review if its answer contradicts CIVORA\'s record. SIMULATED provider only',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'A UUID made by the client for this payment; reused on every retry' })
   @ApiBody({ type: StartPaymentDto })

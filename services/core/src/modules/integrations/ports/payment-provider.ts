@@ -18,6 +18,11 @@ export interface CreatePayment {
   /** The institution's merchant reference at the provider. */
   merchant: string;
   correlationId: string;
+  /**
+   * The provider's page refuses the payment after this time. CIVORA keeps the intent open a little longer (a grace
+   * period, docs/phase-8/01 §2.3), so that a payment taken at the last moment is reported before another attempt starts.
+   */
+  payableUntil: Date;
 }
 
 export interface CreatedPayment {
@@ -64,6 +69,22 @@ export interface SettlementLine {
   settledOn: string;
 }
 
+/**
+ * What the provider says about the payment of an intent when CIVORA asks (docs/phase-8/01 §2.3). `none`: the provider
+ * has no payment for this intent. `awaiting` and `declined`: its page can still be paid. `charged`: paid, with the amount
+ * and currency charged. `expired` and `cancelled`: it can no longer be paid.
+ */
+export type ProviderPaymentState = 'none' | 'awaiting' | 'declined' | 'charged' | 'expired' | 'cancelled';
+
+export interface ProviderPaymentStatus {
+  intentId: string;
+  providerRef: string | null;
+  state: ProviderPaymentState;
+  /** For `charged`: what was charged. */
+  amount: number | null;
+  currency: string | null;
+}
+
 /** The webhook is refused before anything in it is used: a bad signature, a time outside the window, or a body that is not a webhook. */
 export class WebhookRejected extends Error {
   constructor(readonly reason: 'signature' | 'stale' | 'malformed', message: string) {
@@ -83,9 +104,21 @@ export interface PaymentProvider {
   readonly mode: AdapterMode;
   /** Shown on every screen and receipt while the provider is simulated. */
   readonly simulated: boolean;
+  /**
+   * The request headers `verifyWebhook` reads, in lower case. Only these are taken from a webhook request; their names
+   * come from the adapter, never from the request.
+   */
+  readonly webhookHeaders: readonly string[];
   /** The institution's merchant reference at this provider (the institution is the merchant of record, Q8-3). */
   merchant(tenantId: string): string;
   createPayment(p: CreatePayment): Promise<CreatedPayment>;
+  /** The payment of an intent, looked up by CIVORA's intent id (the provider's order reference). */
+  paymentStatus(intentId: string, correlationId: string): Promise<ProviderPaymentStatus>;
+  /**
+   * Closes the provider's page for the intent's payment, so that it can no longer be paid. A payment already charged
+   * stays charged, and the answer says so: CIVORA then records it.
+   */
+  cancelPayment(intentId: string, correlationId: string): Promise<ProviderPaymentStatus>;
   /** Throws WebhookRejected. Nothing of a refused webhook may be stored or acted on. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>, now: Date): WebhookEvent;
   refund(r: Refund): Promise<{ providerRefundRef: string }>;

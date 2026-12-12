@@ -1,17 +1,10 @@
-import { BadRequestException, ConflictException, Controller, Headers, HttpCode, HttpStatus, Inject, NotFoundException, Param, Post, Req,
+import { BadRequestException, ConflictException, Controller, HttpCode, HttpStatus, Inject, NotFoundException, Param, Post, Req,
   type RawBodyRequest, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { PaymentsError, type WebhookOutcome } from './payments.repository';
 import type { Payments } from './payments.service';
 import { PAYMENTS } from './tokens';
-
-/** Header values as the adapter takes them: a header sent twice is not a signature. */
-function single(headers: Record<string, string | string[] | undefined>): Record<string, string | undefined> {
-  const out: Record<string, string | undefined> = {};
-  for (const [k, v] of Object.entries(headers)) out[k.toLowerCase()] = typeof v === 'string' ? v : undefined;
-  return out;
-}
 
 /**
  * P8-API2 (`POST /v1/webhooks/payments/{provider}`), P8-A3, P8-SEC2 (docs/phase-8/01 §3, §4.1). The provider tells
@@ -38,12 +31,12 @@ export class PaymentWebhooksController {
   @ApiResponse({ status: 401, description: 'Signature missing or wrong, or outside the time window; nothing kept' })
   @ApiResponse({ status: 404, description: 'No such provider in this cell' })
   @ApiResponse({ status: 409, description: 'An event this cell does not apply yet (refunds); the provider delivers it again later' })
-  async receive(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>,
-    @Headers() headers: Record<string, string | string[] | undefined>): Promise<{ received: true; outcome: WebhookOutcome }> {
+  async receive(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>): Promise<{ received: true; outcome: WebhookOutcome }> {
     if (!this.payments) throw new NotFoundException('no such payment provider');
     let answer;
     try {
-      answer = await this.payments.webhook(provider, req.rawBody, single(headers));
+      // Node gives header names in lower case; the service takes only those the provider's adapter reads.
+      answer = await this.payments.webhook(provider, req.rawBody, req.headers);
     } catch (e) {
       if (e instanceof PaymentsError && e.kind === 'invalid') throw new BadRequestException('not a webhook of this provider');
       // The database refused or was busy: the provider delivers the webhook again.

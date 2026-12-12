@@ -8,9 +8,13 @@ export interface Caller {
 
 export class PaymentsError extends Error {
   constructor(
-    readonly kind: 'not-found' | 'forbidden' | 'conflict' | 'invalid' | 'key-reused' | 'already-paid' | 'open' | 'unavailable' | 'provider-refused',
+    readonly kind: 'not-found' | 'forbidden' | 'conflict' | 'invalid' | 'key-reused' | 'already-paid' | 'open' | 'unavailable' | 'provider-refused'
+      | 'unsettled' | 'under-review',
     message: string,
-    /** For `open`: the caller's open intent for this fee, to resume. */
+    /**
+     * For `open`: the caller's open intent for this fee, to resume. For `unsettled` (P8004): the earlier attempt the
+     * provider must be asked about; for the module only, never given to a client.
+     */
     readonly openIntentId?: string,
   ) {
     super(message);
@@ -24,6 +28,7 @@ function mapError(e: unknown): never {
   if (x.code === 'P8001') throw new PaymentsError('key-reused', msg);
   if (x.code === 'P8002') throw new PaymentsError('already-paid', msg);
   if (x.code === 'P8003') throw new PaymentsError('open', msg, x.hint && /^[0-9a-f-]{36}$/.test(x.hint) ? x.hint : undefined);
+  if (x.code === 'P8004' && x.hint && /^[0-9a-f-]{36}$/.test(x.hint)) throw new PaymentsError('unsettled', msg, x.hint);
   if (x.code === '42501') throw new PaymentsError('forbidden', msg);
   if (x.code === '42704') throw new PaymentsError('not-found', msg);
   if (x.code === '23505') throw new PaymentsError('conflict', x.constraint === 'payment_intent_paid_once' ? 'this fee is already paid' : 'please try again');
@@ -41,6 +46,17 @@ export interface IntentEventRow { seq: number; at: Date; kind: string; source: s
 
 /** What applying a provider's event did (migration 1766793600000). */
 export type WebhookOutcome = 'applied' | 'duplicate-payment' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-intent';
+/** What applying the provider's answer about an attempt did (migration 1766880000000, apply_provider_status). */
+export type CheckOutcome = Exclude<WebhookOutcome, 'duplicate-event'>;
+
+/** The provider's final answer about an attempt; `amount` and `currency` for `charged` only. */
+export interface ProviderPaymentAnswer {
+  provider: string; intentId: string; providerRef: string | null; state: 'charged' | 'expired' | 'cancelled' | 'none';
+  amount: number | null; currency: string | null;
+}
+
+/** What applying a provider's event or answer did, and the attempts a success closed (to close at the provider too). */
+export interface Applied<O> { outcome: O; intentId: string | null; state: string | null; cancelled: string[] }
 
 /** A provider's payment event whose signature and time the adapter has verified. */
 export interface ProviderPaymentEvent {
@@ -100,21 +116,41 @@ export class PaymentsRepository {
    * function refuses a call that carries one). Two deliveries of one event that race are told apart by the unique
    * event id: the second is a duplicate.
    */
-  async applyProviderEvent(e: ProviderPaymentEvent): Promise<{ outcome: WebhookOutcome; intentId: string | null; state: string | null }> {
+  async applyProviderEvent(e: ProviderPaymentEvent): Promise<Applied<WebhookOutcome>> {
+    try {
+      return await this.asSystem('select outcome, intent, intent_state, cancelled from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)',
+        [e.provider, e.eventId, e.kind, e.intentId, e.providerRef, e.amount, e.currency, e.occurredAt]);
+    } catch (err) {
+      const x = err as { code?: string; constraint?: string };
+      if (x.code === '23505' && x.constraint === 'payment_event_provider_once') return { outcome: 'duplicate-event', intentId: null, state: null, cancelled: [] };
+      mapError(err);
+    }
+  }
+
+  /**
+   * P8-AC1. Applies the provider's final answer about an attempt (docs/phase-8/01 §2.3), for the system: no person and
+   * no tenant in the transaction.
+   */
+  async applyProviderStatus(a: ProviderPaymentAnswer): Promise<Applied<CheckOutcome>> {
+    try {
+      return await this.asSystem<CheckOutcome>('select outcome, intent, intent_state, cancelled from payments.apply_provider_status($1, $2, $3, $4, $5, $6)',
+        [a.provider, a.intentId, a.providerRef, a.state, a.amount, a.currency]);
+    } catch (err) {
+      mapError(err);
+    }
+  }
+
+  private async asSystem<O>(sql: string, params: unknown[]): Promise<Applied<O>> {
     const c = await this.pool.connect();
     try {
       await c.query('begin');
       await c.query("select set_config('app.person_id', '', true), set_config('app.tenant_id', '', true)");
-      const r = (await c.query<{ outcome: WebhookOutcome; intent: string | null; intent_state: string | null }>(
-        'select outcome, intent, intent_state from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)',
-        [e.provider, e.eventId, e.kind, e.intentId, e.providerRef, e.amount, e.currency, e.occurredAt])).rows[0]!;
+      const r = (await c.query<{ outcome: O; intent: string | null; intent_state: string | null; cancelled: string[] | null }>(sql, params)).rows[0]!;
       await c.query('commit');
-      return { outcome: r.outcome, intentId: r.intent, state: r.intent_state };
+      return { outcome: r.outcome, intentId: r.intent, state: r.intent_state, cancelled: r.cancelled ?? [] };
     } catch (err) {
       await c.query('rollback').catch(() => undefined);
-      const x = err as { code?: string; constraint?: string };
-      if (x.code === '23505' && x.constraint === 'payment_event_provider_once') return { outcome: 'duplicate-event', intentId: null, state: null };
-      mapError(err);
+      throw err;
     } finally {
       c.release();
     }

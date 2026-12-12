@@ -121,7 +121,7 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
   };
   type Webhook = { body: Buffer; headers: Record<string, string> };
   const gateway = () => (app.get<PaymentProvider>(PAYMENT_PROVIDER, { strict: false }) as unknown as {
-    gateway: { failNextCreate(f: string): void; payments: Map<string, { providerRef: string; intentId: string; amount: number }>;
+    gateway: { failNextCreate(f: string): void; failNextStatus(): void; payments: Map<string, { providerRef: string; intentId: string; amount: number }>;
       complete(ref: string, outcome: 'approve' | 'decline', faults?: { reportedAmount?: number }): Webhook; sign(body: Buffer, at: Date): Webhook;
       charges(): Map<string, number> } }).gateway;
   const refOf = (intentId: string) => [...gateway().payments.values()].find((p) => p.intentId === intentId)!.providerRef;
@@ -132,6 +132,27 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     return { status: res.status, body: text ? JSON.parse(text) : undefined };
   };
   const events = async (id: string) => (await call(`/v1/payment-intents/${id}`, t.citizen)).body.events as { kind: string; source: string; state: string }[];
+  const stateOf = async (id: string) => (await call(`/v1/payment-intents/${id}`, t.citizen)).body.state as string;
+  /** CIVORA's clock has passed the intent's expiry (the provider's page closes at the same time; here it is still open). */
+  const expireInCivora = async (id: string, state?: string) => {
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query("update payments.payment_intent set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour', state = coalesce($2, state) where id = $1",
+        [id, state ?? null]);
+    } finally {
+      await owner.end();
+    }
+  };
+  const intentsOf = async (caseId: string) => {
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      return (await owner.query('select id, state from payments.payment_intent where case_id = $1 order by created_at', [caseId])).rows as { id: string; state: string }[];
+    } finally {
+      await owner.end();
+    }
+  };
 
   it('a citizen pays a fee of their open case: the amount is the pack\'s fee, never the client\'s; the provider\'s page is returned', async () => {
     const caseId = await newCase();
@@ -338,6 +359,11 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
     assert.equal(b.status, 201);
     assert.equal(b.body.state, 'pending');
+    // a's page could still take another try: it was closed at the provider before b started (P8-AC1).
+    assert.equal(await stateOf(a.body.id), 'cancelled');
+    assert.deepEqual((await events(a.body.id)).map((e) => `${e.kind}/${e.source}`),
+      ['created/api', 'sent-to-provider/api', 'failed/provider', 'cancelled/reconciliation']);
+    assert.throws(() => gateway().complete(refOf(a.body.id), 'approve'), /cancelled/);
     // b is declined, then approved on the provider's page; the provider delivers the approval first.
     const declined = gateway().complete(refOf(b.body.id), 'decline');
     const approved = gateway().complete(refOf(b.body.id), 'approve');
@@ -347,28 +373,80 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.equal((await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID())).body.code, 'fee-already-paid');
   });
 
-  it('week 2: a late success on an expired attempt pays the fee and closes the attempt that replaced it; paying that one too is recorded as a duplicate', async () => {
+  it('week 2 (P8-AC1): paid on the provider\'s page while its webhook is late: the next attempt asks the provider first, finds it paid, and charges nothing twice', async () => {
     const caseId = await newCase();
     const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
-    const owner = new Client({ connectionString: dbUrl });
-    await owner.connect();
-    try {
-      await owner.query("update payments.payment_intent set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' where id = $1", [a.body.id]);
-    } finally {
-      await owner.end();
-    }
+    // The citizen pays on a's page; the provider's webhook is held up.
+    const held = gateway().complete(refOf(a.body.id), 'approve');
+    await expireInCivora(a.body.id);
+    const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal(b.status, 409);
+    assert.equal(b.body.code, 'fee-already-paid');
+    assert.equal(await stateOf(a.body.id), 'succeeded');
+    assert.deepEqual((await events(a.body.id)).map((e) => `${e.kind}/${e.source}`), ['created/api', 'sent-to-provider/api', 'succeeded/reconciliation']);
+    assert.deepEqual((await intentsOf(caseId)).map((r) => r.state), ['succeeded']);
+    // The webhook arrives afterwards: nothing changes.
+    assert.equal((await deliver(held)).body.outcome, 'no-change');
+    assert.equal(gateway().charges().get(a.body.id), 1);
+    assert.match(await (await fetch(`${base}/metrics`)).text(), /civora_payment_attempt_checks_total\{provider="simulated-card",outcome="applied"\} [1-9]/);
+  });
+
+  it('week 2 (P8-AC1): an expired attempt whose page is still open is closed at the provider before the next starts; it can no longer be paid', async () => {
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    await expireInCivora(a.body.id);
     const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
     assert.equal(b.status, 201);
-    assert.equal((await call(`/v1/payment-intents/${a.body.id}`, t.citizen)).body.state, 'expired');
-    // The citizen had finished on a's page after all: the provider's success arrives late.
+    assert.equal(await stateOf(a.body.id), 'cancelled');
+    assert.throws(() => gateway().complete(refOf(a.body.id), 'approve'), /cancelled/);
+    assert.equal((await deliver(gateway().complete(refOf(b.body.id), 'approve'))).body.outcome, 'applied');
+    assert.equal(gateway().charges().get(a.body.id) ?? 0, 0);
+    assert.equal(gateway().charges().get(b.body.id), 1);
+  });
+
+  it('week 2 (P8-AC1): the provider does not answer about the earlier attempt: nothing starts (503); asked again, it starts once', async () => {
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    await expireInCivora(a.body.id);
+    const key = randomUUID();
+    gateway().failNextStatus();
+    const first = await pay(t.citizen!, { caseId, feeCode: FEE }, key);
+    assert.equal(first.status, 503);
+    assert.equal(first.headers.get('retry-after'), '5');
+    assert.equal(first.body.code, undefined, 'the earlier attempt\'s id is never given');
+    assert.deepEqual((await intentsOf(caseId)).map((r) => r.state), ['pending']);
+    const retry = await pay(t.citizen!, { caseId, feeCode: FEE }, key);
+    assert.equal(retry.status, 201);
+    assert.deepEqual((await intentsOf(caseId)).map((r) => r.state), ['cancelled', 'pending']);
+    assert.match(await (await fetch(`${base}/metrics`)).text(), /civora_payment_attempt_checks_total\{provider="simulated-card",outcome="unavailable"\} [1-9]/);
+  });
+
+  it('week 2 (P8-AC1): a late success closes the attempt that replaced it, at the provider too; if that one was paid first, it is recorded as a duplicate', async () => {
+    // An attempt closed in CIVORA while its page was still open (as before this check existed): its success arrives late.
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    await expireInCivora(a.body.id, 'expired');
+    const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal(b.status, 201);
     assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'approve'))).body.outcome, 'applied');
-    const bNow = (await call(`/v1/payment-intents/${b.body.id}`, t.citizen)).body;
-    assert.equal(bNow.state, 'cancelled');
-    assert.equal(bNow.redirectUrl, null);
-    // b's page was still open in another tab and was paid too: the second charge is recorded, owed back (refunds: week 4).
-    assert.equal((await deliver(gateway().complete(refOf(b.body.id), 'approve'))).body.outcome, 'duplicate-payment');
+    assert.equal(await stateOf(b.body.id), 'cancelled');
+    assert.equal((await call(`/v1/payment-intents/${b.body.id}`, t.citizen)).body.redirectUrl, null);
+    // b's page was closed at the provider as well: it cannot be paid.
+    assert.throws(() => gateway().complete(refOf(b.body.id), 'approve'), /cancelled/);
+    assert.equal(gateway().charges().get(b.body.id) ?? 0, 0);
+
+    // Again, but b's page was paid before the late success (its webhook held up): closing it finds the charge.
+    const case2 = await newCase();
+    const c = await pay(t.citizen!, { caseId: case2, feeCode: FEE }, randomUUID());
+    await expireInCivora(c.body.id, 'expired');
+    const d = await pay(t.citizen!, { caseId: case2, feeCode: FEE }, randomUUID());
+    const heldD = gateway().complete(refOf(d.body.id), 'approve');
+    assert.equal((await deliver(gateway().complete(refOf(c.body.id), 'approve'))).body.outcome, 'applied');
+    assert.equal(await stateOf(d.body.id), 'duplicate');
+    assert.equal((await deliver(heldD)).body.outcome, 'no-change');
     const mine = (await call('/v1/me/payments', t.citizen)).body as { caseId: string; state: string }[];
-    assert.deepEqual(mine.filter((p) => p.caseId === caseId).map((p) => p.state).sort(), ['duplicate', 'succeeded']);
+    assert.deepEqual(mine.filter((p) => p.caseId === case2).map((p) => p.state).sort(), ['duplicate', 'succeeded']);
+    assert.match(await (await fetch(`${base}/metrics`)).text(), /civora_payment_attempt_checks_total\{provider="simulated-card",outcome="duplicate-payment"\} [1-9]/);
   });
 
   it('week 2: the provider recorded the payment but its answer was lost; its webhook pays the intent, and the retry with the same key answers it paid', async () => {

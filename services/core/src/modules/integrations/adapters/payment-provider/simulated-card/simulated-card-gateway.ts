@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { type CreatedPayment, type CreatePayment, PaymentProviderUnavailable, PaymentRequestRejected, type Refund, type SettlementLine,
-  type WebhookKind } from '../../../ports/payment-provider';
+import { type CreatedPayment, type CreatePayment, PaymentProviderUnavailable, PaymentRequestRejected, type ProviderPaymentStatus, type Refund,
+  type SettlementLine, type WebhookKind } from '../../../ports/payment-provider';
 
 /**
  * A SIMULATED card gateway: the provider's side, for development and tests only (decision P8-DEC1 (a); register entry
@@ -12,8 +12,11 @@ import { type CreatedPayment, type CreatePayment, PaymentProviderUnavailable, Pa
  * `<unix seconds>.<body>`, in the header `x-sim-signature: t=<unix seconds>,v1=<hex>`. A real provider's adapter
  * replaces this scheme with the provider's own and passes the same contract tests.
  *
- * Faults can be injected (docs/phase-8/01 §5): a creation that times out before or after the payment is recorded, or a
- * webhook that reports another amount than the one charged.
+ * Its page can be paid until the time CIVORA gives (`payableUntil`) and until CIVORA cancels it; after that the
+ * citizen's payment is refused there and nothing is charged.
+ *
+ * Faults can be injected (docs/phase-8/01 §5): a creation that times out before or after the payment is recorded, a
+ * status check or cancellation that times out, or a webhook that reports another amount than the one charged.
  */
 export interface SimulatedWebhook {
   body: Buffer;
@@ -28,7 +31,8 @@ interface SimPayment {
   amount: number;
   currency: string;
   merchant: string;
-  state: 'awaiting' | 'charged' | 'declined';
+  payableUntil: Date;
+  state: 'awaiting' | 'charged' | 'declined' | 'cancelled';
   chargedOn: string | null;
   /** The event that reported the charge, delivered again (same id) when the page is completed again. */
   successEvent: { id: string; at: Date } | null;
@@ -44,6 +48,7 @@ export class SimulatedCardGateway {
   private readonly payments = new Map<string, SimPayment>();
   private readonly byIntent = new Map<string, string>();
   private readonly faults: CreateFault[] = [];
+  private statusFaults = 0;
   /** Every webhook the gateway sent, in order. */
   readonly sent: SimulatedWebhook[] = [];
 
@@ -63,15 +68,23 @@ export class SimulatedCardGateway {
     this.faults.push(f);
   }
 
+  /** The next status check or cancellation times out. */
+  failNextStatus(): void {
+    this.statusFaults += 1;
+  }
+
   /** One payment per intent: a retry (after a timeout) returns the payment already recorded. */
   create(p: CreatePayment): CreatedPayment {
     const fault = this.faults.shift();
     if (fault === 'timeout-before-record') throw new PaymentProviderUnavailable('simulated gateway: timed out (nothing recorded)');
     let r = this.byIntent.get(p.intentId);
     if (!r) {
+      if (!(p.payableUntil instanceof Date) || p.payableUntil.getTime() <= this.now().getTime()) {
+        throw new PaymentRequestRejected('simulated gateway: the payment would close before it opens');
+      }
       r = ref('pay');
-      this.payments.set(r, { providerRef: r, intentId: p.intentId, amount: p.amount, currency: p.currency, merchant: p.merchant, state: 'awaiting',
-        chargedOn: null, successEvent: null, refunds: new Map() });
+      this.payments.set(r, { providerRef: r, intentId: p.intentId, amount: p.amount, currency: p.currency, merchant: p.merchant,
+        payableUntil: p.payableUntil, state: 'awaiting', chargedOn: null, successEvent: null, refunds: new Map() });
       this.byIntent.set(p.intentId, r);
     }
     if (fault === 'timeout-after-record') throw new PaymentProviderUnavailable('simulated gateway: timed out (the payment was recorded)');
@@ -90,6 +103,9 @@ export class SimulatedCardGateway {
     if (!p) throw new PaymentRequestRejected('simulated gateway: no such payment');
     const at = this.now();
     if (p.state === 'charged') return this.webhook(p.successEvent!.id, 'payment.succeeded', p, p.amount, p.successEvent!.at);
+    // The page is closed: nothing is charged and nothing is sent.
+    if (p.state === 'cancelled') throw new PaymentRequestRejected('simulated gateway: this payment was cancelled');
+    if (at.getTime() > p.payableUntil.getTime()) throw new PaymentRequestRejected('simulated gateway: this payment page has expired');
     if (outcome === 'decline') {
       p.state = 'declined';
       return this.webhook(ref('evt'), 'payment.failed', p, p.amount, at);
@@ -98,6 +114,37 @@ export class SimulatedCardGateway {
     p.chargedOn = day(at);
     p.successEvent = { id: ref('evt'), at };
     return this.webhook(p.successEvent.id, 'payment.succeeded', p, faults.reportedAmount ?? p.amount, at);
+  }
+
+  /** What the gateway knows of an intent's payment (docs/phase-8/01 §2.3). */
+  status(intentId: string): ProviderPaymentStatus {
+    this.statusFault();
+    return this.view(intentId);
+  }
+
+  /** Closes the page of an intent's payment; a payment already charged stays charged. */
+  cancel(intentId: string): ProviderPaymentStatus {
+    this.statusFault();
+    const r = this.byIntent.get(intentId);
+    const p = r ? this.payments.get(r) : undefined;
+    if (p && p.state !== 'charged') p.state = 'cancelled';
+    return this.view(intentId);
+  }
+
+  private view(intentId: string): ProviderPaymentStatus {
+    const r = this.byIntent.get(intentId);
+    if (!r) return { intentId, providerRef: null, state: 'none', amount: null, currency: null };
+    const p = this.payments.get(r)!;
+    if (p.state === 'charged') return { intentId, providerRef: r, state: 'charged', amount: p.amount, currency: p.currency };
+    const closed = p.state === 'cancelled' ? 'cancelled' : this.now().getTime() > p.payableUntil.getTime() ? 'expired' : p.state;
+    return { intentId, providerRef: r, state: closed, amount: null, currency: null };
+  }
+
+  private statusFault(): void {
+    if (this.statusFaults > 0) {
+      this.statusFaults -= 1;
+      throw new PaymentProviderUnavailable('simulated gateway: timed out');
+    }
   }
 
   /** One refund per refund id; never more than what is left of the charge. */

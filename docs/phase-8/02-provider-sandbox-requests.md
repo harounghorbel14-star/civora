@@ -24,6 +24,7 @@ Each answer goes into the register entry, with the provider's document as the so
 | 8 | What settlement or transaction report is available (format, timing, fields), for reconciliation? | §6, P8-AC2 |
 | 9 | Which security and compliance requirements apply to an integrator (PCI DSS scope with a hosted page, TLS, IP allow-lists, client certificates)? | P8-SEC1, Phase 2 doc 10 §10.3 |
 | 10 | What are the test cards or test accounts, and how are declines, timeouts and fraud flags simulated? | P8-T2, P8-SEC4 |
+| 11 | Can each payment page be given an expiry time after which it refuses payment? Can CIVORA ask for a payment's status by its own order reference (also when the creation's answer was lost), and cancel a page that has not been paid? Can a page that was declined still be paid with another card, and until when? | §2.3, P8-AC1: no second charge across attempts |
 
 ## 2. Draft letter (French; to adapt per provider)
 
@@ -43,8 +44,9 @@ public institution, and none has agreed to anything yet.
 > intégration avec des données fictives uniquement. Nous vous serions reconnaissants de nous indiquer :
 >
 > 1. les conditions d'accès à l'environnement de test ;
-> 2. la documentation technique (création de paiement, page de paiement hébergée, notifications serveur à serveur
->    et leur signature, remboursements, relevés de transactions ou de règlement) ;
+> 2. la documentation technique (création de paiement, page de paiement hébergée et sa durée de validité, consultation
+>    et annulation d'un paiement, notifications serveur à serveur et leur signature, remboursements, relevés de
+>    transactions ou de règlement) ;
 > 3. le modèle de contractualisation prévu lorsque le bénéficiaire du paiement est une institution publique et que
 >    l'intégrateur technique ne détient pas de fonds ;
 > 4. les exigences de sécurité et de conformité applicables à un intégrateur.

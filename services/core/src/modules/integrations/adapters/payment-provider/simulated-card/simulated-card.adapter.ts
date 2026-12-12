@@ -2,8 +2,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { containsCardNumber } from '../../../../../common/card-data';
 import { type AdapterMode, type AdapterRegistration, assertModeAllowed } from '../../../adapter-registry';
 import type { IntegrationLogger } from '../../../integration-log';
-import { type CreatedPayment, type CreatePayment, type PaymentProvider, PaymentProviderUnavailable, type Refund, type SettlementLine,
-  type WebhookEvent, type WebhookKind, WebhookRejected } from '../../../ports/payment-provider';
+import { type CreatedPayment, type CreatePayment, type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, type Refund,
+  type SettlementLine, type WebhookEvent, type WebhookKind, WebhookRejected } from '../../../ports/payment-provider';
 import { SIM_SIGNATURE_HEADER, type SimulatedCardGateway } from './simulated-card-gateway';
 
 /** Register entry F-01 (card payments), class 3 while NOT STARTED: simulated mode only (ADR-028). */
@@ -24,6 +24,7 @@ export class SimulatedCardProvider implements PaymentProvider {
   readonly id = 'simulated-card';
   readonly mode: AdapterMode;
   readonly simulated = true;
+  readonly webhookHeaders: readonly string[] = [SIM_SIGNATURE_HEADER];
 
   constructor(
     private readonly gateway: SimulatedCardGateway,
@@ -42,6 +43,16 @@ export class SimulatedCardProvider implements PaymentProvider {
 
   async createPayment(p: CreatePayment): Promise<CreatedPayment> {
     return this.call(p.correlationId, 'createPayment', async () => this.gateway.create(p));
+  }
+
+  async paymentStatus(intentId: string, correlationId: string): Promise<ProviderPaymentStatus> {
+    if (!UUID.test(intentId)) throw new Error('an intent id is a UUID');
+    return this.call(correlationId, 'paymentStatus', async () => this.gateway.status(intentId));
+  }
+
+  async cancelPayment(intentId: string, correlationId: string): Promise<ProviderPaymentStatus> {
+    if (!UUID.test(intentId)) throw new Error('an intent id is a UUID');
+    return this.call(correlationId, 'cancelPayment', async () => this.gateway.cancel(intentId));
   }
 
   async refund(r: Refund): Promise<{ providerRefundRef: string }> {

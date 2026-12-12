@@ -207,3 +207,25 @@ spec:
           annotations:
             summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} sent signed events for payments this cell does not know: check the provider's configuration (another cell's secret or account)."
             runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentAttemptCheckRefused
+          # P8-AC1: asked about an earlier attempt before a new one, the provider answered something that contradicts
+          # CIVORA's record (another amount, an unknown payment). The fee is blocked (409 payment-under-review) until a person resolves it.
+          expr: sum by (namespace, provider, outcome) (increase(civora_payment_attempt_checks_total{outcome=~"amount-mismatch|unknown-intent"}[15m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "Asked about an earlier payment attempt, the provider {{ $labels.provider }} in {{ $labels.namespace }} answered {{ $labels.outcome }}: the fee cannot be paid again until a person checks it with the provider."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentAttemptDuplicateCharge
+          # A second charge found when CIVORA asked the provider (an attempt's page paid before it could be closed): owed back.
+          expr: sum by (namespace, provider) (increase(civora_payment_attempt_checks_total{outcome="duplicate-payment"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "Closing an attempt at {{ $labels.provider }} in {{ $labels.namespace }} found it already paid while the fee was paid by another: marked duplicate, the money is owed back to the citizen."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"
+        - alert: CivoraPaymentProviderNotAnswering
+          # The provider did not answer about earlier attempts (or did not close them): new attempts of those fees are refused (503).
+          expr: sum by (namespace, provider) (increase(civora_payment_attempt_checks_total{outcome="unavailable"}[15m])) > 3
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} did not answer or close earlier attempts more than 3 times in 15 minutes: citizens cannot start a new payment of those fees."
+            runbook: "docs/phase-8/01-payments-design.md §4.1"

@@ -24,7 +24,7 @@ const failure = async (p: Promise<unknown>): Promise<{ code: string; hint?: stri
 };
 const digest = (caseId: string, fee: string) => createHash('sha256').update(`${caseId}\n${fee}`).digest('hex');
 
-describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let dbName: string;
   let appUrl = '';
   let app: Client;
@@ -141,16 +141,22 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     assert.equal((await create(citizen, caseId, randomUUID(), { fee: 'OTHER-FEE' })).created, true);
   });
 
-  it('an open payment past its expiry is marked expired when the next one starts, with an event and an outbox entry', async () => {
+  it('an open payment past its expiry is not replaced on CIVORA\'s clock alone (P8004); once the provider says it expired, the next one starts', async () => {
     const caseId = randomUUID();
     const old = await create(citizen, caseId, randomUUID(), { ttl: 60 });
     await owner.query("update payments.payment_intent set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' where id = $1", [old.id]);
+    // Week 2 (migration 1766880000000): the earlier attempt's id, for the API to ask the provider; for any payer.
+    assert.deepEqual(await failure(create(citizen, caseId, randomUUID())), { code: 'P8004', hint: old.id });
+    assert.deepEqual(await failure(create(other, caseId, randomUUID())), { code: 'P8004', hint: old.id });
+    assert.equal((await intent(old.id)).state, 'created');
+    await as(app, { person: '' }, 'select * from payments.apply_provider_status($1, $2, $3, $4, $5, $6)', ['simulated-card', old.id, null, 'none', null, null]);
     const next = await create(citizen, caseId, randomUUID());
     assert.equal(next.created, true);
     assert.equal((await intent(old.id)).state, 'expired');
     assert.equal((await intent(next.id)).state, 'created');
-    const kinds = (await owner.query('select kind, source, actor_id from payments.payment_event where intent_id = $1 order by seq', [old.id])).rows;
-    assert.deepEqual(kinds, [{ kind: 'created', source: 'api', actor_id: citizen.person }, { kind: 'expired', source: 'system', actor_id: null }]);
+    const kinds = (await owner.query('select kind, source, actor_id, provider from payments.payment_event where intent_id = $1 order by seq', [old.id])).rows;
+    assert.deepEqual(kinds, [{ kind: 'created', source: 'api', actor_id: citizen.person, provider: null },
+      { kind: 'expired', source: 'reconciliation', actor_id: null, provider: 'simulated-card' }]);
     const out = (await owner.query("select event_type from payments.outbox where intent_id = $1 order by seq", [old.id])).rows.map((r) => r.event_type);
     assert.deepEqual(out, ['payment.created', 'payment.expired']);
   });
@@ -252,10 +258,17 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     assert.equal((await app.query('select payments.outbox_published($1::bigint[]) as n', [[claimed[0].id]])).rows[0].n, 0);
   });
 
-  // --- Week 2: the provider's events and the state machine (migration 1766793600000; P8-A3, P8-A4, P8-SEC3, P8-T2) ---
+  // --- Week 2: the provider's events and the state machine (migrations 1766793600000 and 1766880000000; P8-A3, P8-A4, P8-SEC3, P8-T2, P8-AC1) ---
   const PROVIDER: Who = { person: '' };
   const SET_REDIRECT = 'select version, state from payments.set_redirect($1, $2, $3)';
   const APPLY = 'select outcome, intent, intent_state from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)';
+  const STATUS = 'select outcome, intent, intent_state, cancelled from payments.apply_provider_status($1, $2, $3, $4, $5, $6)';
+  type Answer = { state: string; ref?: string | null; amount?: number | null; currency?: string | null; provider?: string };
+  const statusArgs = (id: string, a: Answer) => [a.provider ?? 'simulated-card', id, a.ref ?? null, a.state,
+    a.amount !== undefined ? a.amount : a.state === 'charged' ? 2500 : null, a.currency !== undefined ? a.currency : a.state === 'charged' ? 'TND' : null];
+  /** The provider's final answer about an attempt, as the API applies it (docs/phase-8/01 §2.3). */
+  const answer = async (id: string, a: Answer, who: Who = PROVIDER) =>
+    (await as(app, who, STATUS, statusArgs(id, a))).rows[0] as { outcome: string; intent: string | null; intent_state: string | null; cancelled: string[] };
   const evt = () => `evt_${randomUUID().replace(/-/g, '')}`;
   const payRef = () => `pay_${randomUUID().replace(/-/g, '')}`;
   type Ev = { kind?: string; event?: string; amount?: number; currency?: string; provider?: string; ref?: string };
@@ -330,9 +343,14 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     const caseId = randomUUID();
     const a = await atProvider(caseId);
     await expire(a.id);
+    // The provider said a's page had expired before b started; its success arrives anyway (it contradicts that answer).
+    assert.equal((await answer(a.id, { state: 'expired', ref: a.ref })).outcome, 'applied');
     const b = await atProvider(caseId);
     assert.equal((await intent(a.id)).state, 'expired');
-    assert.deepEqual(await apply(a.id, a.ref), { outcome: 'applied', intent: a.id, intent_state: 'succeeded' });
+    const applied = (await as(app, PROVIDER, 'select outcome, intent, intent_state, cancelled from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)',
+      applyArgs(a.id, a.ref))).rows[0];
+    // b is closed here, and its id returned so that the API closes its page at the provider too.
+    assert.deepEqual(applied, { outcome: 'applied', intent: a.id, intent_state: 'succeeded', cancelled: [b.id] });
     assert.equal((await intent(b.id)).state, 'cancelled');
     assert.deepEqual((await history(b.id)).at(-1), { kind: 'cancelled', source: 'system', state: 'cancelled', hasEvent: false, amount: 2500 });
     assert.deepEqual((await outbox(b.id)).at(-1), 'payment.cancelled');
@@ -346,10 +364,12 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     const p = await atProvider();
     assert.deepEqual(await apply(p.id, p.ref, { kind: 'payment.failed' }), { outcome: 'applied', intent: p.id, intent_state: 'failed' });
     assert.deepEqual(await outbox(p.id), ['payment.created', 'payment.sent-to-provider', 'payment.failed']);
-    // Failed: a new attempt of the fee may start.
+    // Declined, but the provider's page may still take another try: a new attempt waits for the provider's answer.
+    assert.deepEqual(await failure(create(citizen, p.caseId, randomUUID())), { code: 'P8004', hint: p.id });
+    assert.deepEqual(await answer(p.id, { state: 'cancelled', ref: p.ref }), { outcome: 'applied', intent: p.id, intent_state: 'cancelled', cancelled: [] });
     const again = await create(citizen, p.caseId, randomUUID());
     assert.equal(again.created, true);
-    // The same payment approved after its decline: the success still applies, and closes the new attempt.
+    // The same payment approved after its decline anyway: the success still applies, and closes the new attempt.
     assert.equal((await apply(p.id, p.ref)).outcome, 'applied');
     assert.equal((await intent(again.id)).state, 'cancelled');
     // Reordered: the success arrives first, the earlier decline afterwards changes nothing.
@@ -359,6 +379,7 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     // A failure on an expired attempt changes nothing either.
     const r = await atProvider();
     await expire(r.id);
+    await answer(r.id, { state: 'expired', ref: r.ref });
     await create(citizen, r.caseId, randomUUID());
     assert.equal((await apply(r.id, r.ref, { kind: 'payment.failed' })).outcome, 'no-change');
     assert.equal((await intent(r.id)).state, 'expired');
@@ -382,6 +403,7 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     const caseId = randomUUID();
     const a = await atProvider(caseId);
     await expire(a.id);
+    await answer(a.id, { state: 'expired', ref: a.ref });
     const b = await atProvider(caseId);
     const clients = await connect(2);
     try {
@@ -407,5 +429,69 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { ski
     // The application role cannot write a state or an event directly.
     assert.equal((await failure(app.query("update payments.payment_intent set state = 'succeeded' where id = $1", [p.id]))).code, '42501');
     assert.equal((await failure(owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = $2 where id = $1", [p.id, p.ref]))).code, '23514');
+  });
+
+  it('week 2 (P8-AC1): the provider says an unsettled attempt was charged: it succeeds (source reconciliation) and the fee is paid', async () => {
+    const p = await atProvider();
+    await expire(p.id);
+    assert.deepEqual(await failure(create(citizen, p.caseId, randomUUID())), { code: 'P8004', hint: p.id });
+    assert.deepEqual(await answer(p.id, { state: 'charged', ref: p.ref }), { outcome: 'applied', intent: p.id, intent_state: 'succeeded', cancelled: [] });
+    assert.ok((await intent(p.id)).paid_at instanceof Date);
+    assert.deepEqual((await history(p.id)).at(-1), { kind: 'succeeded', source: 'reconciliation', state: 'succeeded', hasEvent: false, amount: 2500 });
+    assert.equal((await outbox(p.id)).at(-1), 'payment.succeeded');
+    assert.equal((await failure(create(citizen, p.caseId, randomUUID()))).code, 'P8002');
+    // Asked again, or its webhook arriving afterwards: nothing changes; a status read is not recorded.
+    const events = (await history(p.id)).length;
+    assert.equal((await answer(p.id, { state: 'charged', ref: p.ref })).outcome, 'no-change');
+    assert.equal((await answer(p.id, { state: 'expired', ref: p.ref })).outcome, 'no-change');
+    assert.equal((await history(p.id)).length, events);
+    assert.equal((await apply(p.id, p.ref)).outcome, 'no-change');
+  });
+
+  it('week 2 (P8-AC1): a payment recorded at the provider whose answer was lost is found by its intent id; its reference is taken from the answer', async () => {
+    const i = await create(citizen, randomUUID(), randomUUID());
+    await expire(i.id);
+    const ref = payRef();
+    assert.equal((await answer(i.id, { state: 'charged', ref })).outcome, 'applied');
+    assert.equal((await intent(i.id)).provider_ref, ref);
+  });
+
+  it('week 2 (P8-AC1): an answer that contradicts CIVORA\'s record is refused, and the fee stays blocked for a person to resolve', async () => {
+    const p = await atProvider();
+    const q = await atProvider();
+    await expire(p.id);
+    // Charged with another amount: recorded (reconciliation) and alerted on; the attempt stays unsettled.
+    assert.deepEqual(await answer(p.id, { state: 'charged', ref: p.ref, amount: 2400 }), { outcome: 'amount-mismatch', intent: p.id, intent_state: 'pending', cancelled: [] });
+    const last = (await owner.query('select kind, source, amount::int, provider_event_id from payments.payment_event where intent_id = $1 order by seq desc limit 1', [p.id])).rows[0];
+    assert.deepEqual(last, { kind: 'amount-mismatch', source: 'reconciliation', amount: 2400, provider_event_id: null });
+    assert.equal((await owner.query("select payload from payments.outbox where intent_id = $1 and event_type = 'payment.amount-mismatch'", [p.id])).rows[0].payload.reportedAmount, 2400);
+    assert.equal((await failure(create(citizen, p.caseId, randomUUID()))).code, 'P8004');
+    // No payment at the provider, for an intent it gave a reference to; another reference; another payment's reference; another provider.
+    assert.equal((await answer(p.id, { state: 'none' })).outcome, 'unknown-intent');
+    assert.equal((await answer(p.id, { state: 'expired', ref: payRef() })).outcome, 'unknown-intent');
+    const fresh = await create(citizen, randomUUID(), randomUUID());
+    assert.equal((await answer(fresh.id, { state: 'charged', ref: q.ref })).outcome, 'unknown-intent');
+    assert.equal((await answer(p.id, { state: 'expired', ref: p.ref, provider: 'other-psp' })).outcome, 'unknown-intent');
+    assert.equal((await answer(randomUUID(), { state: 'none' })).outcome, 'unknown-intent');
+    assert.equal((await intent(p.id)).state, 'pending');
+    assert.equal((await intent(fresh.id)).provider_ref, null);
+  });
+
+  it('week 2 (P8-AC1): only a final answer, only for the system; at most one unsettled attempt per fee even for the owner', async () => {
+    const p = await atProvider();
+    assert.equal((await failure(answer(p.id, { state: 'expired', ref: p.ref }, citizen))).code, '42501');
+    assert.equal((await failure(answer(p.id, { state: 'expired', ref: p.ref }, staff))).code, '42501');
+    for (const bad of [{ state: 'awaiting', ref: p.ref }, { state: 'declined', ref: p.ref }, { state: 'charged', ref: p.ref, amount: null },
+      { state: 'charged', ref: null }, { state: 'charged', ref: p.ref, currency: 'tnd' }, { state: 'charged', ref: p.ref, amount: 0 },
+      { state: 'none', ref: p.ref }, { state: 'expired', ref: p.ref, amount: 2500 }, { state: 'expired', ref: '4111111111111111' }]) {
+      assert.equal((await failure(answer(p.id, bad))).code, '22023', JSON.stringify(bad));
+    }
+    assert.equal((await failure(app.query('select payments.settle_success(i, null, now(), \'provider\', \'x\', null, 1, \'TND\', null) from payments.payment_intent i where id = $1', [p.id]))).code, '42501');
+    assert.equal((await intent(p.id)).state, 'pending');
+    // A declined attempt and a new one of the same fee cannot both be unsettled, whoever writes them.
+    await owner.query("update payments.payment_intent set state = 'failed' where id = $1", [p.id]);
+    const r = await create(citizen, randomUUID(), randomUUID());
+    const twice = await failure(owner.query('update payments.payment_intent set case_id = $2 where id = $1', [r.id, p.caseId]));
+    assert.equal(twice.code, '23505');
   });
 });
