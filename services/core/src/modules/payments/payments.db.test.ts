@@ -6,9 +6,10 @@ import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 
 /**
- * Phase 8 week 1: the payments schema (P8-DB1, P8-DB2) as the least-privilege application role. Idempotency keys per
+ * Phase 8 weeks 1 and 2: the payments schema (P8-DB1, P8-DB2) as the least-privilege application role. Idempotency keys per
  * payer, one open attempt and at most one success per fee (P8-AC1) under concurrent requests, expiry, the provider's
- * redirect, row-level security, append-only history and the outbox. Synthetic data only; no provider is called here.
+ * redirect, row-level security, append-only history and the outbox; the provider's events and the state machine (week 2).
+ * Synthetic data only; no provider is called here.
  * Runs only with TEST_DATABASE_URL.
  */
 const adminUrl = process.env.TEST_DATABASE_URL;
@@ -23,7 +24,7 @@ const failure = async (p: Promise<unknown>): Promise<{ code: string; hint?: stri
 };
 const digest = (caseId: string, fee: string) => createHash('sha256').update(`${caseId}\n${fee}`).digest('hex');
 
-describe('payments schema (Phase 8 week 1, P8-DB1, P8-DB2)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let dbName: string;
   let appUrl = '';
   let app: Client;
@@ -174,13 +175,13 @@ describe('payments schema (Phase 8 week 1, P8-DB1, P8-DB2)', { skip: !adminUrl &
   it('at most one successful payment per case and fee (P8-AC1): a paid fee refuses a new attempt, and the index refuses a second success', async () => {
     const caseId = randomUUID();
     const a = await create(citizen, caseId, randomUUID());
-    await owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_a' where id = $1", [a.id]);
+    await owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_a', paid_at = now() where id = $1", [a.id]);
     assert.equal((await failure(create(citizen, caseId, randomUUID()))).code, 'P8002');
     // Even written directly by the owner, a second success of the same fee is refused by the database.
-    await owner.query("update payments.payment_intent set state = 'expired' where id = $1", [a.id]);
+    await owner.query("update payments.payment_intent set state = 'expired', paid_at = null where id = $1", [a.id]);
     const b = await create(citizen, caseId, randomUUID());
-    await owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_a' where id = $1", [a.id]);
-    const twice = await failure(owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_b' where id = $1", [b.id]));
+    await owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_a', paid_at = now() where id = $1", [a.id]);
+    const twice = await failure(owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = 'pay_b', paid_at = now() where id = $1", [b.id]));
     assert.equal(twice.code, '23505');
   });
 
@@ -249,5 +250,162 @@ describe('payments schema (Phase 8 week 1, P8-DB1, P8-DB2)', { skip: !adminUrl &
     assert.equal((await app.query('select id from payments.claim_outbox(1000, 30)')).rows.filter((r) => r.id === claimed[0].id).length, 0);
     assert.equal((await app.query('select payments.outbox_published($1::bigint[]) as n', [[claimed[0].id]])).rows[0].n, 1);
     assert.equal((await app.query('select payments.outbox_published($1::bigint[]) as n', [[claimed[0].id]])).rows[0].n, 0);
+  });
+
+  // --- Week 2: the provider's events and the state machine (migration 1766793600000; P8-A3, P8-A4, P8-SEC3, P8-T2) ---
+  const PROVIDER: Who = { person: '' };
+  const SET_REDIRECT = 'select version, state from payments.set_redirect($1, $2, $3)';
+  const APPLY = 'select outcome, intent, intent_state from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)';
+  const evt = () => `evt_${randomUUID().replace(/-/g, '')}`;
+  const payRef = () => `pay_${randomUUID().replace(/-/g, '')}`;
+  type Ev = { kind?: string; event?: string; amount?: number; currency?: string; provider?: string; ref?: string };
+  const applyArgs = (id: string, ref: string, x: Ev = {}) =>
+    [x.provider ?? 'simulated-card', x.event ?? evt(), x.kind ?? 'payment.succeeded', id, x.ref ?? ref, x.amount ?? 2500, x.currency ?? 'TND', new Date()];
+  const apply = async (id: string, ref: string, x: Ev = {}, who: Who = PROVIDER) =>
+    (await as(app, who, APPLY, applyArgs(id, ref, x))).rows[0] as { outcome: string; intent: string | null; intent_state: string | null };
+  /** An intent at the provider (pending), as after POST /v1/payment-intents. */
+  const atProvider = async (caseId = randomUUID()) => {
+    const i = await create(citizen, caseId, randomUUID());
+    const ref = payRef();
+    await as(app, citizen, SET_REDIRECT, [i.id, ref, `https://sim-psp.example.invalid/pay/${ref}`]);
+    return { id: i.id, ref, caseId };
+  };
+  const history = async (id: string) =>
+    (await owner.query('select kind, source, state, provider_event_id is not null as "hasEvent", amount::integer as amount from payments.payment_event where intent_id = $1 order by seq', [id])).rows;
+  const outbox = async (id: string) => (await owner.query('select event_type from payments.outbox where intent_id = $1 order by seq', [id])).rows.map((r) => r.event_type);
+  const expire = (id: string) => owner.query("update payments.payment_intent set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' where id = $1", [id]);
+
+  it('week 2: a verified success moves a pending intent to succeeded; the same event again changes nothing (P8-A4)', async () => {
+    const p = await atProvider();
+    const event = evt();
+    assert.deepEqual(await apply(p.id, p.ref, { event }), { outcome: 'applied', intent: p.id, intent_state: 'succeeded' });
+    const row = await intent(p.id);
+    assert.equal(row.state, 'succeeded');
+    assert.ok(row.paid_at instanceof Date);
+    assert.deepEqual(await apply(p.id, p.ref, { event }), { outcome: 'duplicate-event', intent: p.id, intent_state: 'succeeded' });
+    // The same success under another event id (the provider reports it again): recorded, nothing moves, no outbox entry.
+    assert.equal((await apply(p.id, p.ref)).outcome, 'no-change');
+    assert.deepEqual((await history(p.id)).map((e) => [e.kind, e.source, e.state, e.hasEvent]), [
+      ['created', 'api', 'created', false], ['sent-to-provider', 'api', 'pending', false],
+      ['succeeded', 'provider', 'succeeded', true], ['no-change', 'provider', 'succeeded', true]]);
+    assert.deepEqual(await outbox(p.id), ['payment.created', 'payment.sent-to-provider', 'payment.succeeded']);
+    // Paid: no new attempt of this fee.
+    assert.equal((await failure(create(citizen, p.caseId, randomUUID()))).code, 'P8002');
+  });
+
+  it('week 2: an amount or currency other than the intent\'s is recorded and refused (P8-SEC3); the intent does not move', async () => {
+    const p = await atProvider();
+    assert.deepEqual(await apply(p.id, p.ref, { amount: 1 }), { outcome: 'amount-mismatch', intent: p.id, intent_state: 'pending' });
+    assert.equal((await apply(p.id, p.ref, { currency: 'EUR' })).outcome, 'amount-mismatch');
+    assert.equal((await intent(p.id)).state, 'pending');
+    assert.equal((await intent(p.id)).paid_at, null);
+    const h = await history(p.id);
+    assert.deepEqual(h.slice(2).map((e) => [e.kind, e.state, e.amount]), [['amount-mismatch', 'pending', 1], ['amount-mismatch', 'pending', 2500]]);
+    const payloads = (await owner.query("select payload from payments.outbox where intent_id = $1 and event_type = 'payment.amount-mismatch' order by seq", [p.id])).rows;
+    assert.deepEqual(payloads.map((r) => [r.payload.amount, r.payload.reportedAmount, r.payload.reportedCurrency]), [[2500, 1, 'TND'], [2500, 2500, 'EUR']]);
+    // The right amount afterwards is applied.
+    assert.equal((await apply(p.id, p.ref)).outcome, 'applied');
+  });
+
+  it('week 2: an unknown intent, another provider or another payment\'s reference changes and records nothing', async () => {
+    const p = await atProvider();
+    const q = await atProvider();
+    const before = (await owner.query('select count(*)::int as n from payments.payment_event')).rows[0].n;
+    assert.deepEqual(await apply(randomUUID(), p.ref), { outcome: 'unknown-intent', intent: null, intent_state: null });
+    assert.equal((await apply(p.id, p.ref, { provider: 'other-psp' })).outcome, 'unknown-intent');
+    assert.equal((await apply(p.id, p.ref, { ref: q.ref })).outcome, 'unknown-intent');
+    assert.equal((await apply(p.id, p.ref, { ref: payRef() })).outcome, 'unknown-intent');
+    assert.equal((await owner.query('select count(*)::int as n from payments.payment_event')).rows[0].n, before);
+    assert.equal((await intent(p.id)).state, 'pending');
+  });
+
+  it('week 2: the provider recorded the payment but its answer was lost: the success takes the reference from the event', async () => {
+    const i = await create(citizen, randomUUID(), randomUUID());
+    const ref = payRef();
+    assert.deepEqual(await apply(i.id, ref), { outcome: 'applied', intent: i.id, intent_state: 'succeeded' });
+    assert.equal((await intent(i.id)).provider_ref, ref);
+  });
+
+  it('week 2: a late success on an expired attempt is accepted while the fee is unpaid, and closes the open attempt that replaced it; that one\'s own success is then a duplicate', async () => {
+    const caseId = randomUUID();
+    const a = await atProvider(caseId);
+    await expire(a.id);
+    const b = await atProvider(caseId);
+    assert.equal((await intent(a.id)).state, 'expired');
+    assert.deepEqual(await apply(a.id, a.ref), { outcome: 'applied', intent: a.id, intent_state: 'succeeded' });
+    assert.equal((await intent(b.id)).state, 'cancelled');
+    assert.deepEqual((await history(b.id)).at(-1), { kind: 'cancelled', source: 'system', state: 'cancelled', hasEvent: false, amount: 2500 });
+    assert.deepEqual((await outbox(b.id)).at(-1), 'payment.cancelled');
+    // The citizen was already on b's page and paid there too: a second charge of a paid fee, owed back (refunds: week 4).
+    assert.deepEqual(await apply(b.id, b.ref), { outcome: 'duplicate-payment', intent: b.id, intent_state: 'duplicate' });
+    assert.ok((await intent(b.id)).paid_at instanceof Date);
+    assert.equal((await owner.query("select count(*)::int as n from payments.payment_intent where case_id = $1 and state = 'succeeded'", [caseId])).rows[0].n, 1);
+  });
+
+  it('week 2: a failure moves only an open attempt; a failure never undoes a success; a decline then an approval (in either order) ends succeeded', async () => {
+    const p = await atProvider();
+    assert.deepEqual(await apply(p.id, p.ref, { kind: 'payment.failed' }), { outcome: 'applied', intent: p.id, intent_state: 'failed' });
+    assert.deepEqual(await outbox(p.id), ['payment.created', 'payment.sent-to-provider', 'payment.failed']);
+    // Failed: a new attempt of the fee may start.
+    const again = await create(citizen, p.caseId, randomUUID());
+    assert.equal(again.created, true);
+    // The same payment approved after its decline: the success still applies, and closes the new attempt.
+    assert.equal((await apply(p.id, p.ref)).outcome, 'applied');
+    assert.equal((await intent(again.id)).state, 'cancelled');
+    // Reordered: the success arrives first, the earlier decline afterwards changes nothing.
+    const q = await atProvider();
+    assert.equal((await apply(q.id, q.ref)).outcome, 'applied');
+    assert.deepEqual(await apply(q.id, q.ref, { kind: 'payment.failed' }), { outcome: 'no-change', intent: q.id, intent_state: 'succeeded' });
+    // A failure on an expired attempt changes nothing either.
+    const r = await atProvider();
+    await expire(r.id);
+    await create(citizen, r.caseId, randomUUID());
+    assert.equal((await apply(r.id, r.ref, { kind: 'payment.failed' })).outcome, 'no-change');
+    assert.equal((await intent(r.id)).state, 'expired');
+  });
+
+  it('week 2: twenty concurrent deliveries of one event apply it once', async () => {
+    const p = await atProvider();
+    const event = evt();
+    const clients = await connect(20);
+    try {
+      const out = await together(clients, clients.map(() => PROVIDER), APPLY, clients.map(() => applyArgs(p.id, p.ref, { event })));
+      const outcomes = out.map((r) => (r.status === 'fulfilled' ? r.value.rows[0].outcome : `error ${(r.reason as { code?: string }).code}`)).sort();
+      assert.deepEqual(outcomes, ['applied', ...Array(19).fill('duplicate-event')]);
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+    }
+    assert.equal((await owner.query('select count(*)::int as n from payments.payment_event where intent_id = $1 and source = $2', [p.id, 'provider'])).rows[0].n, 1);
+  });
+
+  it('week 2: successes of two attempts of one fee at the same time: one succeeded, the other duplicate (P8-AC1)', async () => {
+    const caseId = randomUUID();
+    const a = await atProvider(caseId);
+    await expire(a.id);
+    const b = await atProvider(caseId);
+    const clients = await connect(2);
+    try {
+      const out = await together(clients, [PROVIDER, PROVIDER], APPLY, [applyArgs(a.id, a.ref), applyArgs(b.id, b.ref)]);
+      assert.deepEqual(out.map((r) => (r.status === 'fulfilled' ? r.value.rows[0].outcome : 'error')).sort(), ['applied', 'duplicate-payment']);
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+    }
+    const states = (await owner.query('select state from payments.payment_intent where case_id = $1 order by state', [caseId])).rows.map((r) => r.state);
+    assert.deepEqual(states, ['duplicate', 'succeeded']);
+  });
+
+  it('week 2: only for the provider; inputs are checked; a card number\'s shape is never an event id or reference (P8-SEC1)', async () => {
+    const p = await atProvider();
+    assert.equal((await failure(apply(p.id, p.ref, {}, citizen))).code, '42501');
+    assert.equal((await failure(apply(p.id, p.ref, {}, staff))).code, '42501');
+    assert.equal((await failure(apply(p.id, p.ref, { kind: 'refund.succeeded' }))).code, '22023');
+    assert.equal((await failure(apply(p.id, p.ref, { event: '4111111111111111' }))).code, '22023');
+    assert.equal((await failure(apply(p.id, p.ref, { ref: '4111111111111111' }))).code, '22023');
+    assert.equal((await failure(apply(p.id, p.ref, { amount: 0 }))).code, '22023');
+    assert.equal((await failure(apply(p.id, p.ref, { currency: 'tnd' }))).code, '22023');
+    assert.equal((await intent(p.id)).state, 'pending');
+    // The application role cannot write a state or an event directly.
+    assert.equal((await failure(app.query("update payments.payment_intent set state = 'succeeded' where id = $1", [p.id]))).code, '42501');
+    assert.equal((await failure(owner.query("update payments.payment_intent set state = 'succeeded', provider_ref = $2 where id = $1", [p.id, p.ref]))).code, '23514');
   });
 });

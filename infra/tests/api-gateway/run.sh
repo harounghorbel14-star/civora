@@ -11,6 +11,8 @@
 #   6. no version in the Server header; a request id is added for tracing; security headers present;
 #   7. credential stuffing: login submissions and token requests limited per client across accounts; Keycloak's admin
 #      API not routed; public registration limited per client (Phase 3 doc 03);
+#  10. payment providers' webhooks (Phase 8): POST without a user token reaches the core, which checks the signature;
+#      a small body limit;
 #   9. the Government Services Directory under the same origin (Phase 5 docs 03 and 06): the static pages from
 #      civora-directory (built from this core's catalogue, verified), search and the error report from the web app
 #      (a stub stands for it here: the web app has no image yet), each with its referrer policy and its limit.
@@ -99,8 +101,8 @@ check "2. rate limit per client: 20 requests per minute accepted, the next refus
 check "3. body above 1 MiB: 413 at the gateway (before rate limiting and before the application)" \
   "[ \$(head -c 1100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer $tok' --data-binary @- http://gw-apisix:9080/v1/meta/locales) = 413 ]"
 # Case documents (Phase 6 doc 03) are the one route above 1 MiB: up to 10.5 MiB, for a 10 MB file and its framing.
-check "3. every route but case documents limits bodies to 1 MiB; the global ceiling is 10.5 MiB" \
-  "python3 -c \"import yaml,sys; d=yaml.safe_load(open('$here/routes.yaml')); g=d['global_rules'][0]['plugins']['client-control']['max_body_size']; m=[x['id'] for x in d['routes'] if x['id'] != 'case-documents' and (x.get('plugins') or {}).get('client-control', {}).get('max_body_size') != 1048576]; print('ceiling:', g, 'without 1 MiB:', m); sys.exit(1 if m or g != 11010048 else 0)\""
+check "3. every route but case documents limits bodies to 1 MiB or less; the global ceiling is 10.5 MiB" \
+  "python3 -c \"import yaml,sys; d=yaml.safe_load(open('$here/routes.yaml')); g=d['global_rules'][0]['plugins']['client-control']['max_body_size']; m=[x['id'] for x in d['routes'] if x['id'] != 'case-documents' and not 0 < ((x.get('plugins') or {}).get('client-control', {}).get('max_body_size') or 0) <= 1048576]; print('ceiling:', g, 'above 1 MiB or unlimited:', m); sys.exit(1 if m or g != 11010048 else 0)\""
 check "3. a 2 MB case document passes the gateway's body limit and reaches the core (the core's problem answer, not 413)" \
   "out=\$(head -c 2100000 /dev/zero | docker run --rm -i --network $net $curl_image -s -w '\\n%{http_code}' -X POST -H 'Authorization: Bearer $tok' -H 'Content-Type: multipart/form-data; boundary=x' --data-binary @- http://gw-apisix:9080/v1/cases/00000000-0000-4000-8000-000000000000/documents); echo \"\$out\" | tail -2; c=\$(echo \"\$out\" | tail -1); [ \$c != 413 ] && [ \$c != 429 ] && echo \"\$out\" | grep -q '\"instance\":\"/v1/cases/00000000-0000-4000-8000-000000000000/documents\"'"
 check "3. a case document above 10.5 MiB: 413 at the gateway" \
@@ -134,6 +136,13 @@ check "8. every declared route is rate limited per client address (Phase 3 doc 1
   "python3 -c \"import yaml,sys; r=yaml.safe_load(open('$here/routes.yaml'))['routes']; m=[x['id'] for x in r if 'limit-count' not in (x.get('plugins') or {})]; print('without a limit:', m); sys.exit(1 if m else 0)\""
 check "7. account recovery is public but limited per client: 10 requests in 10 minutes, the 11th gets 429" \
   "n=0; for i in \$(seq 1 15); do c=\$(code -X POST -H 'content-type: application/json' --data '{}' http://gw-apisix:9080/v1/recovery); [ \$c = 429 ] && break; [ \$c = 401 ] && { echo 'token demanded'; exit 1; }; n=\$((n+1)); done; echo \"passed on: \$n\"; [ \$n = 10 ]"
+# 10. Payment providers' webhooks (Phase 8 week 2): no user token at the gateway; the core checks the provider's
+#     signature. Payments are off in this test's core, so the core answers that it has no such provider (its problem body).
+check "10. a payment webhook needs no user token: the core answers it (its problem body for an unknown provider, not the gateway's 401)" \
+  "out=\$(gw -w '\\n%{http_code}' -X POST -H 'content-type: application/json' --data '{}' http://gw-apisix:9080/v1/webhooks/payments/simulated-card); echo \"\$out\" | tail -2; [ \"\$(echo \"\$out\" | tail -1)\" = 404 ] && echo \"\$out\" | grep -q '\"instance\":\"/v1/webhooks/payments/simulated-card\"'"
+check "10. only POST is open without a token on the webhook path (GET: the API route, 401)" "[ \$(code http://gw-apisix:9080/v1/webhooks/payments/simulated-card) = 401 ]"
+check "10. a webhook body above 64 KiB: 413 at the gateway" \
+  "[ \$(head -c 70000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST --data-binary @- http://gw-apisix:9080/v1/webhooks/payments/simulated-card) = 413 ]"
 # 9. The directory under one origin (Phase 5 docs 03 and 06).
 page=$(gw -D - http://gw-apisix:9080/fr/services/ | tr -d '\r')
 check "9. the directory's index is served through the gateway in ar/fr/en, with its offices page (200)" \

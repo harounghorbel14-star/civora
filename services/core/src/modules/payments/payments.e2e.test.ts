@@ -26,7 +26,7 @@ const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: 
 const FEE = 'SYNTHETIC-FEE';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-describe('payments API, end to end (Phase 8 week 1)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -119,8 +119,19 @@ describe('payments API, end to end (Phase 8 week 1)', { skip: !adminUrl && 'TEST
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body.id as string;
   };
+  type Webhook = { body: Buffer; headers: Record<string, string> };
   const gateway = () => (app.get<PaymentProvider>(PAYMENT_PROVIDER, { strict: false }) as unknown as {
-    gateway: { failNextCreate(f: string): void; payments: Map<string, { intentId: string; amount: number }> } }).gateway;
+    gateway: { failNextCreate(f: string): void; payments: Map<string, { providerRef: string; intentId: string; amount: number }>;
+      complete(ref: string, outcome: 'approve' | 'decline', faults?: { reportedAmount?: number }): Webhook; sign(body: Buffer, at: Date): Webhook;
+      charges(): Map<string, number> } }).gateway;
+  const refOf = (intentId: string) => [...gateway().payments.values()].find((p) => p.intentId === intentId)!.providerRef;
+  /** The provider delivers a webhook: its exact bytes and headers, no user token. */
+  const deliver = async (w: Webhook, provider = 'simulated-card') => {
+    const res = await fetch(`${base}/v1/webhooks/payments/${provider}`, { method: 'POST', headers: w.headers, body: w.body });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : undefined };
+  };
+  const events = async (id: string) => (await call(`/v1/payment-intents/${id}`, t.citizen)).body.events as { kind: string; source: string; state: string }[];
 
   it('a citizen pays a fee of their open case: the amount is the pack\'s fee, never the client\'s; the provider\'s page is returned', async () => {
     const caseId = await newCase();
@@ -198,14 +209,8 @@ describe('payments API, end to end (Phase 8 week 1)', { skip: !adminUrl && 'TEST
     const id = res.find((r) => r.status === 201)!.body.id;
     assert.equal([...gateway().payments.values()].filter((p) => p.intentId === id).length, 1);
     assert.ok(res.filter((r) => r.status === 409).every((r) => r.body.code === 'payment-open' && r.headers.get('location') === `/v1/payment-intents/${id}`));
-    // Once it has succeeded (webhooks are week 2: set here by the database owner), the fee is paid: 409 fee-already-paid.
-    const owner = new Client({ connectionString: dbUrl });
-    await owner.connect();
-    try {
-      await owner.query("update payments.payment_intent set state = 'succeeded' where id = $1", [id]);
-    } finally {
-      await owner.end();
-    }
+    // Once it has succeeded (the provider's webhook), the fee is paid: 409 fee-already-paid.
+    assert.equal((await deliver(gateway().complete(refOf(id), 'approve'))).body.outcome, 'applied');
     const paid = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
     assert.equal(paid.status, 409);
     assert.equal(paid.body.code, 'fee-already-paid');
@@ -252,5 +257,132 @@ describe('payments API, end to end (Phase 8 week 1)', { skip: !adminUrl && 'TEST
       await owner.end();
     }
     assert.equal((await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID())).status, 409);
+  });
+
+  // --- Week 2: the provider's webhooks (P8-API2, P8-A3, P8-A4, P8-SEC2, P8-SEC3, P8-T2) ---
+
+  it('week 2: a signed success moves the payment to succeeded; delivered again it changes nothing; the citizen sees it paid', async () => {
+    const caseId = await newCase();
+    const r = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal(r.status, 201);
+    const w = gateway().complete(refOf(r.body.id), 'approve');
+    assert.deepEqual(await deliver(w), { status: 200, body: { received: true, outcome: 'applied' } });
+    assert.deepEqual(await deliver(w), { status: 200, body: { received: true, outcome: 'duplicate-event' } });
+    // The provider's page completed again: the same success webhook, the same event id.
+    assert.equal((await deliver(gateway().complete(refOf(r.body.id), 'approve'))).body.outcome, 'duplicate-event');
+    const i = (await call(`/v1/payment-intents/${r.body.id}`, t.citizen)).body;
+    assert.equal(i.state, 'succeeded');
+    assert.match(i.paidAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(i.redirectUrl, null);
+    assert.deepEqual(i.events.map((e: { kind: string; source: string }) => `${e.kind}/${e.source}`), ['created/api', 'sent-to-provider/api', 'succeeded/provider']);
+    assert.equal(gateway().charges().get(r.body.id), 1);
+    // The metrics carry the provider and the outcome only.
+    const metrics = await (await fetch(`${base}/metrics`)).text();
+    assert.match(metrics, /civora_payment_webhooks_total\{provider="simulated-card",outcome="applied"\} [1-9]/);
+    assert.match(metrics, /civora_payment_webhooks_total\{provider="simulated-card",outcome="duplicate-event"\} [1-9]/);
+  });
+
+  it('week 2: an altered body, a wrong or missing signature, a stale one, an unknown provider or a body that is not a webhook is refused and nothing is kept', async () => {
+    const caseId = await newCase();
+    const r = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    const ref = refOf(r.body.id);
+    const good = gateway().complete(ref, 'approve');
+    const json = JSON.parse(good.body.toString('utf8'));
+    // The body changed after signing (a lower amount): the signature no longer matches.
+    const altered = Buffer.from(JSON.stringify({ ...json, data: { ...json.data, amount: 1 } }));
+    assert.equal((await deliver({ body: altered, headers: good.headers })).status, 401);
+    assert.equal((await deliver({ body: good.body, headers: { 'content-type': 'application/json' } })).status, 401);
+    const wrong = good.headers['x-sim-signature']!.replace(/v1=[0-9a-f]/, (m) => (m.endsWith('0') ? 'v1=1' : 'v1=0'));
+    assert.equal((await deliver({ body: good.body, headers: { ...good.headers, 'x-sim-signature': wrong } })).status, 401);
+    // Signed by the provider, but ten minutes ago: outside the five-minute window (a replay).
+    assert.equal((await deliver(gateway().sign(good.body, new Date(Date.now() - 600_000)))).status, 401);
+    assert.equal((await deliver(good, 'another-psp')).status, 404);
+    // Signed, but not a webhook of this provider; or holding something shaped like a card number (P8-SEC1).
+    assert.equal((await deliver(gateway().sign(Buffer.from('{"hello":"world"}'), new Date()))).status, 400);
+    const card = Buffer.from(JSON.stringify({ ...json, note: '4111 1111 1111 1111' }));
+    assert.equal((await deliver(gateway().sign(card, new Date()))).status, 400);
+    // A refund event: not applied before refunds exist (week 4); the provider delivers it again later.
+    const refund = Buffer.from(JSON.stringify({ ...json, type: 'refund.succeeded', data: { ...json.data, refund: randomUUID() } }));
+    assert.equal((await deliver(gateway().sign(refund, new Date()))).status, 409);
+    // Not JSON at all.
+    const text = await fetch(`${base}/v1/webhooks/payments/simulated-card`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'hello' });
+    assert.equal(text.status, 400);
+    // Nothing of these was kept: the payment is still pending, its history unchanged; the real webhook still applies.
+    assert.deepEqual((await events(r.body.id)).map((e) => e.kind), ['created', 'sent-to-provider']);
+    assert.equal((await deliver(good)).body.outcome, 'applied');
+    const metrics = await (await fetch(`${base}/metrics`)).text();
+    for (const reason of ['signature', 'stale', 'malformed', 'unsupported']) {
+      assert.match(metrics, new RegExp(`civora_payment_webhooks_rejected_total\\{provider="simulated-card",reason="${reason}"\\} [1-9]`));
+    }
+    assert.match(metrics, /civora_payment_webhooks_rejected_total\{provider="unknown",reason="unknown-provider"\} [1-9]/);
+  });
+
+  it('week 2: the provider reports another amount than the payment\'s: recorded and refused, the payment stays pending (P8-SEC3)', async () => {
+    const caseId = await newCase();
+    const r = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    const w = gateway().complete(refOf(r.body.id), 'approve', { reportedAmount: 1 });
+    assert.deepEqual(await deliver(w), { status: 200, body: { received: true, outcome: 'amount-mismatch' } });
+    const i = (await call(`/v1/payment-intents/${r.body.id}`, t.citizen)).body;
+    assert.equal(i.state, 'pending');
+    assert.equal(i.paidAt, null);
+    assert.deepEqual(i.events.at(-1), { seq: 3, at: i.events.at(-1).at, kind: 'amount-mismatch', source: 'provider', state: 'pending' });
+    assert.equal((await deliver(w)).body.outcome, 'duplicate-event');
+    assert.match(await (await fetch(`${base}/metrics`)).text(), /civora_payment_webhooks_total\{provider="simulated-card",outcome="amount-mismatch"\} [1-9]/);
+  });
+
+  it('week 2: a decline fails the payment and a new attempt pays the fee; reordered events of one payment end in its success', async () => {
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'decline'))).body.outcome, 'applied');
+    assert.equal((await call(`/v1/payment-intents/${a.body.id}`, t.citizen)).body.state, 'failed');
+    const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal(b.status, 201);
+    assert.equal(b.body.state, 'pending');
+    // b is declined, then approved on the provider's page; the provider delivers the approval first.
+    const declined = gateway().complete(refOf(b.body.id), 'decline');
+    const approved = gateway().complete(refOf(b.body.id), 'approve');
+    assert.equal((await deliver(approved)).body.outcome, 'applied');
+    assert.equal((await deliver(declined)).body.outcome, 'no-change');
+    assert.equal((await call(`/v1/payment-intents/${b.body.id}`, t.citizen)).body.state, 'succeeded');
+    assert.equal((await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID())).body.code, 'fee-already-paid');
+  });
+
+  it('week 2: a late success on an expired attempt pays the fee and closes the attempt that replaced it; paying that one too is recorded as a duplicate', async () => {
+    const caseId = await newCase();
+    const a = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query("update payments.payment_intent set created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' where id = $1", [a.body.id]);
+    } finally {
+      await owner.end();
+    }
+    const b = await pay(t.citizen!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal(b.status, 201);
+    assert.equal((await call(`/v1/payment-intents/${a.body.id}`, t.citizen)).body.state, 'expired');
+    // The citizen had finished on a's page after all: the provider's success arrives late.
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'approve'))).body.outcome, 'applied');
+    const bNow = (await call(`/v1/payment-intents/${b.body.id}`, t.citizen)).body;
+    assert.equal(bNow.state, 'cancelled');
+    assert.equal(bNow.redirectUrl, null);
+    // b's page was still open in another tab and was paid too: the second charge is recorded, owed back (refunds: week 4).
+    assert.equal((await deliver(gateway().complete(refOf(b.body.id), 'approve'))).body.outcome, 'duplicate-payment');
+    const mine = (await call('/v1/me/payments', t.citizen)).body as { caseId: string; state: string }[];
+    assert.deepEqual(mine.filter((p) => p.caseId === caseId).map((p) => p.state).sort(), ['duplicate', 'succeeded']);
+  });
+
+  it('week 2: the provider recorded the payment but its answer was lost; its webhook pays the intent, and the retry with the same key answers it paid', async () => {
+    const caseId = await newCase();
+    const key = randomUUID();
+    gateway().failNextCreate('timeout-after-record');
+    assert.equal((await pay(t.citizen!, { caseId, feeCode: FEE }, key)).status, 503);
+    const pending = [...gateway().payments.values()].filter((p) => p.amount === 2500);
+    const intentId = pending.at(-1)!.intentId;
+    assert.equal((await deliver(gateway().complete(refOf(intentId), 'approve'))).body.outcome, 'applied');
+    const retry = await pay(t.citizen!, { caseId, feeCode: FEE }, key);
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.id, intentId);
+    assert.equal(retry.body.state, 'succeeded');
+    assert.equal(gateway().charges().get(intentId), 1);
   });
 });

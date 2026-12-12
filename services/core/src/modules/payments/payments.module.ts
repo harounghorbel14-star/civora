@@ -8,6 +8,7 @@ import { COUNTRY_PACK } from '../../country-config/country-config.module';
 import { CASE_REFERENCES, type CaseReferences } from '../cases/public-api';
 import { IdentityAccessModule, STEP_UP_MAX_AGE } from '../identity-access/public-api';
 import { IntegrationsModule, PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
+import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { PaymentsController } from './payments.controller';
 import { PaymentsRepository } from './payments.repository';
 import { Payments } from './payments.service';
@@ -25,7 +26,7 @@ export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
  */
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule],
-  controllers: [PaymentsController],
+  controllers: [PaymentsController, PaymentWebhooksController],
   providers: [
     {
       provide: PAYMENT_OUTBOX,

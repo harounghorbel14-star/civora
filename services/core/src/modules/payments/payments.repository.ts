@@ -35,9 +35,18 @@ function mapError(e: unknown): never {
 export interface IntentRow {
   id: string; reference: string; tenantId: string; officeId: string | null; caseId: string; caseType: string; caseTypeVersion: string;
   feeCode: string; amount: number; currency: string; payerId: string; provider: string; mode: string; providerRef: string | null;
-  redirectUrl: string | null; state: string; expiresAt: Date; version: number; createdAt: Date; updatedAt: Date;
+  redirectUrl: string | null; state: string; expiresAt: Date; paidAt: Date | null; version: number; createdAt: Date; updatedAt: Date;
 }
 export interface IntentEventRow { seq: number; at: Date; kind: string; source: string; state: string }
+
+/** What applying a provider's event did (migration 1766793600000). */
+export type WebhookOutcome = 'applied' | 'duplicate-payment' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-intent';
+
+/** A provider's payment event whose signature and time the adapter has verified. */
+export interface ProviderPaymentEvent {
+  provider: string; eventId: string; kind: 'payment.succeeded' | 'payment.failed'; intentId: string; providerRef: string;
+  amount: number; currency: string; occurredAt: Date;
+}
 
 export interface NewIntent {
   caseId: string; tenantId: string; officeId: string | null; caseType: string; caseTypeVersion: string; feeCode: string; amount: number;
@@ -46,7 +55,7 @@ export interface NewIntent {
 
 const INTENT_COLUMNS = `i.id, i.reference, i.tenant_id as "tenantId", i.office_id as "officeId", i.case_id as "caseId", i.case_type as "caseType",
   i.case_type_version as "caseTypeVersion", i.fee_code as "feeCode", i.amount::integer as amount, i.currency, i.payer_id as "payerId", i.provider, i.mode,
-  i.provider_ref as "providerRef", i.redirect_url as "redirectUrl", i.state, i.expires_at as "expiresAt", i.version,
+  i.provider_ref as "providerRef", i.redirect_url as "redirectUrl", i.state, i.expires_at as "expiresAt", i.paid_at as "paidAt", i.version,
   i.created_at as "createdAt", i.updated_at as "updatedAt"`;
 
 /**
@@ -84,6 +93,31 @@ export class PaymentsRepository {
   setRedirect(caller: Caller, id: string, providerRef: string, redirectUrl: string): Promise<{ version: number; state: string }> {
     return this.as(caller, async (c) => (await c.query<{ version: number; state: string }>(
       'select version, state from payments.set_redirect($1, $2, $3)', [id, providerRef, redirectUrl])).rows[0]!);
+  }
+
+  /**
+   * P8-A3. Applies a verified provider event, for the provider: no person and no tenant in the transaction (the
+   * function refuses a call that carries one). Two deliveries of one event that race are told apart by the unique
+   * event id: the second is a duplicate.
+   */
+  async applyProviderEvent(e: ProviderPaymentEvent): Promise<{ outcome: WebhookOutcome; intentId: string | null; state: string | null }> {
+    const c = await this.pool.connect();
+    try {
+      await c.query('begin');
+      await c.query("select set_config('app.person_id', '', true), set_config('app.tenant_id', '', true)");
+      const r = (await c.query<{ outcome: WebhookOutcome; intent: string | null; intent_state: string | null }>(
+        'select outcome, intent, intent_state from payments.apply_provider_event($1, $2, $3, $4, $5, $6, $7, $8)',
+        [e.provider, e.eventId, e.kind, e.intentId, e.providerRef, e.amount, e.currency, e.occurredAt])).rows[0]!;
+      await c.query('commit');
+      return { outcome: r.outcome, intentId: r.intent, state: r.intent_state };
+    } catch (err) {
+      await c.query('rollback').catch(() => undefined);
+      const x = err as { code?: string; constraint?: string };
+      if (x.code === '23505' && x.constraint === 'payment_event_provider_once') return { outcome: 'duplicate-event', intentId: null, state: null };
+      mapError(err);
+    } finally {
+      c.release();
+    }
   }
 
   /** The intent if the caller may read it (row-level security), with its history; null otherwise. */

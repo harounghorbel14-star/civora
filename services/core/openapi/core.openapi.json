@@ -5479,6 +5479,51 @@
         ]
       }
     },
+    "/v1/webhooks/payments/{provider}": {
+      "post": {
+        "operationId": "PaymentWebhooksController_receive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The SIMULATED provider's signature: t=<unix seconds>,v1=<HMAC-SHA-256 hex>. A real provider's adapter reads its own header",
+            "in": "header",
+            "name": "x-sim-signature",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified: { received: true, outcome }"
+          },
+          "400": {
+            "description": "Not a webhook of this provider; nothing kept"
+          },
+          "401": {
+            "description": "Signature missing or wrong, or outside the time window; nothing kept"
+          },
+          "404": {
+            "description": "No such provider in this cell"
+          },
+          "409": {
+            "description": "An event this cell does not apply yet (refunds); the provider delivers it again later"
+          }
+        },
+        "summary": "A payment provider's webhook (the provider only; no user token; P8-API2). The body is verified against the provider's signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency other than the payment's is recorded and refused. 200 for every verified event, with what was done (outcome)",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/workspace/cases/{id}:assign": {
       "post": {
         "operationId": "WorkspaceCasesController_assign",

@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
 import type { CaseReferences } from '../cases/public-api';
-import { type PaymentProvider, PaymentProviderUnavailable, PaymentRequestRejected } from '../integrations/public-api';
-import { type Caller, type IntentEventRow, type IntentRow, PaymentsError, type PaymentsRepository } from './payments.repository';
+import { type PaymentProvider, PaymentProviderUnavailable, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
+import { webhookMetrics, type WebhookRejection } from './payments.metrics';
+import { type Caller, type IntentEventRow, type IntentRow, PaymentsError, type PaymentsRepository, type WebhookOutcome } from './payments.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEE_CODE = /^[A-Z][A-Z0-9-]{1,31}$/;
@@ -23,17 +25,23 @@ export interface IntentView {
   id: string; reference: string; caseId: string; feeCode: string;
   fee: { label: Label; basis: string } | null;
   amount: number; currency: string; minorUnits: number; state: string;
-  provider: string; simulated: boolean; redirectUrl: string | null; expiresAt: string; version: number; createdAt: string; updatedAt: string;
+  provider: string; simulated: boolean; redirectUrl: string | null; expiresAt: string; paidAt: string | null; version: number;
+  createdAt: string; updatedAt: string;
   events?: { seq: number; at: string; kind: string; source: string; state: string }[];
 }
 
+/** What the webhook endpoint answers the provider. */
+export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome } | { accepted: false; reason: WebhookRejection };
+
 /**
- * Payments (Phase 8 week 1: P8-F1, P8-API1, P8-API2; docs/phase-8/01). A citizen pays a fee of their own open case on
+ * Payments (Phase 8 weeks 1 and 2: P8-F1, P8-API1, P8-API2, P8-A3; docs/phase-8/01). A citizen pays a fee of their own open case on
  * the provider's page; CIVORA keeps the intent. The amount comes from the case type's fee in the country pack, never
  * from the client (P8-SEC3). The Idempotency-Key and "one open attempt, at most one success per fee" are kept by the
  * database (migration 1766707200000). The provider is SIMULATED only (founder decision P8-DEC1 (a)).
  */
 export class Payments {
+  private readonly log = new Logger('Payments');
+
   constructor(
     private readonly repo: PaymentsRepository,
     private readonly pack: LoadedPack,
@@ -51,7 +59,7 @@ export class Payments {
       amount: Number(i.amount), currency: i.currency, minorUnits: this.pack.pack.currency.minorUnits, state: i.state,
       provider: i.provider, simulated: i.mode === 'simulated',
       redirectUrl: i.state === 'pending' && i.expiresAt.getTime() > Date.now() ? i.redirectUrl : null,
-      expiresAt: i.expiresAt.toISOString(), version: i.version, createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString(),
+      expiresAt: i.expiresAt.toISOString(), paidAt: i.paidAt ? i.paidAt.toISOString() : null, version: i.version, createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString(),
       ...(events ? { events: events.map((e) => ({ seq: e.seq, at: e.at.toISOString(), kind: e.kind, source: e.source, state: e.state })) } : {}),
     };
   }
@@ -100,7 +108,15 @@ export class Payments {
         if (e instanceof PaymentRequestRejected) throw new PaymentsError('provider-refused', 'the payment provider refused the payment');
         throw e;
       }
-      await this.repo.setRedirect(caller, i.id, sent.providerRef, sent.redirectUrl);
+      try {
+        await this.repo.setRedirect(caller, i.id, sent.providerRef, sent.redirectUrl);
+      } catch (e) {
+        // The provider's webhook can arrive first (a payment recorded before its answer was lost): the intent has moved
+        // on, and is answered as it now is.
+        if (!(e instanceof PaymentsError && e.kind === 'conflict')) throw e;
+        const now = await this.repo.intent(caller, id);
+        if (!now || now.intent.state === 'created') throw e;
+      }
       found = await this.repo.intent(caller, id);
       if (!found) throw new PaymentsError('not-found', 'payment not found');
     }
@@ -113,6 +129,39 @@ export class Payments {
     const found = await this.repo.intent(caller, id);
     if (!found) throw new PaymentsError('not-found', 'payment not found');
     return this.view(found.intent, found.events);
+  }
+
+  /**
+   * P8-A3, P8-SEC2, P8-SEC3. A provider's webhook, for the provider (no user). The provider's adapter checks the
+   * signature over the raw body and the time window before anything in it is read; a refused webhook is counted and
+   * nothing of it is kept. A verified payment event is applied in one transaction (migration 1766793600000): its event id
+   * kept once, its amount and currency checked against the intent. Refund events are week 4.
+   */
+  async webhook(providerId: string, rawBody: Buffer | undefined, headers: Record<string, string | undefined>, now = new Date()): Promise<WebhookAnswer> {
+    if (providerId !== this.provider.id) return this.refuse('unknown', 'unknown-provider');
+    const provider = this.provider.id;
+    if (!rawBody) return this.refuse(provider, 'malformed');
+    let event;
+    try {
+      event = this.provider.verifyWebhook(rawBody, headers, now);
+    } catch (e) {
+      if (e instanceof WebhookRejected) return this.refuse(provider, e.reason);
+      throw e;
+    }
+    if (event.kind !== 'payment.succeeded' && event.kind !== 'payment.failed') return this.refuse(provider, 'unsupported');
+    const r = await this.repo.applyProviderEvent({ provider, eventId: event.eventId, kind: event.kind, intentId: event.intentId,
+      providerRef: event.providerRef, amount: event.amount, currency: event.currency, occurredAt: event.occurredAt });
+    webhookMetrics.accepted(provider, r.outcome);
+    // References only: never the body, a header or an amount reported by the provider.
+    if (r.outcome === 'amount-mismatch' || r.outcome === 'duplicate-payment' || r.outcome === 'unknown-intent') {
+      this.log.warn(`payment webhook ${r.outcome}: provider ${provider}, event ${event.eventId}, intent ${r.intentId ?? 'none'}`);
+    }
+    return { accepted: true, outcome: r.outcome };
+  }
+
+  private refuse(provider: string, reason: WebhookRejection): WebhookAnswer {
+    webhookMetrics.rejected(provider, reason);
+    return { accepted: false, reason };
   }
 
   /** The caller's payments, newest first. */
