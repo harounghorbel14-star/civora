@@ -277,8 +277,31 @@ def violations(r, profile="dev", live=False, require_approved_keys=False):
                     v.append(f"{c.get('clientId')}: pairwise subject without a salt (run apply-realm-policy.py)")
             if ((c.get("clientId"), profile) in WEB_CLIENTS or (c.get("clientId"), profile) in HEALTH_CLIENTS) and not c.get("attributes", {}).get("jwks.string"):
                 v.append(f"{c.get('clientId')}: no public key for its client assertions (run apply-realm-policy.py --web-client-jwks)")
+    v += _too_long(r)
     v += [f"flow step {x}: unknown authenticator, add it to the checker before use" for x in sorted(UNKNOWN)]
     return v
+
+
+# Keycloak stores these names and descriptions in VARCHAR(255) columns: a longer one fails the whole realm import, and a
+# server started with --import-realm stops (PR #48, the finance role). Checked here so it fails before a server runs.
+KEYCLOAK_TEXT_LIMIT = 255
+
+
+def _too_long(r):
+    roles = r.get("roles") or {}
+    groups = [("realm role", roles.get("realm") or [])]
+    groups += [(f"role of client {c}", rs or []) for c, rs in (roles.get("client") or {}).items()]
+    groups += [("client", r.get("clients") or []), ("client scope", r.get("clientScopes") or []),
+               ("flow", r.get("authenticationFlows") or [])]
+    out = []
+    for kind, items in groups:
+        for x in items:
+            for key in ("name", "description"):
+                s = x.get(key)
+                if isinstance(s, str) and len(s) > KEYCLOAK_TEXT_LIMIT:
+                    who = (x.get("clientId") or x.get("alias") or x.get("name") or "?")[:60]
+                    out.append(f"{kind} {who}: {key} is {len(s)} characters; Keycloak stores at most {KEYCLOAK_TEXT_LIMIT} and refuses the import")
+    return out
 
 
 CONTEXT_WORDS = [w.strip() for w in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "keycloak", "password-deny-list",
@@ -597,6 +620,8 @@ def mutations(profile, live=False, approved=False):
         "password in file": lambda r: r.setdefault("users", [{}])[0].setdefault("credentials", []).append({"type": "password", "value": "x"}),
         "built-in direct-grant flow": lambda r: r.update(directGrantFlow="direct grant"),
         "offline tokens by default": _grant_offline_by_default,
+        "role description too long to import": lambda r: r.setdefault("roles", {}).setdefault("realm", []).append(
+            {"name": "too-long", "description": "x" * (KEYCLOAK_TEXT_LIMIT + 1)}),
     }
     if profile in ("citizens", "staff"):
         if profile == "citizens":

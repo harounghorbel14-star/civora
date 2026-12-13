@@ -329,7 +329,7 @@
       },
       {
         "name": "finance",
-        "description": "Finance staff of one institution (Phase 8, P8-D4): read its reconciliation with the payment provider's settlement and reconcile a day again (Cedar reconciliation:view, reconciliation:run). No access to cases or their payments; a recent sign-in to run (checked by the core)"
+        "description": "Finance staff of one institution (Phase 8, P8-D4): read its reconciliation with the payment provider and run a day again (Cedar reconciliation:view, reconciliation:run). No access to cases or their payments; running needs a recent sign-in"
       },
       {
         "name": "default-roles-civora-staff",
