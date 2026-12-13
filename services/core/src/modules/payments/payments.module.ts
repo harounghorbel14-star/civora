@@ -1,4 +1,4 @@
-import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Logger, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { LoadedPack } from '@civora/country-packs';
 import type { PolicyEngine } from '@civora/policies';
@@ -13,7 +13,8 @@ import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { PaymentsController } from './payments.controller';
 import { PaymentsRepository } from './payments.repository';
 import { Payments } from './payments.service';
-import { PAYMENT_OUTBOX, PAYMENTS } from './tokens';
+import type { ReceiptClaims } from './receipt-claims';
+import { PAYMENT_OUTBOX, PAYMENTS, RECEIPT_CLAIMS } from './tokens';
 
 /** Payments need a sign-in within the last five minutes (docs/phase-8/01 §3). */
 export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
@@ -34,6 +35,23 @@ export function paymentsReturnBase(value: string | undefined, environment: AppCo
   const local = (environment === 'dev' || environment === 'test') && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s]*$/.test(base);
   if (!/^https:\/\/[^\s]+$/.test(base) && !local) throw new Error('PAYMENTS_RETURN_URL must be an https URL (http only to localhost in dev and test)');
   return base;
+}
+
+/**
+ * Week 4 (P8-F3): refunds above this many minor units need a second member of staff (PAYMENTS_REFUND_APPROVAL_ABOVE).
+ * PROPOSED DEFAULT 0, so every refund needs a second person, until the founder answers Q8-5.
+ */
+export function refundApprovalAbove(value: string | undefined): number {
+  if (value === undefined || value === '') return 0;
+  if (!/^\d{1,8}$/.test(value)) throw new Error('PAYMENTS_REFUND_APPROVAL_ABOVE must be a whole number of minor units (0 to 99999999)');
+  return Number(value);
+}
+
+/** How often approved refunds whose sending failed are sent again (PAYMENTS_REFUND_RETRY_SECONDS, 15 to 3600; default 60). */
+export function refundRetrySeconds(value: string | undefined): number {
+  const n = value === undefined || value === '' ? 60 : Number(value);
+  if (!Number.isInteger(n) || n < 15 || n > 3600) throw new Error('PAYMENTS_REFUND_RETRY_SECONDS must be a whole number from 15 to 3600');
+  return n;
 }
 
 @Module({
@@ -62,16 +80,37 @@ export function paymentsReturnBase(value: string | undefined, environment: AppCo
         };
         const returnBase = paymentsReturnBase(process.env.PAYMENTS_RETURN_URL, cfg.environment);
         return new Payments(new PaymentsRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'payments')),
-          pack, provider, cases, returnBase, policy);
+          pack, provider, cases, returnBase, policy, refundApprovalAbove(process.env.PAYMENTS_REFUND_APPROVAL_ABOVE));
       },
     },
+    {
+      // Week 4 (P8-F2): a receipt's claims for the wallet's receipt credential, through the public API (receipt-claims.ts).
+      provide: RECEIPT_CLAIMS,
+      inject: [PAYMENTS],
+      useFactory: (payments: Payments | null): ReceiptClaims | null =>
+        payments ? { claimsFor: (personId, receiptId) => payments.receiptClaims(personId, receiptId) } : null,
+    },
   ],
-  exports: [PAYMENT_OUTBOX],
+  exports: [PAYMENT_OUTBOX, RECEIPT_CLAIMS],
 })
-export class PaymentsModule implements OnApplicationShutdown {
+export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly log = new Logger('PaymentsModule');
+  private timer: NodeJS.Timeout | null = null;
+
   constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
 
+  /** Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id. */
+  onApplicationBootstrap(): void {
+    if (!this.payments) return;
+    const payments = this.payments;
+    this.timer = setInterval(() => {
+      void payments.sendApprovedRefunds().catch((e: unknown) => this.log.warn(`refund sending round failed: ${e instanceof Error ? e.name : 'error'}`));
+    }, refundRetrySeconds(process.env.PAYMENTS_REFUND_RETRY_SECONDS) * 1000);
+    this.timer.unref();
+  }
+
   async onApplicationShutdown(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
     await this.payments?.close();
     await this.outbox?.close();
   }

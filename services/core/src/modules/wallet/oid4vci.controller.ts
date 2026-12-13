@@ -7,6 +7,8 @@ import { ISSUANCE } from './tokens';
 
 class OfferRequest {
   @ApiProperty({ example: 'residence-certificate-1', description: 'credential_configuration_id from the issuer metadata' }) credential_configuration_id!: string;
+  @ApiProperty({ required: false, format: 'uuid', description: 'For a payment receipt credential (payment-receipt-1): the id of one of your receipts. Not allowed for other credentials' })
+  subject_ref?: string;
 }
 class OfferResponse {
   @ApiProperty({ description: 'OpenID4VCI credential offer (by value). Holds the pre-authorised code; no personal data' }) credential_offer!: Record<string, unknown>;
@@ -76,7 +78,8 @@ export class CredentialOffersController {
     if (!this.issuance) return unavailable(res);
     await respond(res, async () => {
       if (typeof body?.credential_configuration_id !== 'string') throw new OAuthError(400, 'invalid_request', 'credential_configuration_id is required');
-      const o = await this.issuance!.createOffer(slug, body.credential_configuration_id, req.identity!.personId);
+      if (body.subject_ref !== undefined && typeof body.subject_ref !== 'string') throw new OAuthError(400, 'invalid_request', 'subject_ref must be a string');
+      const o = await this.issuance!.createOffer(slug, body.credential_configuration_id, req.identity!.personId, body.subject_ref);
       return { credential_offer: o.credentialOffer, offer_uri: o.offerUri, tx_code: o.txCode, expires_at: o.expiresAt.toISOString() };
     }, 201);
   }

@@ -235,7 +235,7 @@ describe('Cedar policies (ADR-006)', () => {
       assert.equal(d.allowed, expected, `${who} ${JSON.stringify(c)}`);
       assert.deepEqual(d.errors, []);
     }
-    assert.equal(engine.paymentDecision({ action: 'payment:refund' as PaymentAction, staff: staff.supervisor, case: kase }).allowed, false, 'unknown action');
+    assert.equal(engine.paymentDecision({ action: 'payment:pay' as PaymentAction, staff: staff.supervisor, case: kase }).allowed, false, 'unknown action');
     // The other Workspace actions do not reach a case's payments.
     assert.equal(engine.appointmentDecision({ action: 'appointment:view', staff: staff.southOfficer, resource: kase }).allowed, false);
     // Negative control: without FWP1, a mistaken permit lets another institution's staff in.
@@ -245,6 +245,45 @@ describe('Cedar policies (ADR-006)', () => {
     assert.equal(guarded.paymentDecision({ action: 'payment:view', staff: staff.otherTenant, case: kase }).allowed, false, 'FWP1 holds');
     const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP1-payment-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
     assert.equal(weak.paymentDecision({ action: 'payment:view', staff: staff.otherTenant, case: kase }).allowed, true, 'the control flips without FWP1');
+  });
+
+  it('refunds (Phase 8 week 4, P8-F3; proposed defaults pending Q8-5): supervisors of the office ask; another one approves', () => {
+    const T = 'tenant-a';
+    const north = 'office-north';
+    const staff = {
+      officer: { id: 'p-officer', tenant: T, memberOf: [north], supervises: [], actors: ['officer'] },
+      supervisor: { id: 'p-sup', tenant: T, memberOf: [], supervises: [north], actors: ['supervisor'] },
+      second: { id: 'p-sup-2', tenant: T, memberOf: [north], supervises: [north], actors: ['supervisor'] },
+      // Supervisor by role but of no office of this case; and a supervisor of another institution.
+      elsewhere: { id: 'p-sup-south', tenant: T, memberOf: [], supervises: ['office-south'], actors: ['supervisor'] },
+      otherTenant: { id: 'p-b', tenant: 'tenant-b', memberOf: [north], supervises: [north], actors: ['officer', 'supervisor'] },
+      // Supervises the office in the unit tree, without the supervisor role.
+      noRole: { id: 'p-norole', tenant: T, memberOf: [north], supervises: [north], actors: ['officer'] },
+    };
+    const kase = { id: 'c1', tenant: T, office: north, officeTenant: T };
+    const ask = (who: keyof typeof staff) => engine.paymentDecision({ action: 'payment:refund', staff: staff[who], case: kase });
+    assert.equal(ask('supervisor').allowed, true);
+    assert.equal(ask('second').allowed, true);
+    for (const who of ['officer', 'elsewhere', 'otherTenant', 'noRole'] as const) assert.equal(ask(who).allowed, false, who);
+    const approve = (who: keyof typeof staff, requestedBy: string, c = kase) =>
+      engine.paymentDecision({ action: 'payment:refund-approve', staff: staff[who], case: c, requestedBy });
+    assert.equal(approve('second', 'p-sup').allowed, true, 'another supervisor of the office');
+    assert.deepEqual(approve('second', 'p-sup').errors, []);
+    assert.equal(approve('supervisor', 'p-sup').allowed, false, 'FWP2: not one\'s own refund');
+    assert.equal(approve('supervisor', 'p-sup-2').allowed, true, 'the same supervisor approves another\'s refund');
+    assert.equal(approve('officer', 'p-sup').allowed, false);
+    assert.equal(approve('elsewhere', 'p-sup').allowed, false);
+    assert.equal(approve('otherTenant', 'p-sup').allowed, false);
+    assert.equal(approve('second', 'p-sup', { ...kase, officeTenant: 'tenant-b' }).allowed, false, 'FWP1 holds for refunds');
+    // The requester is given for an approval, and only for it.
+    assert.equal(engine.paymentDecision({ action: 'payment:refund-approve', staff: staff.second, case: kase }).allowed, false);
+    assert.equal(engine.paymentDecision({ action: 'payment:refund', staff: staff.supervisor, case: kase, requestedBy: 'p-sup' }).allowed, false);
+    assert.equal(engine.paymentDecision({ action: 'payment:view', staff: staff.supervisor, case: kase, requestedBy: 'p-x' }).allowed, false);
+    // Negative control: without FWP2, the same supervisor approves their own refund.
+    const all = ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP2-refund-four-eyes"\)[\s\S]*?\};/, '') });
+    assert.equal(weak.paymentDecision({ action: 'payment:refund-approve', staff: staff.supervisor, case: kase, requestedBy: 'p-sup' }).allowed, true,
+      'the control flips without FWP2');
   });
 
   it('health rules (Phase 7, P7-T2, P7-C4): 32 decisions on consent, resource type, emergency dataset, licence, role, write, export and mandate', () => {

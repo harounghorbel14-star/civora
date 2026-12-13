@@ -179,14 +179,15 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; week 3: correlation ids of the simulated provider page's webhook deliveries; week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown)",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown)",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
+        "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
         "apps/web/lib/oidc.ts",
         "apps/web/proxy.ts",
         "apps/web/server/context.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/payment-provider.contract.ts",
-        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-page.controller.ts",
+        "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-webhook-delivery.ts",
         "services/core/src/modules/payments/payments.service.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/fhir/store.ts",

@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 
 /**
- * Phase 8 weeks 1 and 2: the payments schema (P8-DB1, P8-DB2) as the least-privilege application role. Idempotency keys per
+ * Phase 8 weeks 1 to 4: the payments schema (P8-DB1, P8-DB2) as the least-privilege application role. Idempotency keys per
  * payer, one open attempt and at most one success per fee (P8-AC1) under concurrent requests, expiry, the provider's
  * redirect, row-level security, append-only history and the outbox; the provider's events and the state machine (week 2).
  * Synthetic data only; no provider is called here.
@@ -543,5 +543,267 @@ describe('payments schema (Phase 8 weeks 1 and 2, P8-DB1, P8-DB2, P8-A3, P8-AC1)
     const r = await create(citizen, randomUUID(), randomUUID());
     const twice = await failure(owner.query('update payments.payment_intent set case_id = $2 where id = $1', [r.id, p.caseId]));
     assert.equal(twice.code, '23505');
+  });
+
+  // --- Week 4: receipts and refunds started by the institution (migration 1767139200000; P8-F2, P8-F3, P8-DB3) ---
+  const staffB: Who = { person: randomUUID(), tenant };
+  /** As a member of staff, with the case the API authorised (Cedar) in the transaction. */
+  const asStaff = async (who: Who, caseId: string, sql: string, params: unknown[] = []) => {
+    await app.query('begin');
+    try {
+      await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(who), caseId]);
+      const r = await app.query(sql, params);
+      await app.query('commit');
+      return r;
+    } catch (e) {
+      await app.query('rollback');
+      throw e;
+    }
+  };
+  const REQUEST = 'select id, created, state from payments.request_refund($1, $2, $3, $4, $5, $6)';
+  const refundDigest = (intentId: string, amount: number, reason: string) => createHash('sha256').update(`${intentId}\n${amount}\n${reason}`).digest('hex');
+  type Req = { amount?: number; reason?: string; key?: string; above?: number; digestOf?: number };
+  const request = async (who: Who, p: { id: string; caseId: string }, x: Req = {}) => {
+    const amount = x.amount ?? 1000;
+    const reason = x.reason ?? 'institution-decision';
+    return (await asStaff(who, p.caseId, REQUEST, [p.id, amount, reason, x.key ?? randomUUID(), refundDigest(p.id, x.digestOf ?? amount, reason), x.above ?? 0]))
+      .rows[0] as { id: string; created: boolean; state: string };
+  };
+  const decide = async (who: Who, caseId: string, refundId: string, approve: boolean) =>
+    (await asStaff(who, caseId, 'select state, version from payments.decide_refund($1, $2)', [refundId, approve])).rows[0] as { state: string; version: number };
+  const sent = async (refundId: string, ref = `rfd_${randomUUID().replace(/-/g, '')}`) =>
+    (await as(app, PROVIDER, 'select outcome, refund_state from payments.refund_sent($1, $2)', [refundId, ref])).rows[0] as { outcome: string; refund_state: string };
+  const REFUND_EVENT = 'select outcome, refund, refund_state, intent_state from payments.apply_refund_event($1, $2, $3, $4, $5, $6, $7, $8, $9)';
+  type RefEv = Ev & { refund?: string; intent?: string };
+  const refundEvent = async (p: { id: string; ref: string }, refundId: string, x: RefEv = {}, who: Who = PROVIDER) =>
+    (await as(app, who, REFUND_EVENT, [x.provider ?? 'simulated-card', x.event ?? evt(), x.kind ?? 'refund.succeeded', x.intent ?? p.id, x.refund ?? refundId,
+      x.ref ?? p.ref, x.amount ?? 1000, x.currency ?? 'TND', new Date()])).rows[0] as { outcome: string; refund: string | null; refund_state: string | null; intent_state: string | null };
+  const refund = async (id: string) => (await owner.query('select * from payments.refund where id = $1', [id])).rows[0];
+  const receipts = async (intentId: string) =>
+    (await owner.query('select * from payments.receipt where intent_id = $1 order by number', [intentId])).rows;
+  const lastNumber = async (t = tenant) => Number((await owner.query('select coalesce(max(number), 0) as n from payments.receipt where tenant_id = $1', [t])).rows[0].n);
+  /** A payment the provider charged (succeeded). */
+  const paid = async (caseId = randomUUID()) => {
+    const p = await atProvider(caseId);
+    assert.equal((await apply(p.id, p.ref)).outcome, 'applied');
+    return p;
+  };
+
+  it('week 4 (P8-F2): every charge has its receipt, written with it and numbered without gaps per institution; a rolled-back payment takes no number', async () => {
+    const before = await lastNumber();
+    // A success that is rolled back (the transaction fails after it): no receipt, no number used.
+    const q = await atProvider();
+    await app.query('begin');
+    await app.query(SETTINGS, settings(PROVIDER));
+    assert.equal((await app.query(APPLY, applyArgs(q.id, q.ref))).rows[0].outcome, 'applied');
+    await app.query('rollback');
+    assert.equal((await receipts(q.id)).length, 0);
+    const p = await paid();
+    const [r] = await receipts(p.id);
+    assert.equal(Number(r.number), before + 1, 'the next number: the rolled-back payment took none');
+    const i = await intent(p.id);
+    assert.deepEqual([r.kind, r.intent_reference, Number(r.amount), r.currency, r.payer_id, r.case_id, r.fee_code, r.provider_ref, r.mode, r.second_charge,
+      r.refund_id, r.refers_to], ['payment', i.reference, 2500, 'TND', citizen.person, p.caseId, FEE, p.ref, 'simulated', false, null, null]);
+    assert.equal(r.moved_at.getTime(), i.paid_at.getTime());
+    // q's success, applied now, takes the number after.
+    assert.equal((await apply(q.id, q.ref)).outcome, 'applied');
+    assert.equal(Number((await receipts(q.id))[0].number), before + 2);
+    // A success reported again changes nothing: still one receipt.
+    assert.equal((await apply(p.id, p.ref)).outcome, 'no-change');
+    assert.equal((await receipts(p.id)).length, 1);
+    // Another institution numbers its own receipts from 1.
+    const t2 = randomUUID();
+    const c = randomUUID();
+    const o = (await as(app, citizen, CREATE, [c, t2, office, 'CT-TN-CIV-BIRTH-EXTRACT', '0.1.0', FEE, 2500, 'TND', 'simulated-card', 'simulated', randomUUID(), digest(c, FEE), 1800])).rows[0];
+    assert.equal((await apply(o.id, payRef())).outcome, 'applied');
+    assert.equal(Number((await receipts(o.id))[0].number), 1);
+    // Append-only, even for the owner; the application role writes none directly.
+    assert.equal((await failure(owner.query('update payments.receipt set amount = 1 where id = $1', [r.id]))).code, '55000');
+    assert.equal((await failure(owner.query('delete from payments.receipt where id = $1', [r.id]))).code, '55000');
+    assert.equal((await failure(as(app, citizen, 'insert into payments.receipt_book values ($1, 99)', [randomUUID()]))).code, '42501');
+  });
+
+  it('week 4 (P8-F2): the payer reads their receipts; staff only for the case the API authorised in their institution', async () => {
+    const p = await paid();
+    const [r] = await receipts(p.id);
+    const read = async (who: Who, authorised = '') => {
+      await app.query('begin');
+      try {
+        await app.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(who), authorised]);
+        return (await app.query('select id from payments.receipt where id = $1', [r.id])).rowCount;
+      } finally {
+        await app.query('rollback');
+      }
+    };
+    assert.equal(await read(citizen), 1);
+    assert.equal(await read(other), 0);
+    assert.equal(await read(other, p.caseId), 0);
+    assert.equal(await read(staff, p.caseId), 1);
+    assert.equal(await read(staff), 0);
+    assert.equal(await read(staff, randomUUID()), 0);
+    assert.equal(await read({ person: staff.person, tenant: randomUUID() }, p.caseId), 0);
+    // Staff find the case of a receipt, payment or refund of their own institution, nothing else; citizens cannot ask.
+    const caseOf = async (who: Who, kind: string, id: string) => (await as(app, who, 'select case_id, requested_by from payments.staff_case_of($1, $2)', [kind, id])).rows;
+    assert.deepEqual(await caseOf(staff, 'receipt', r.id), [{ case_id: p.caseId, requested_by: null }]);
+    assert.deepEqual(await caseOf(staff, 'intent', p.id), [{ case_id: p.caseId, requested_by: null }]);
+    assert.deepEqual(await caseOf({ person: staff.person, tenant: randomUUID() }, 'receipt', r.id), []);
+    assert.equal((await failure(caseOf(citizen, 'receipt', r.id))).code, '42501');
+    assert.equal((await failure(caseOf(staff, 'case', r.id))).code, '22023');
+  });
+
+  it('week 4 (P8-F3): above the threshold a refund waits for a second member of staff, never the one who asked (four eyes); the provider\'s webhook settles it with a receipt', async () => {
+    const p = await paid();
+    const key = randomUUID();
+    const r = await request(staff, p, { key });
+    assert.deepEqual([r.created, r.state], [true, 'awaiting-approval']);
+    assert.match((await refund(r.id)).reference, /^RFD-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+    assert.equal((await intent(p.id)).state, 'succeeded', 'nothing moves until it is approved');
+    // The same key and request: the same refund. The same key with another request: refused.
+    assert.deepEqual(await request(staff, p, { key }), { id: r.id, created: false, state: 'awaiting-approval' });
+    assert.equal((await failure(request(staff, p, { key, amount: 999 }))).code, 'P8001');
+    // One open refund per payment.
+    assert.equal((await failure(request(staffB, p))).code, 'P8005');
+    // Four eyes: the person who asked cannot approve or reject it.
+    assert.equal((await failure(decide(staff, p.caseId, r.id, true))).code, '42501');
+    assert.equal((await failure(decide(staff, p.caseId, r.id, false))).code, '42501');
+    assert.deepEqual(await decide(staffB, p.caseId, r.id, true), { state: 'approved', version: 2 });
+    assert.equal((await failure(decide(staffB, p.caseId, r.id, true))).code, '55000', 'decided once');
+    assert.equal((await intent(p.id)).state, 'refund-pending');
+    const row = await refund(r.id);
+    assert.deepEqual([row.requested_by, row.decided_by, row.needs_approval], [staff.person, staffB.person, true]);
+    // The system sends it; staff and citizens cannot.
+    const toSend = (await as(app, PROVIDER, 'select refund, intent, provider, provider_ref, amount::int as amount, currency from payments.refunds_to_send($1, 10)', [r.id])).rows;
+    assert.deepEqual(toSend, [{ refund: r.id, intent: p.id, provider: 'simulated-card', provider_ref: p.ref, amount: 1000, currency: 'TND' }]);
+    assert.equal((await failure(as(app, staff, 'select * from payments.refunds_to_send(null, 10)'))).code, '42501');
+    const rfdRef = `rfd_${randomUUID().replace(/-/g, '')}`;
+    assert.deepEqual(await sent(r.id, rfdRef), { outcome: 'sent', refund_state: 'pending' });
+    assert.deepEqual(await sent(r.id, rfdRef), { outcome: 'no-change', refund_state: 'pending' });
+    assert.equal((await failure(sent(r.id))).code, '22023', 'another reference for the same refund');
+    // The provider confirms: partly refunded, with a refund receipt that refers to the payment's.
+    const event = evt();
+    assert.deepEqual(await refundEvent(p, r.id, { event }), { outcome: 'applied', refund: r.id, refund_state: 'succeeded', intent_state: 'partially-refunded' });
+    assert.equal(Number((await intent(p.id)).refunded_amount), 1000);
+    const [pay, back] = await receipts(p.id);
+    assert.deepEqual([back.kind, Number(back.amount), back.refund_id, back.refers_to, back.refund_reference, Number(back.number) > Number(pay.number)],
+      ['refund', 1000, r.id, pay.id, row.reference, true]);
+    assert.deepEqual(await refundEvent(p, r.id, { event }), { outcome: 'duplicate-event', refund: r.id, refund_state: 'succeeded', intent_state: 'partially-refunded' });
+    assert.equal((await refundEvent(p, r.id)).outcome, 'no-change');
+    assert.equal((await receipts(p.id)).length, 2);
+    // Up to the threshold, no second person: approved at once. Its failure puts the payment back where it was.
+    const r2 = await request(staff, p, { amount: 1500, above: 1500 });
+    assert.equal(r2.state, 'approved');
+    assert.equal((await refund(r2.id)).needs_approval, false);
+    assert.equal((await intent(p.id)).state, 'refund-pending');
+    await sent(r2.id);
+    assert.deepEqual(await refundEvent(p, r2.id, { kind: 'refund.failed', amount: 1500 }), { outcome: 'applied', refund: r2.id, refund_state: 'failed', intent_state: 'partially-refunded' });
+    assert.equal((await receipts(p.id)).length, 2, 'no receipt for a refund that failed');
+    // Never more than what is left; all of it: refunded; then nothing more.
+    assert.equal((await failure(request(staff, p, { amount: 1501 }))).code, 'P8006');
+    const r3 = await request(staff, p, { amount: 1500 });
+    await decide(staffB, p.caseId, r3.id, true);
+    // The webhook before the provider's answer reached the API: applied; the answer then only records its reference.
+    assert.equal((await refundEvent(p, r3.id, { amount: 1500 })).intent_state, 'refunded');
+    assert.deepEqual(await sent(r3.id), { outcome: 'recorded', refund_state: 'succeeded' });
+    const i = await intent(p.id);
+    assert.deepEqual([i.state, Number(i.refunded_amount)], ['refunded', 2500]);
+    assert.equal((await failure(request(staff, p, { amount: 1 }))).code, '55000');
+    assert.equal((await failure(create(citizen, p.caseId, randomUUID()))).code, 'P8002', 'a refunded fee is not paid again (proposed default, Q8-5)');
+    assert.deepEqual((await history(p.id)).slice(3).map((e) => [e.kind, e.state, e.amount]), [
+      ['refund-requested', 'succeeded', 1000], ['refund-approved', 'refund-pending', 1000], ['refund-sent', 'refund-pending', 1000],
+      ['refund-succeeded', 'partially-refunded', 1000], ['no-change', 'partially-refunded', 1000],
+      ['refund-requested', 'refund-pending', 1500], ['refund-sent', 'refund-pending', 1500], ['refund-failed', 'partially-refunded', 1500],
+      ['refund-requested', 'partially-refunded', 1500], ['refund-approved', 'refund-pending', 1500], ['refund-succeeded', 'refunded', 1500]]);
+    assert.deepEqual((await outbox(p.id)).slice(3), ['payment.refund-requested', 'payment.refund-approved', 'payment.refund-sent', 'payment.refund-succeeded',
+      'payment.refund-requested', 'payment.refund-sent', 'payment.refund-failed', 'payment.refund-requested', 'payment.refund-approved', 'payment.refund-succeeded']);
+    const payload = (await owner.query("select payload from payments.outbox where intent_id = $1 and event_type = 'payment.refund-succeeded' order by seq limit 1", [p.id])).rows[0].payload;
+    assert.deepEqual([payload.refundId, payload.refundAmount, payload.refundReference, payload.refundState, payload.amount], [r.id, 1000, row.reference, 'succeeded', 2500]);
+    assert.equal(payload.requestedBy, undefined, 'no staff identity in the outbox');
+  });
+
+  it('week 4 (P8-F3, P8-AC1): a second charge is refunded as one; its refund never counts as the fee\'s payment', async () => {
+    const caseId = randomUUID();
+    const a = await atProvider(caseId);
+    await expire(a.id);
+    assert.equal((await answer(a.id, { state: 'expired', ref: a.ref })).outcome, 'applied');
+    const b = await atProvider(caseId);
+    assert.equal((await apply(a.id, a.ref)).outcome, 'applied');
+    assert.equal((await apply(b.id, b.ref)).outcome, 'duplicate-payment');
+    assert.equal((await intent(b.id)).second_charge, true);
+    assert.equal((await receipts(b.id))[0].second_charge, true, 'money the institution holds has its receipt');
+    // The reason must fit the payment.
+    assert.equal((await failure(request(staff, b, { reason: 'institution-decision', amount: 2500 }))).code, '22023');
+    assert.equal((await failure(request(staff, a, { reason: 'second-charge', amount: 2500 }))).code, '22023');
+    const r = await request(staff, b, { reason: 'second-charge', amount: 2500 });
+    await decide(staffB, caseId, r.id, true);
+    assert.equal((await intent(b.id)).state, 'refund-pending');
+    await sent(r.id);
+    assert.equal((await refundEvent(b, r.id, { amount: 2500 })).intent_state, 'refunded');
+    // The fee is still paid once, by a; b, refunded, is still a second charge.
+    const rows = (await owner.query('select id, state, second_charge from payments.payment_intent where case_id = $1 order by created_at', [caseId])).rows;
+    assert.deepEqual(rows, [{ id: a.id, state: 'succeeded', second_charge: false }, { id: b.id, state: 'refunded', second_charge: true }]);
+    assert.equal((await failure(create(citizen, caseId, randomUUID()))).code, 'P8002');
+    assert.equal((await failure(owner.query('update payments.payment_intent set second_charge = false where id = $1', [b.id]))).code, '23505',
+      'the paid-once index still holds');
+  });
+
+  it('week 4 (P8-F3): staff only, for the case the API authorised, in their institution; rejected refunds; what the provider cannot know of is refused', async () => {
+    const p = await paid();
+    assert.equal((await failure(request(citizen, p))).code, '42501');
+    assert.equal((await failure(asStaff(staff, '', REQUEST, [p.id, 1000, 'institution-decision', randomUUID(), refundDigest(p.id, 1000, 'institution-decision'), 0]))).code, '42704');
+    assert.equal((await failure(request({ person: staff.person, tenant: randomUUID() }, p))).code, '42704');
+    for (const bad of [{ amount: 0 }, { amount: 10000001 }, { reason: 'goodwill' }, { above: -1 }]) {
+      assert.equal((await failure(request(staff, p, bad))).code, '22023', JSON.stringify(bad));
+    }
+    const r = await request(staff, p);
+    assert.equal((await failure(decide(staffB, randomUUID(), r.id, true))).code, '42704', 'not the case the API authorised');
+    assert.equal((await failure(decide({ person: staffB.person, tenant: randomUUID() }, p.caseId, r.id, true))).code, '42704');
+    assert.deepEqual((await as(app, staffB, 'select case_id, requested_by from payments.staff_case_of($1, $2)', ['refund', r.id])).rows,
+      [{ case_id: p.caseId, requested_by: staff.person }]);
+    assert.equal((await decide(staffB, p.caseId, r.id, false)).state, 'rejected');
+    assert.equal((await intent(p.id)).state, 'succeeded');
+    // The provider names a refund that was never sent, or one of another payment: nothing recorded.
+    const n = (await owner.query('select count(*)::int as n from payments.payment_event where intent_id = $1', [p.id])).rows[0].n;
+    assert.equal((await refundEvent(p, r.id)).outcome, 'unknown-refund');
+    assert.equal((await refundEvent(p, randomUUID())).outcome, 'unknown-refund');
+    const q = await paid();
+    assert.equal((await refundEvent(q, r.id)).outcome, 'unknown-refund');
+    assert.equal((await refundEvent(p, r.id, { ref: q.ref })).outcome, 'unknown-refund');
+    assert.equal((await owner.query('select count(*)::int as n from payments.payment_event where intent_id = $1', [p.id])).rows[0].n, n);
+    // A refund webhook is for the provider only; inputs are checked; a payment event is not a refund event.
+    assert.equal((await failure(refundEvent(p, r.id, {}, staff))).code, '42501');
+    assert.equal((await failure(refundEvent(p, r.id, { kind: 'payment.succeeded' }))).code, '22023');
+    assert.equal((await failure(refundEvent(p, r.id, { event: '4111111111111111' }))).code, '22023');
+    // Another amount than the refund's: recorded, refused, nothing moves.
+    const r2 = await request(staff, p, { above: 5000 });
+    await sent(r2.id);
+    assert.equal((await refundEvent(p, r2.id, { amount: 999 })).outcome, 'amount-mismatch');
+    assert.deepEqual([(await refund(r2.id)).state, (await intent(p.id)).state], ['pending', 'refund-pending']);
+    // The provider refused the refund outright (its answer to the API): failed, and the payment back where it was.
+    const q2 = await request(staff, q, { above: 5000 });
+    assert.deepEqual((await as(app, PROVIDER, 'select outcome, refund_state from payments.refund_refused($1)', [q2.id])).rows[0], { outcome: 'refused', refund_state: 'failed' });
+    assert.equal((await intent(q.id)).state, 'succeeded');
+    assert.equal((await failure(as(app, staff, 'select * from payments.refund_refused($1)', [q2.id]))).code, '42501');
+    // Four eyes holds even for the owner; staff change nothing directly.
+    assert.equal((await failure(owner.query('update payments.refund set decided_by = requested_by, decided_at = now() where id = $1', [r.id]))).code, '23514');
+    assert.equal((await failure(asStaff(staff, p.caseId, "update payments.refund set state = 'succeeded' where id = $1", [r2.id]))).code, '42501');
+    // The payer sees their refunds through their payment; another citizen does not.
+    assert.equal((await as(app, citizen, 'select id from payments.refund where intent_id = $1', [p.id])).rowCount, 2);
+    assert.equal((await as(app, other, 'select id from payments.refund where intent_id = $1', [p.id])).rowCount, 0);
+  });
+
+  it('week 4 (P8-F3): ten concurrent refund requests of one payment with different keys make exactly one; the others are refused (P8005)', async () => {
+    const p = await paid();
+    const clients = await connect(10);
+    try {
+      const who = clients.map((_, k) => (k % 2 ? staff : staffB));
+      await Promise.all(clients.map(async (c, k) => { await c.query('begin'); await c.query(`${SETTINGS}, set_config('app.payments_case', $3, true)`, [...settings(who[k]!), p.caseId]); }));
+      const results = await Promise.allSettled(clients.map((c) => c.query(REQUEST, [p.id, 1000, 'institution-decision', randomUUID(), refundDigest(p.id, 1000, 'institution-decision'), 0]).then(
+        async (r) => { await c.query('commit'); return r; }, async (e) => { await c.query('rollback'); throw e; })));
+      assert.equal(results.filter((x) => x.status === 'fulfilled').length, 1);
+      assert.deepEqual([...new Set(results.filter((x) => x.status === 'rejected').map((x) => ((x as PromiseRejectedResult).reason as { code: string }).code))], ['P8005']);
+      assert.equal((await owner.query('select count(*)::int as n from payments.refund where intent_id = $1', [p.id])).rows[0].n, 1);
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+    }
   });
 });

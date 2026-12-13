@@ -4,7 +4,7 @@ import { type AdapterMode, type AdapterRegistration, assertModeAllowed } from '.
 import type { IntegrationLogger } from '../../../integration-log';
 import { type CreatedPayment, type CreatePayment, type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, type Refund,
   type SettlementLine, type WebhookEvent, type WebhookKind, WebhookRejected } from '../../../ports/payment-provider';
-import { SIM_SIGNATURE_HEADER, type SimulatedCardGateway } from './simulated-card-gateway';
+import { SIM_SIGNATURE_HEADER, type SimulatedCardGateway, type SimulatedWebhook } from './simulated-card-gateway';
 
 /** Register entry F-01 (card payments), class 3 while NOT STARTED: simulated mode only (ADR-028). */
 export const SIMULATED_CARD_REGISTRATION: AdapterRegistration = { port: 'PaymentProvider', provider: 'simulated-card', registerEntry: 'F-01', integrationClass: 3 };
@@ -31,6 +31,11 @@ export class SimulatedCardProvider implements PaymentProvider {
     private readonly secret: Buffer,
     private readonly log: IntegrationLogger,
     private readonly merchantOf: (tenantId: string) => string = (t) => `SIMULATED-MERCHANT-${t.slice(0, 8)}`,
+    /**
+     * Week 4: where the gateway's refund webhook goes, as a provider sends it after its answer (deliverSimulatedWebhook).
+     * Called after the answer, never awaited: the webhook may reach CIVORA before or after the answer is recorded.
+     */
+    private readonly deliverRefundWebhook?: (w: SimulatedWebhook) => Promise<void>,
   ) {
     if (secret.length < 32) throw new Error('the payment webhook secret must be at least 32 bytes');
     this.mode = assertModeAllowed(SIMULATED_CARD_REGISTRATION, 'simulated', { productionAdaptersFlag: false });
@@ -56,7 +61,12 @@ export class SimulatedCardProvider implements PaymentProvider {
   }
 
   async refund(r: Refund): Promise<{ providerRefundRef: string }> {
-    return this.call(r.correlationId, 'refund', async () => ({ providerRefundRef: this.gateway.refund(r).providerRefundRef }));
+    return this.call(r.correlationId, 'refund', async () => {
+      const done = this.gateway.refund(r);
+      const deliver = this.deliverRefundWebhook;
+      if (deliver) setImmediate(() => { void deliver(done.webhook).catch(() => undefined); });
+      return { providerRefundRef: done.providerRefundRef };
+    });
   }
 
   async settlement(day: string): Promise<SettlementLine[]> {

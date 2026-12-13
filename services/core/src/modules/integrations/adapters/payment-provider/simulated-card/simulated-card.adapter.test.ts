@@ -38,6 +38,33 @@ describe('PaymentProvider contract: SIMULATED card gateway (register F-01, class
     assert.throws(() => assertModeAllowed(SIMULATED_CARD_REGISTRATION, 'sandbox', { productionAdaptersFlag: false }), AdapterModeError);
   });
 
+  it('week 4: after a refund the gateway\'s signed webhook is delivered after the answer, not before; the same refund id again, the same webhook', async () => {
+    const secret = randomBytes(32);
+    const gateway = new SimulatedCardGateway(secret, { pageBase: 'https://sim-psp.example.invalid' });
+    const delivered: { body: string; at: number }[] = [];
+    let answered = 0;
+    const provider = new SimulatedCardProvider(gateway, secret, () => undefined, undefined, async (w) => { delivered.push({ body: w.body.toString(), at: answered }); });
+    const intentId = randomUUID();
+    const created = await provider.createPayment({ intentId, amount: 2500, currency: 'TND', returnUrl: 'https://web.example.invalid/r', merchant: 'M',
+      correlationId: randomUUID(), payableUntil: new Date(Date.now() + 1_500_000) });
+    gateway.complete(created.providerRef, 'approve');
+    const refundId = randomUUID();
+    const r = await provider.refund({ providerRef: created.providerRef, amount: 1000, currency: 'TND', refundId, correlationId: randomUUID() });
+    answered = 1;
+    assert.equal(delivered.length, 0, 'not before the answer');
+    await new Promise((res) => setImmediate(res));
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0]!.at, 1);
+    const w = gateway.sent[gateway.sent.length - 1]!;
+    const e = provider.verifyWebhook(w.body, w.headers, new Date());
+    assert.deepEqual([e.kind, e.refundId, e.amount, e.intentId, e.providerRef], ['refund.succeeded', refundId, 1000, intentId, created.providerRef]);
+    const again = await provider.refund({ providerRef: created.providerRef, amount: 1000, currency: 'TND', refundId, correlationId: randomUUID() });
+    assert.equal(again.providerRefundRef, r.providerRefundRef);
+    await new Promise((res) => setImmediate(res));
+    assert.equal(delivered.length, 2);
+    assert.equal(JSON.parse(delivered[1]!.body).id, JSON.parse(delivered[0]!.body).id, 'the same event id: CIVORA applies it once');
+  });
+
   it('a creation that times out before the provider records it leaves nothing; the retry creates the payment', async () => {
     const secret = randomBytes(32);
     const gateway = new SimulatedCardGateway(secret, { pageBase: 'https://sim-psp.example.invalid' });

@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { Body, Controller, Get, Headers, HttpStatus, Inject, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -7,9 +7,9 @@ import { PaymentRequestRejected } from '../../../ports/payment-provider';
 import { SIM_CARD_GATEWAY } from '../../../tokens';
 import type { SimulatedCardGateway, SimulatedWebhook } from './simulated-card-gateway';
 import { pageCsp, pageLang, renderPage } from './simulated-card-page';
+import { deliverSimulatedWebhook } from './simulated-webhook-delivery';
 
 const REF = /^pay_[A-Za-z0-9_-]{8,64}$/;
-const DELIVERY_TIMEOUT_MS = 5000;
 
 /**
  * The SIMULATED card gateway's payment page (Phase 8 week 3; docs/phase-8/01 §4.2), served by the core in simulated mode
@@ -72,25 +72,8 @@ export class SimulatedCardPageController {
   }
 
   /** The provider's webhook to CIVORA, as a provider sends it: the exact bytes and the signature header. */
-  private async deliver(w: SimulatedWebhook): Promise<void> {
-    const url = process.env.PAYMENTS_SIM_WEBHOOK_URL;
-    if (!url) return;
-    if (!/^https?:\/\/[^\s]+$/.test(url)) throw new Error('PAYMENTS_SIM_WEBHOOK_URL must be an http(s) URL');
-    const correlationId = randomUUID();
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const started = Date.now();
-      let outcome: 'ok' | 'rejected' | 'unavailable' = 'unavailable';
-      try {
-        const r = await fetch(url, { method: 'POST', headers: w.headers, body: w.body, signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS), redirect: 'error' });
-        await r.arrayBuffer();
-        outcome = r.ok ? 'ok' : r.status >= 500 ? 'unavailable' : 'rejected';
-      } catch {
-        outcome = 'unavailable';
-      }
-      this.log({ correlationId, port: 'PaymentProvider', provider: 'simulated-card', mode: 'simulated', operation: 'deliverWebhook',
-        purpose: 'case fee payment (P8-F1)', legalBasisRef: 'SIMULATED: no agreement (register F-01 NOT STARTED)', outcome, latencyMs: Date.now() - started });
-      if (outcome !== 'unavailable') return;
-    }
+  private deliver(w: SimulatedWebhook): Promise<void> {
+    return deliverSimulatedWebhook(w, process.env.PAYMENTS_SIM_WEBHOOK_URL, this.log, 'case fee payment (P8-F1)');
   }
 
   private send(res: Response, status: number, returnUrl: string, html: string): void {

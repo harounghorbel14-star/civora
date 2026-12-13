@@ -49,6 +49,11 @@ export interface WebConfig {
   /** Issuers whose credentials citizens can add to their wallet from this app (WALLET_ISSUERS, slugs, comma separated). */
   walletIssuers: string[];
   /**
+   * Phase 8 week 4: the issuer of the payment receipt credential (WALLET_RECEIPT_ISSUER, a slug; empty: no "add to my
+   * wallet" on receipts). Kept apart from WALLET_ISSUERS: a receipt is offered from its own page, for that receipt only.
+   */
+  walletReceiptIssuer: string | null;
+  /**
    * Phase 8: origins of the payment provider's pages the citizen may be sent to (PAYMENT_PAGE_ORIGINS, space or comma
    * separated; https, http only for localhost in dev and test). Empty: no provider page is linked. An address the core
    * answers is followed only when its origin is in this list (no open redirect).
@@ -133,7 +138,7 @@ export function paymentPageOrigins(env: NodeJS.ProcessEnv): string[] {
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
-function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 'verifierClientId' | 'walletIssuers'> {
+function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 'verifierClientId' | 'walletIssuers' | 'walletReceiptIssuer'> {
   const mode = env.APP_MODE ?? 'citizen';
   if (mode !== 'citizen' && mode !== 'verifier' && mode !== 'editor' && mode !== 'workspace' && mode !== 'clinic') throw new Error('APP_MODE: citizen, verifier, editor, workspace or clinic');
   const verifierClientId = (env.VERIFIER_CLIENT_ID ?? '').trim() || null;
@@ -141,5 +146,7 @@ function walletSettings(env: NodeJS.ProcessEnv): Pick<WebConfig, 'appMode' | 've
   if (verifierClientId && !/^[a-z0-9][a-z0-9.-]{2,252}$/.test(verifierClientId)) throw new Error('VERIFIER_CLIENT_ID: a registered verifier client identifier');
   const walletIssuers = (env.WALLET_ISSUERS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   for (const w of walletIssuers) if (!SLUG.test(w)) throw new Error(`WALLET_ISSUERS: ${w} is not an issuer slug`);
-  return { appMode: mode, verifierClientId, walletIssuers };
+  const walletReceiptIssuer = (env.WALLET_RECEIPT_ISSUER ?? '').trim() || null;
+  if (walletReceiptIssuer && !SLUG.test(walletReceiptIssuer)) throw new Error('WALLET_RECEIPT_ISSUER: an issuer slug');
+  return { appMode: mode, verifierClientId, walletIssuers, walletReceiptIssuer };
 }

@@ -22,6 +22,8 @@ export interface CredentialTypeRow {
   selectivelyDisclosable: string[];
   validityDays: number;
   renewalServiceSlug: string | null;
+  /** Where the claims come from (Phase 8 week 4): the demo source, or one receipt of the payments module. */
+  claimSource: 'demo' | 'payment-receipt';
 }
 
 export interface VerifierRow {
@@ -65,6 +67,8 @@ export interface TokenGrant {
   issuerId: string;
   subjectPersonId: string;
   usable: boolean;
+  /** For a payment-receipt type: the receipt the offer named (Phase 8 week 4). */
+  subjectRef: string | null;
 }
 
 export interface NewWalletEntry {
@@ -94,6 +98,7 @@ const issuer = (r: Record<string, unknown>): IssuerRow => ({
 const type = (r: Record<string, unknown>): CredentialTypeRow => ({
   id: r.id as string, issuerId: r.issuer_id as string, vct: r.vct as string, display: r.display as CredentialTypeRow['display'], claims: r.claims as string[],
   selectivelyDisclosable: r.selectively_disclosable as string[], validityDays: r.validity_days as number, renewalServiceSlug: (r.renewal_service_slug as string | null) ?? null,
+  claimSource: (r.claim_source as CredentialTypeRow['claimSource'] | undefined) ?? 'demo',
 });
 
 /**
@@ -128,9 +133,9 @@ export class WalletRepository {
     return r.rows[0] ? type(r.rows[0]) : null;
   }
 
-  async createOffer(typeId: string, subject: string, codeDigest: Buffer, txDigest: Buffer, ttlSeconds: number): Promise<{ offerId: string; expiresAt: Date } | 'too-many'> {
+  async createOffer(typeId: string, subject: string, codeDigest: Buffer, txDigest: Buffer, ttlSeconds: number, subjectRef: string | null = null): Promise<{ offerId: string; expiresAt: Date } | 'too-many'> {
     try {
-      const r = await this.pool.query('select * from wallet.create_offer($1, $2, $3, $4, $5)', [typeId, subject, codeDigest, txDigest, ttlSeconds]);
+      const r = await this.pool.query('select * from wallet.create_offer($1, $2, $3, $4, $5, $6)', [typeId, subject, codeDigest, txDigest, ttlSeconds, subjectRef]);
       return { offerId: r.rows[0].offer_id, expiresAt: r.rows[0].expires_at };
     } catch (e) {
       if ((e as { code?: string }).code === '54000') return 'too-many';
@@ -147,7 +152,8 @@ export class WalletRepository {
     const r = await this.pool.query('select * from wallet.token_grant($1)', [tokenDigest]);
     const g = r.rows[0];
     if (!g || g.dpop_jkt === null) return null;
-    return { dpopJkt: g.dpop_jkt, credentialTypeId: g.credential_type_id, issuerId: g.issuer_id, subjectPersonId: g.subject_person_id, usable: g.usable };
+    return { dpopJkt: g.dpop_jkt, credentialTypeId: g.credential_type_id, issuerId: g.issuer_id, subjectPersonId: g.subject_person_id, usable: g.usable,
+      subjectRef: g.subject_ref ?? null };
   }
 
   async issueWithToken(tokenDigest: Buffer, holderJkt: string, expiresAt: Date): Promise<{ issuedCredentialId: string; statusListId: string; statusIdx: number }> {

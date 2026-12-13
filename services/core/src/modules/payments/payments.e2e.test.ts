@@ -26,7 +26,7 @@ const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: 
 const FEE = 'SYNTHETIC-FEE';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments API, end to end (Phase 8 weeks 1 to 4)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -77,15 +77,20 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     t.citizen = await sign('pay-citizen-1');
     t.other = await sign('pay-citizen-2');
     t.payer = await sign('pay-citizen-3');
+    // Week 4: their own citizens (opening cases is rate-limited per person).
+    t.buyer = await sign('pay-citizen-4');
+    t.buyer2 = await sign('pay-citizen-5');
     t.stale = await sign('pay-citizen-1', { authTime: now() - 3600 });
     t.noAuthTime = await sign('pay-citizen-1', { authTime: null });
     t.officer = await sign('pay-officer', { staff: { tenant, roles: ['case-handler'] } });
     t.admin = await sign('pay-admin', { staff: { tenant, roles: ['tenant-admin'] } });
     t.supervisor = await sign('pay-supervisor', { staff: { tenant, roles: ['supervisor'] } });
+    // Week 4: a second supervisor of the office, for refunds that need a second person (four eyes).
+    t.supervisor2 = await sign('pay-supervisor-2', { staff: { tenant, roles: ['supervisor'] } });
     t.south = await sign('pay-south-officer', { staff: { tenant, roles: ['case-handler'] } });
     t.officerB = await sign('pay-officer-b', { staff: { tenant: tenantB, roles: ['case-handler'] } });
     // People exist in iam once they have called /v1/me (as in the cases and appointments tests).
-    for (const k of ['citizen', 'other', 'payer', 'officer', 'admin', 'supervisor', 'south', 'officerB']) {
+    for (const k of ['citizen', 'other', 'payer', 'buyer', 'buyer2', 'officer', 'admin', 'supervisor', 'supervisor2', 'south', 'officerB']) {
       const me = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${t[k]}` } });
       assert.equal(me.status, 200);
       person[k] = ((await me.json()) as { id: string }).id;
@@ -108,6 +113,7 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
       const m = (who: string, u: string, role: string) => owner.query('insert into iam.membership (person_id, org_unit_id, role) values ($1, $2, $3)', [person[who], u, role]);
       await m('officer', unit, 'member');
       await m('supervisor', unit, 'supervisor');
+      await m('supervisor2', unit, 'supervisor');
       await m('south', south, 'member');
       await m('officerB', unitB, 'member');
     } finally {
@@ -155,7 +161,7 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     return { status: res.status, body: text ? JSON.parse(text) : undefined };
   };
   const events = async (id: string) => (await call(`/v1/payment-intents/${id}`, t.citizen)).body.events as { kind: string; source: string; state: string }[];
-  const stateOf = async (id: string) => (await call(`/v1/payment-intents/${id}`, t.citizen)).body.state as string;
+  const stateOf = async (id: string, token = t.citizen) => (await call(`/v1/payment-intents/${id}`, token)).body.state as string;
   /** CIVORA's clock has passed the intent's expiry (the provider's page closes at the same time; here it is still open). */
   const expireInCivora = async (id: string, state?: string) => {
     const owner = new Client({ connectionString: dbUrl });
@@ -345,9 +351,9 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.equal((await deliver(gateway().sign(Buffer.from('{"hello":"world"}'), new Date()))).status, 400);
     const card = Buffer.from(JSON.stringify({ ...json, note: '4111 1111 1111 1111' }));
     assert.equal((await deliver(gateway().sign(card, new Date()))).status, 400);
-    // A refund event: not applied before refunds exist (week 4); the provider delivers it again later.
+    // A refund event (week 4) naming a refund CIVORA never made: verified, nothing applied or kept.
     const refund = Buffer.from(JSON.stringify({ ...json, type: 'refund.succeeded', data: { ...json.data, refund: randomUUID() } }));
-    assert.equal((await deliver(gateway().sign(refund, new Date()))).status, 409);
+    assert.deepEqual((await deliver(gateway().sign(refund, new Date()))).body, { received: true, outcome: 'unknown-refund' });
     // Not JSON at all.
     const text = await fetch(`${base}/v1/webhooks/payments/simulated-card`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'hello' });
     assert.equal(text.status, 400);
@@ -355,9 +361,10 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     assert.deepEqual((await events(r.body.id)).map((e) => e.kind), ['created', 'sent-to-provider']);
     assert.equal((await deliver(good)).body.outcome, 'applied');
     const metrics = await (await fetch(`${base}/metrics`)).text();
-    for (const reason of ['signature', 'stale', 'malformed', 'unsupported']) {
+    for (const reason of ['signature', 'stale', 'malformed']) {
       assert.match(metrics, new RegExp(`civora_payment_webhooks_rejected_total\\{provider="simulated-card",reason="${reason}"\\} [1-9]`));
     }
+    assert.match(metrics, /civora_payment_refund_webhooks_total\{provider="simulated-card",outcome="unknown-refund"\} [1-9]/);
     assert.match(metrics, /civora_payment_webhooks_rejected_total\{provider="unknown",reason="unknown-provider"\} [1-9]/);
   });
 
@@ -670,5 +677,151 @@ describe('payments API, end to end (Phase 8 weeks 1 and 2)', { skip: !adminUrl &
     // Only what the payer should hear: not the hand-over to the provider; and nobody else's inbox has it.
     assert.deepEqual((await inbox(t.payer!, 'ar')).items.filter((i) => i.about.id === a.body.id).map((i) => i.event).sort(), ['payment.failed', 'payment.succeeded']);
     assert.equal((await inbox(t.other!, 'fr')).items.some((i) => i.about.id === a.body.id), false);
+  });
+
+  // --- Week 4: receipts and refunds started by the institution (P8-F2, P8-F3; migration 1767139200000) ---
+  type Refund = { id: string; reference: string; state: string; amount: number; needsApproval: boolean; receiptId: string | null; requestedByMe?: boolean;
+    canDecide?: boolean };
+  const refundOf = (intentId: string, token: string | undefined, body: unknown, key = randomUUID()) =>
+    call(`/v1/payment-intents/${intentId}/refunds`, token, { method: 'POST', body, key });
+  const decision = (refundId: string, token: string | undefined, d: string) => call(`/v1/payment-refunds/${refundId}/decision`, token, { method: 'POST', body: { decision: d } });
+  const sentWebhooks = () => (gateway() as unknown as { sent: Webhook[] }).sent;
+  /** A fee paid by `who` on a new case of theirs. */
+  const paidCase = async (who: string) => {
+    const caseId = await newCase(t[who]);
+    const a = await pay(t[who]!, { caseId, feeCode: FEE }, randomUUID());
+    assert.equal((await deliver(gateway().complete(refOf(a.body.id), 'approve'))).body.outcome, 'applied');
+    return { caseId, id: a.body.id as string, reference: a.body.reference as string };
+  };
+
+  it('week 4 (P8-F2): the payer reads the receipt of their payment; staff of the office that holds the case too; nobody else', async () => {
+    const p = await paidCase('buyer');
+    const v = await call(`/v1/payment-intents/${p.id}`, t.buyer);
+    const receiptId = v.body.receiptId as string;
+    assert.match(receiptId, /^[0-9a-f-]{36}$/);
+    const r = await call(`/v1/receipts/${receiptId}`, t.buyer);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.kind, r.body.intentReference, r.body.amount, r.body.currency, r.body.minorUnits, r.body.feeCode, r.body.caseId, r.body.prototype,
+      r.body.simulated, r.body.secondCharge], ['payment', p.reference, 2500, 'TND', 3, FEE, p.caseId, true, true, false]);
+    assert.ok(Number.isInteger(r.body.number) && r.body.number >= 1);
+    assert.ok(r.body.fee?.label?.en, 'the fee as the case type names it');
+    assert.equal(JSON.stringify(r.body).includes('payerId'), false, 'no person id on the receipt');
+    assert.ok(((await call('/v1/me/receipts', t.buyer)).body as { id: string }[]).some((x) => x.id === receiptId));
+    // Staff of the office (Cedar payment:view) read it through the case; another office, institution or citizen: 404.
+    for (const who of ['officer', 'supervisor']) assert.equal((await call(`/v1/receipts/${receiptId}`, t[who])).status, 200, who);
+    for (const who of ['south', 'admin', 'officerB', 'other']) assert.equal((await call(`/v1/receipts/${receiptId}`, t[who])).status, 404, who);
+    assert.equal((await call(`/v1/receipts/${randomUUID()}`, t.buyer)).status, 404);
+    assert.equal((await call(`/v1/receipts/${receiptId}`)).status, 401);
+    // The case's payments show it too.
+    const fee = ((await casePayments(p.caseId, t.buyer)).body.fees as Fee[]).find((f) => f.code === FEE) as Fee & { receiptId: string };
+    assert.equal(fee.receiptId, receiptId);
+  });
+
+  it('week 4 (P8-F3): a supervisor starts a refund, a second supervisor approves it, the provider\'s signed webhook settles it with a refund receipt; four eyes holds', async () => {
+    const p = await paidCase('buyer2');
+    // The case's officer may see the payments but not refund them (WP2: supervisors); another office: as if there were no payment.
+    assert.equal((await refundOf(p.id, t.officer, { amount: 1000, reason: 'institution-decision' })).status, 403);
+    assert.equal((await refundOf(p.id, t.south, { amount: 1000, reason: 'institution-decision' })).status, 404);
+    assert.equal((await refundOf(p.id, t.officerB, { amount: 1000, reason: 'institution-decision' })).status, 404);
+    assert.equal((await refundOf(p.id, t.buyer2, { amount: 1000, reason: 'institution-decision' })).status, 403);
+    // Inputs: an Idempotency-Key, a whole amount, a known reason, one that fits the payment, within what was paid.
+    assert.equal((await call(`/v1/payment-intents/${p.id}/refunds`, t.supervisor, { method: 'POST', body: { amount: 1000, reason: 'institution-decision' } })).status, 400);
+    for (const body of [{ amount: '1000', reason: 'institution-decision' }, { amount: 10.5, reason: 'institution-decision' }, { amount: 1000, reason: 'goodwill' },
+      { amount: 1000, reason: 'second-charge' }]) {
+      assert.equal((await refundOf(p.id, t.supervisor, body)).status, 400, JSON.stringify(body));
+    }
+    const above = await refundOf(p.id, t.supervisor, { amount: 2501, reason: 'institution-decision' });
+    assert.deepEqual([above.status, above.body.code], [422, 'refund-above-remaining']);
+    const key = randomUUID();
+    const asked = await refundOf(p.id, t.supervisor, { amount: 1000, reason: 'institution-decision' }, key);
+    assert.equal(asked.status, 201, JSON.stringify(asked.body));
+    const rf = asked.body as Refund;
+    assert.deepEqual([rf.state, rf.needsApproval, rf.requestedByMe, rf.canDecide], ['awaiting-approval', true, true, false]);
+    assert.match(rf.reference, /^RFD-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+    assert.deepEqual([(await refundOf(p.id, t.supervisor, { amount: 1000, reason: 'institution-decision' }, key)).status], [200]);
+    assert.equal((await refundOf(p.id, t.supervisor, { amount: 999, reason: 'institution-decision' }, key)).status, 422);
+    const second = await refundOf(p.id, t.supervisor2, { amount: 500, reason: 'institution-decision' });
+    assert.deepEqual([second.status, second.body.code], [409, 'refund-open']);
+    // Nothing moved for the payer: the institution's deliberation is its own.
+    const before = await call(`/v1/payment-intents/${p.id}`, t.buyer2);
+    assert.deepEqual([before.body.state, before.body.refunds], ['succeeded', []]);
+    // Four eyes: the supervisor who asked cannot decide (Cedar FWP2, and the database); the officer neither.
+    assert.equal((await decision(rf.id, t.supervisor, 'approve')).status, 403);
+    assert.equal((await decision(rf.id, t.officer, 'approve')).status, 403);
+    assert.equal((await decision(rf.id, t.south, 'approve')).status, 404);
+    assert.equal((await decision(rf.id, t.supervisor2, 'maybe')).status, 400);
+    const staffView = await casePayments(p.caseId, t.supervisor2);
+    const charge = (staffView.body.charges as { intentId: string; refundable: number; canRefund: boolean; refunds: Refund[] }[]).find((c) => c.intentId === p.id)!;
+    assert.deepEqual([charge.refundable, charge.canRefund, charge.refunds.map((x) => [x.id, x.canDecide, x.requestedByMe])], [0, false, [[rf.id, true, false]]]);
+    assert.equal(staffView.body.refundApprovalAbove, 0, 'the proposed default: every refund needs a second person');
+    const approved = await decision(rf.id, t.supervisor2, 'approve');
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    // Sent to the provider at once: it took the refund (pending until its webhook).
+    assert.equal(approved.body.state, 'pending');
+    assert.equal((await decision(rf.id, t.supervisor2, 'approve')).status, 409, 'decided once');
+    assert.equal(await stateOf(p.id, t.buyer2), 'refund-pending');
+    // The provider's signed refund webhook: applied once.
+    const w = sentWebhooks()[sentWebhooks().length - 1]!;
+    assert.equal(JSON.parse(w.body.toString()).data.refund, rf.id);
+    assert.deepEqual((await deliver(w)).body, { received: true, outcome: 'applied' });
+    assert.deepEqual((await deliver(w)).body, { received: true, outcome: 'duplicate-event' });
+    const after = await call(`/v1/payment-intents/${p.id}`, t.buyer2);
+    assert.deepEqual([after.body.state, after.body.refundedAmount], ['partially-refunded', 1000]);
+    const shown = (after.body.refunds as Refund[])[0]!;
+    assert.deepEqual([shown.id, shown.state, shown.amount], [rf.id, 'succeeded', 1000]);
+    assert.equal((shown as Record<string, unknown>).requestedBy, undefined, 'no staff identity for the payer');
+    const rr = await call(`/v1/receipts/${shown.receiptId}`, t.buyer2);
+    assert.deepEqual([rr.status, rr.body.kind, rr.body.amount, rr.body.refersTo, rr.body.refundReference], [200, 'refund', 1000, after.body.receiptId, rf.reference]);
+    assert.deepEqual((after.body.events as { kind: string }[]).map((e) => e.kind).filter((k) => k.startsWith('refund-')), ['refund-succeeded']);
+    // The rest, by the other supervisor asking this time: refunded, and the fee shows so.
+    const rest = await refundOf(p.id, t.supervisor2, { amount: 1500, reason: 'institution-decision' });
+    assert.equal(rest.body.state, 'awaiting-approval');
+    assert.equal((await decision(rest.body.id, t.supervisor2, 'approve')).status, 403);
+    assert.equal((await decision(rest.body.id, t.supervisor, 'approve')).body.state, 'pending');
+    assert.equal((await deliver(sentWebhooks()[sentWebhooks().length - 1]!)).body.outcome, 'applied');
+    assert.equal(await stateOf(p.id, t.buyer2), 'refunded');
+    const fee = ((await casePayments(p.caseId, t.buyer2)).body.fees as Fee[]).find((f) => f.code === FEE)!;
+    assert.deepEqual([fee.status, fee.canPay, (fee as Fee & { refundedAmount: number }).refundedAmount], ['refunded', false, 2500]);
+    assert.equal((await refundOf(p.id, t.supervisor, { amount: 1, reason: 'institution-decision' })).status, 409);
+  });
+
+  it('week 4 (P8-F3): a rejected refund changes nothing for the payer; a refund webhook for it is not applied', async () => {
+    const p = await paidCase('buyer');
+    const asked = await refundOf(p.id, t.supervisor, { amount: 2500, reason: 'institution-decision' });
+    const rejected = await decision(asked.body.id, t.supervisor2, 'reject');
+    assert.deepEqual([rejected.status, rejected.body.state], [200, 'rejected']);
+    assert.equal(await stateOf(p.id, t.buyer), 'succeeded');
+    assert.deepEqual((await call(`/v1/payment-intents/${p.id}`, t.buyer)).body.refunds, []);
+    // The provider cannot know of a refund that was never sent: a signed webhook naming it is accepted but not applied.
+    const body = Buffer.from(JSON.stringify({ id: `evt_${randomUUID().replace(/-/g, '')}`, type: 'refund.succeeded', created: new Date().toISOString(),
+      data: { payment: refOf(p.id), order: p.id, amount: 2500, currency: 'TND', refund: asked.body.id } }));
+    assert.deepEqual((await deliver(gateway().sign(body, new Date()))).body, { received: true, outcome: 'unknown-refund' });
+    assert.equal(await stateOf(p.id, t.buyer), 'succeeded');
+    // A new request after the rejection is possible.
+    assert.equal((await refundOf(p.id, t.supervisor2, { amount: 2500, reason: 'institution-decision' })).status, 201);
+  });
+
+  it('week 4: the payer hears of a refund that was made, in their language, with the refund\'s amount; not of the institution\'s deliberation', async () => {
+    type Item = { title: string; text: string; event: string; about: { kind: string; id: string } };
+    const inbox = async (token: string, lang: string) => (await call(`/v1/me/notifications?lang=${lang}`, token)).body as { items: Item[] };
+    const until = async <T>(found: () => Promise<T | undefined>): Promise<T> => {
+      const start = Date.now();
+      for (;;) {
+        const v = await found();
+        if (v !== undefined) return v;
+        if (Date.now() - start > 30_000) throw new Error('not seen within 30 s');
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    };
+    const p = await paidCase('payer');
+    const asked = await refundOf(p.id, t.supervisor, { amount: 1000, reason: 'institution-decision' });
+    assert.equal((await decision(asked.body.id, t.supervisor2, 'approve')).body.state, 'pending');
+    assert.equal((await deliver(sentWebhooks()[sentWebhooks().length - 1]!)).body.outcome, 'applied');
+    const told = await until(async () => (await inbox(t.payer!, 'en')).items.find((i) => i.about.id === p.id && i.event === 'payment.refund-succeeded'));
+    assert.equal(told.title, 'A refund was made to you');
+    assert.ok(told.text.includes(p.reference), told.text);
+    assert.match(told.text, /TND\s1\.000/);
+    const events = (await inbox(t.payer!, 'fr')).items.filter((i) => i.about.id === p.id).map((i) => i.event).sort();
+    assert.deepEqual(events, ['payment.refund-succeeded', 'payment.succeeded']);
   });
 });

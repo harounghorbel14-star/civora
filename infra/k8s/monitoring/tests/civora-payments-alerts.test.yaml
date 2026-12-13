@@ -81,3 +81,45 @@ tests:
           - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
             exp_annotations: { summary: "The payment provider simulated-card in civora-tn did not answer or close earlier attempts more than 3 times in 15 minutes: citizens cannot start a new payment of those fees.", runbook: "docs/phase-8/01-payments-design.md §4.1" }
       - { eval_time: 75m, alertname: CivoraPaymentProviderNotAnswering, exp_alerts: [] }
+
+  - name: refunds (week 4, P8-F3) - a refund amount mismatch pages; an unknown refund, a refused refund or a provider not answering opens a ticket
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_refund_webhooks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '0x10 1x60' }
+      - { series: 'civora_payment_refund_webhooks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="unknown-refund"}', values: '0x30 1x80' }
+      - { series: 'civora_payment_refund_webhooks_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="applied"}', values: '0+2x100' }
+      - { series: 'civora_payment_refund_webhooks_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="duplicate-event"}', values: '0+1x100' }
+      - { series: 'civora_payment_refunds_sent_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="refused"}', values: '0x20 1x80' }
+      # Two unanswered refunds a minute on each replica from 40m to 42m, then none.
+      - { series: 'civora_payment_refunds_sent_total{namespace="civora-tn",pod="core-a",provider="simulated-card",outcome="unavailable"}', values: '0x40 2 4 4x27 5x30' }
+      - { series: 'civora_payment_refunds_sent_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="unavailable"}', values: '0x41 2 2x58' }
+      - { series: 'civora_payment_refunds_sent_total{namespace="civora-tn",pod="core-b",provider="simulated-card",outcome="sent"}', values: '0+2x100' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraPaymentRefundAmountMismatch, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraPaymentRefundAmountMismatch
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn confirmed a refund with an amount or currency other than the one CIVORA sent: the refund was not marked done. Investigate as possible fraud or a provider fault.", runbook: "docs/phase-8/01-payments-design.md §2.6" }
+      - { eval_time: 30m, alertname: CivoraPaymentRefundAmountMismatch, exp_alerts: [] }
+      - { eval_time: 30m, alertname: CivoraPaymentRefundWebhookUnknown, exp_alerts: [] }
+      - eval_time: 32m
+        alertname: CivoraPaymentRefundWebhookUnknown
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn sent signed refund events for refunds this cell did not send: check the provider's configuration, and whether money was returned outside CIVORA.", runbook: "docs/phase-8/01-payments-design.md §2.6" }
+      - { eval_time: 100m, alertname: CivoraPaymentRefundWebhookUnknown, exp_alerts: [] }
+      - { eval_time: 20m, alertname: CivoraPaymentRefundRefused, exp_alerts: [] }
+      - eval_time: 22m
+        alertname: CivoraPaymentRefundRefused
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn refused an approved refund: the refund is marked failed and the money is still owed to the citizen. A person must return it another way.", runbook: "docs/phase-8/01-payments-design.md §2.6" }
+      - { eval_time: 90m, alertname: CivoraPaymentRefundRefused, exp_alerts: [] }
+      - { eval_time: 40m, alertname: CivoraPaymentRefundProviderNotAnswering, exp_alerts: [] }
+      - eval_time: 43m
+        alertname: CivoraPaymentRefundProviderNotAnswering
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-tn did not answer more than 3 refund requests in 15 minutes: approved refunds are waiting and are sent again automatically.", runbook: "docs/phase-8/01-payments-design.md §2.6" }
+      - { eval_time: 75m, alertname: CivoraPaymentRefundProviderNotAnswering, exp_alerts: [] }

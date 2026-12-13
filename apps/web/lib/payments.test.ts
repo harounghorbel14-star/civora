@@ -6,7 +6,10 @@ import { loadConfig, paymentPageOrigins } from './config';
 import { coreCall } from './core';
 import { CATALOGUES } from './messages';
 import { NOTICES } from './notices';
-import { casePaymentsOf, EVENT_KINDS, EVENT_SOURCES, eventKey, feeStatusKey, formatMoney, INTENT_STATES, intentOf, intentStateKey, paymentNotice, providerPage, sourceKey } from './payments';
+import {
+  casePaymentsOf, EVENT_KINDS, EVENT_SOURCES, eventKey, feeStatusKey, formatMoney, INTENT_STATES, intentOf, intentStateKey, parseAmount, paymentNotice,
+  providerPage, receiptNumber, receiptOf, receiptsOf, REFUND_REASONS, REFUND_STATES, refundNotice, refundOf, refundReasonKey, refundStateKey, sourceKey,
+} from './payments';
 import { type DpopKey, MemorySessionStore } from './session';
 
 /** Phase 8 week 3: the web app's side of paying a case fee (docs/phase-8/01 §3.3). SIMULATED provider only. */
@@ -122,5 +125,133 @@ describe('payments in the web app (Phase 8 week 3)', () => {
     await coreCall(cfg, store, s, '/v1/payment-intents', { method: 'POST', body: {}, idempotencyKey: 'x\r\nInjected: 1' }, f, now);
     assert.equal(seen[0]!['idempotency-key'], INTENT);
     assert.equal(seen[1]!['idempotency-key'], undefined);
+  });
+});
+
+/** Phase 8 week 4 (P8-F2, P8-F3): receipts, refunds and a receipt in the wallet, in the web app. SIMULATED provider only. */
+const REFUND = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+const RECEIPT = 'cccccccc-dddd-4eee-8fff-000000000000';
+const SECOND = 'dddddddd-eeee-4fff-8000-111111111111';
+const refund = {
+  id: REFUND, reference: 'REF-1A2B-3C4D', intentId: SECOND, amount: 2500, currency: 'TND', reason: 'second-charge', state: 'awaiting-approval',
+  needsApproval: true, requestedAt: '2026-12-02T09:00:00.000Z', decidedAt: null, settledAt: null, receiptId: null,
+  requestedBy: '99999999-9999-4999-8999-999999999999', decidedBy: null, requestedByMe: false, canDecide: true,
+};
+const receipt = {
+  id: RECEIPT, number: 42, kind: 'payment', intentId: INTENT, intentReference: 'PAY-1A2B-3C4D-5E6F', refundReference: null, refersTo: null,
+  caseId: CASE, feeCode: 'SYNTHETIC-FEE', fee: { label: { en: 'Synthetic fee' }, basis: 'illustrative-synthetic' }, amount: 2500, currency: 'TND',
+  minorUnits: 3, provider: 'simulated-card', simulated: true, prototype: true, secondCharge: false,
+  movedAt: '2026-12-01T10:00:00.000Z', issuedAt: '2026-12-01T10:00:01.000Z',
+};
+
+describe('receipts and refunds in the web app (Phase 8 week 4)', () => {
+  it('reads every charge of a case with its refunds; staff fields only when sent', () => {
+    const body = {
+      ...view, refundApprovalAbove: 0,
+      fees: [{ ...view.fees[0], refundedAmount: 0, receiptId: RECEIPT }],
+      charges: [
+        { intentId: INTENT, reference: 'PAY-1A2B-3C4D-5E6F', feeCode: 'SYNTHETIC-FEE', amount: 2500, state: 'succeeded', secondCharge: false, refundedAmount: 0,
+          paidAt: '2026-12-01T10:00:00.000Z', receiptId: RECEIPT, refunds: [], refundable: 2500, canRefund: true },
+        { intentId: SECOND, reference: 'PAY-9Z8Y-7X6W-5V4U', feeCode: 'SYNTHETIC-FEE', amount: 2500, state: 'refund-pending', secondCharge: true, refundedAmount: 0,
+          paidAt: '2026-12-01T10:05:00.000Z', receiptId: null, refunds: [refund, { ...refund, id: 'not-a-uuid' }, { ...refund, state: 'lost' }], refundable: 0, canRefund: true },
+        { intentId: 'x', reference: 'PAY-1', feeCode: 'F', amount: -1, state: 'succeeded' },
+      ],
+    };
+    const p = casePaymentsOf(body)!;
+    assert.equal(p.refundApprovalAbove, 0);
+    assert.equal(p.fees[0]!.receiptId, RECEIPT);
+    assert.equal(p.charges.length, 2, 'the malformed charge is dropped');
+    assert.equal(p.charges[0]!.canRefund, true);
+    assert.equal(p.charges[0]!.refundable, 2500);
+    assert.equal(p.charges[1]!.canRefund, false, 'nothing left to refund: no refund form, whatever canRefund says');
+    assert.equal(p.charges[1]!.refunds.length, 1, 'refunds not in the expected shape are dropped');
+    assert.equal(p.charges[1]!.refunds[0]!.canDecide, true);
+    // The applicant's answer: no staff fields; older answers without charges still read.
+    const applicant = casePaymentsOf({ ...view, charges: [{ ...body.charges[0], refundable: undefined, canRefund: undefined }] })!;
+    assert.equal(applicant.refundApprovalAbove, null);
+    assert.equal(applicant.charges[0]!.canRefund, false);
+    assert.deepEqual(casePaymentsOf(view)!.charges, []);
+  });
+
+  it('a refund needs a known state and reason and a positive amount', () => {
+    assert.ok(refundOf(refund));
+    assert.equal(refundOf({ ...refund, reason: 'goodwill' }), null);
+    assert.equal(refundOf({ ...refund, state: 'done' }), null);
+    assert.equal(refundOf({ ...refund, amount: 0 }), null);
+    assert.equal(refundOf({ ...refund, amount: 1.5 }), null);
+    assert.equal(refundOf({ ...refund, requestedAt: 'yesterday' }), null);
+    assert.equal(refundOf({ ...refund, canDecide: 'yes' })!.canDecide, false, 'only a literal true lets a member of staff decide');
+  });
+
+  it('one payment: its receipt, what was refunded and the approved refunds', () => {
+    const i = intentOf({ ...intent, state: 'partially-refunded', refundedAmount: 1000, receiptId: RECEIPT, secondCharge: false,
+      refunds: [{ ...refund, intentId: INTENT, state: 'succeeded', amount: 1000, receiptId: RECEIPT, requestedBy: undefined, canDecide: undefined }],
+      events: [...intent.events, { seq: 3, at: '2026-12-02T10:00:00.000Z', kind: 'refund-requested', source: 'staff', state: 'refund-pending' },
+        { seq: 4, at: '2026-12-02T10:01:00.000Z', kind: 'refund-succeeded', source: 'provider', state: 'partially-refunded' }] })!;
+    assert.equal(i.refundedAmount, 1000);
+    assert.equal(i.receiptId, RECEIPT);
+    assert.equal(i.refunds.length, 1);
+    assert.deepEqual(i.events.map((e) => e.kind), ['created', 'refund-succeeded'], 'not the institution\'s deliberation on the refund');
+    assert.equal(intentOf(intent)!.refunds.length, 0);
+    assert.equal(intentOf({ ...intent, receiptId: '../x' })!.receiptId, null);
+  });
+
+  it('reads a receipt; a refund receipt names its refund; simulated unless the core says otherwise', () => {
+    const r = receiptOf(receipt)!;
+    assert.equal(r.number, 42);
+    assert.equal(receiptNumber(r.number), '000042');
+    assert.equal(r.simulated, true);
+    assert.equal(receiptOf({ ...receipt, simulated: undefined })!.simulated, true);
+    assert.equal(receiptOf({ ...receipt, simulated: false })!.simulated, false);
+    assert.equal(receiptOf({ ...receipt, kind: 'refund' }), null, 'a refund receipt without its refund reference');
+    const refundReceipt = receiptOf({ ...receipt, kind: 'refund', refundReference: 'REF-1A2B-3C4D', refersTo: RECEIPT })!;
+    assert.equal(refundReceipt.refundReference, 'REF-1A2B-3C4D');
+    assert.equal(refundReceipt.refersTo, RECEIPT);
+    assert.equal(receiptOf({ ...receipt, refundReference: 'REF-1A2B-3C4D' })!.refundReference, null, 'a payment receipt has no refund reference');
+    for (const bad of [{ number: 0 }, { number: 1.5 }, { kind: 'invoice' }, { amount: -1 }, { currency: 'tnd' }, { minorUnits: 9 }, { issuedAt: 'x' }, { intentReference: 'p' }, { id: 'x' }]) {
+      assert.equal(receiptOf({ ...receipt, ...bad }), null, JSON.stringify(bad));
+    }
+    assert.deepEqual(receiptsOf([receipt, { ...receipt, id: 'x' }, null]).map((x) => x.id), [RECEIPT]);
+    assert.deepEqual(receiptsOf({ items: [receipt] }), []);
+  });
+
+  it('an amount typed by staff in minor units, never through floating point', () => {
+    assert.equal(parseAmount('2.5', 3), 2500);
+    assert.equal(parseAmount('2,500', 3), 2500);
+    assert.equal(parseAmount(' 2 ', 3), 2000);
+    assert.equal(parseAmount('0.1', 3), 100);
+    assert.equal(parseAmount('0.001', 3), 1);
+    assert.equal(parseAmount('٢٫٥', 3), 2500, 'Arabic-Indic digits and decimal separator');
+    assert.equal(parseAmount('۲.۵۰۰', 3), 2500, 'Eastern Arabic-Indic digits');
+    assert.equal(parseAmount('1\u00a0000', 3), 1_000_000, 'a no-break space between digit groups is ignored');
+    for (const bad of ['0', '0.000', '-1', '1e3', '1.2345', '2.', '.5', '', 'abc', '1,2,3', '9'.repeat(13), '1'.repeat(41)]) assert.equal(parseAmount(bad, 3), null, bad);
+    assert.equal(parseAmount(2500 as unknown, 3), null);
+    assert.equal(parseAmount('12', 0), 12);
+    assert.equal(parseAmount('1.5', 0), null);
+  });
+
+  it('a refused refund becomes a fixed notice; the core\'s text is never shown', () => {
+    assert.equal(refundNotice(409, { code: 'refund-open', message: 'x' }), 'refundOpen');
+    assert.equal(refundNotice(422, { code: 'refund-above-remaining' }), 'refundAboveRemaining');
+    assert.equal(refundNotice(422, { code: 'idempotency-key-reused' }), 'refundConflict');
+    assert.equal(refundNotice(409, {}), 'refundConflict');
+    assert.equal(refundNotice(403, {}), 'wsRefused');
+    assert.equal(refundNotice(404, {}), 'wsNotFound');
+    assert.equal(refundNotice(503, {}), 'paymentUnavailable');
+    assert.equal(refundNotice(400, { code: 'whatever' }), 'refundRefused');
+    for (const n of ['refundOpen', 'refundAboveRemaining', 'refundConflict', 'refundRefused', 'refundAmount', 'refundAwaiting', 'refundSent', 'refundApproved', 'refundRejected', 'wsRefused', 'wsNotFound', 'paymentUnavailable']) assert.ok(NOTICES[n], n);
+  });
+
+  it('every refund state and reason, and the receipt texts, in the three languages', () => {
+    const keys = [...REFUND_STATES.map(refundStateKey), ...REFUND_REASONS.map(refundReasonKey), 'rcpt.kind.payment', 'rcpt.kind.refund', 'rcpt.prototype', 'rcpt.simulated', 'nav.receipts'];
+    for (const lang of ['ar', 'fr', 'en'] as const) for (const k of keys) assert.ok(CATALOGUES[lang][k], `${lang} ${k}`);
+  });
+
+  it('WALLET_RECEIPT_ISSUER: an issuer slug, or none', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+    const base = { CIVORA_ENV: 'test', APP_ORIGIN: 'http://localhost:3100', OIDC_ISSUER: 'http://localhost:8080/realms/civora-citizens', CORE_URL: 'http://127.0.0.1:3000', OIDC_CLIENT_KEY_FILE: '/k' };
+    assert.equal(loadConfig(base, () => pem).walletReceiptIssuer, null);
+    assert.equal(loadConfig({ ...base, WALLET_RECEIPT_ISSUER: 'demo-payments' }, () => pem).walletReceiptIssuer, 'demo-payments');
+    assert.throws(() => loadConfig({ ...base, WALLET_RECEIPT_ISSUER: '../x' }, () => pem), /WALLET_RECEIPT_ISSUER/);
   });
 });

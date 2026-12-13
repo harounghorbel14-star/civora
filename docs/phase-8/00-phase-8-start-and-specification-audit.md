@@ -42,15 +42,15 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-O3 | Reconciliation | |
 | P8-D1 | Payment-intent service | |
 | P8-D2 | Provider adapters: card gateway, e-Dinar/D17 (if a sandbox exists, [U]), PSP | Port `PaymentProvider` (Phase 2 doc 11 §11.2). Simulated until F-01 to F-03 exist |
-| P8-D3 | Receipts as credentials | Through the wallet's credential issuer (Phase 4) |
+| P8-D3 | Receipts as credentials | Through the wallet's credential issuer (Phase 4). *Week 4: SD-JWT VC `urn:civora:tn:synthetic:payment-receipt:1` from the demo issuer `demo-payments`; doc 01 §2.5* |
 | P8-D4 | Reconciliation reports | |
 | P8-A1 | `payments` module | Already a placeholder bounded context in `civora-core` (ADR-001) |
 | P8-A2 | Provider adapters | Adapter registry with the mode check of ADR-028 |
 | P8-A3 | Webhook ingestion with signature verification | |
 | P8-A4 | Idempotency | On intent creation (an `Idempotency-Key`) and on webhooks (the provider's event id) |
 | P8-F1 | Pay a case fee | Needs fees on case types (Q8-2) |
-| P8-F2 | Receipts | |
-| P8-F3 | Refunds workflow (institution-initiated) | |
+| P8-F2 | Receipts | *Week 4: every receipt is labelled a prototype until counsel answers Q8-4; doc 01 §2.5* |
+| P8-F3 | Refunds workflow (institution-initiated) | *Week 4: built with PROPOSED DEFAULTS pending Q8-5 (supervisors of the office ask; another supervisor approves above a threshold, default 0); doc 01 §2.6* |
 | P8-F4 | Payment status in case timeline | Through a domain event to the cases module (ADR-001, ADR-008). *Week 3: built instead by reading both modules' records side by side, without copying payments into the case's history; reason and limits in doc 01 §2.4* |
 | P8-DB1 to DB4 | `payments.payment_intent`, `payments.payment_event`, `payments.receipt`, `payments.reconciliation_batch` | |
 | P8-API1 to API5 | The five endpoints above | Phase 2 doc 10 §10.4 lists the family as `/v1/payments/intents`; the original specification's paths govern; doc 10 §10.4 is aligned in this pull request |
@@ -121,8 +121,8 @@ Under either option this desk work is possible now, because it moves no money an
 | Q8-1 | Does orchestrating payments through licensed providers, without holding funds, need a licence, an agreement or a registration with the BCT under the rules for payment institutions? The repository has not verified those rules | Counsel | Real payments, the pilot |
 | Q8-2 | Which fees are real, and where are they published? Each amount must come from a cited, approved procedure (Phase 5). Until then the case types carry **synthetic** fees, labelled as such | Founder, editors, counsel | Showing a real amount |
 | Q8-3 | Who is the merchant of record: the institution (recommended) or CIVORA? Money flows from the citizen through the provider to the institution, never through CIVORA | Founder, counsel, providers | Merchant onboarding |
-| Q8-4 | What legal value does an electronic receipt have, and must it be signed with a qualified certificate (TunTrust)? | Counsel | The receipt's wording and signature |
-| Q8-5 | Refund rules: who in the institution may refund, up to what amount, with a second approver above a threshold? | Founder, institutions | The refund workflow's defaults |
+| Q8-4 | What legal value does an electronic receipt have, and must it be signed with a qualified certificate (TunTrust)? | Counsel | The receipt's wording and signature. *Week 4: receipts are built and every one says it is a prototype; none is signed with a qualified certificate. Open* |
+| Q8-5 | Refund rules: who in the institution may refund, up to what amount, with a second approver above a threshold? | Founder, institutions | The refund workflow's defaults. *Week 4: built with PROPOSED DEFAULTS (doc 01 §2.6), configurable; not a decision. Open* |
 | Q8-6 | Does e-Dinar/D17 offer a sandbox? Phase 0 marks it [U] | Founder (contact with La Poste) | F-02 |
 | Q8-7 | How long must payment records be kept, and who keeps them (the institution's accounts, CIVORA's records)? | Counsel | Retention settings |
 | Q8-8 | Fraud alert thresholds (attempts per person, per card reference, per institution) | Founder with the first institution | Alert defaults (proposed values are labelled as such) |

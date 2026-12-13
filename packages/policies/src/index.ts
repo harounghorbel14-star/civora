@@ -126,14 +126,21 @@ export class PolicyEngine {
    * the staff member's offices and actor kinds; the case's institution, the office that holds it, and the institution
    * that office belongs to.
    */
-  paymentDecision(input: { action: PaymentAction; staff: StaffFacts; case: { id: string; tenant: string; office: string; officeTenant: string } }): Decision {
+  paymentDecision(input: { action: PaymentAction; staff: StaffFacts; case: { id: string; tenant: string; office: string; officeTenant: string };
+    requestedBy?: string }): Decision {
     if (!PAYMENT_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
     const c = input.case;
-    return this.officeScoped(input.action, input.staff, 'CasePayment', { id: `payments-${c.id}`, tenant: c.tenant, office: c.office, officeTenant: c.officeTenant });
+    // Week 4: an approval names who asked for the refund (FWP2, four eyes); nothing else does.
+    if ((input.action === 'payment:refund-approve') !== (typeof input.requestedBy === 'string')) {
+      return { allowed: false, policies: [], errors: ['requestedBy is given for payment:refund-approve, and only for it'] };
+    }
+    return this.officeScoped(input.action, input.staff, 'CasePayment', { id: `payments-${c.id}`, tenant: c.tenant, office: c.office, officeTenant: c.officeTenant },
+      input.requestedBy);
   }
 
   /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
-  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures' | 'CasePayment', r: { id: string; tenant: string; office: string; officeTenant: string }): Decision {
+  private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures' | 'CasePayment', r: { id: string; tenant: string; office: string; officeTenant: string },
+    requestedBy?: string): Decision {
     const tenants = new Set([s.tenant, r.tenant, r.officeTenant, '-']);
     const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
     // Only the resource's office needs its facts; the caller's other offices matter by identity alone.
@@ -144,7 +151,12 @@ export class PolicyEngine {
       tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
     }, parents: [] });
     entities.push({ uid: { type, id: r.id }, attrs: { tenant: ref('Tenant', r.tenant), office: ref('Office', r.office) }, parents: [] });
-    return this.decide({ principal: { type: 'Officer', id: s.id }, action, resource: { type, id: r.id }, context: { assigneeIsMember: false }, entities });
+    // Someone else named in the context is known by identity only (no office, no role).
+    if (requestedBy !== undefined && requestedBy !== s.id) {
+      entities.push({ uid: { type: 'Officer', id: requestedBy }, attrs: { tenant: ref('Tenant', '-'), memberOf: [], supervises: [], actors: [] }, parents: [] });
+    }
+    const context = requestedBy === undefined ? { assigneeIsMember: false } : { assigneeIsMember: false, requestedBy: ref('Officer', requestedBy) };
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action, resource: { type, id: r.id }, context, entities });
   }
 }
 
@@ -157,7 +169,7 @@ export const APPOINTMENT_ACTIONS = ['appointment:view', 'appointment:manage', 'c
 export type AppointmentAction = typeof APPOINTMENT_ACTIONS[number];
 export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
 export type FiguresAction = typeof FIGURES_ACTIONS[number];
-export const PAYMENT_ACTIONS = ['payment:view'] as const;
+export const PAYMENT_ACTIONS = ['payment:view', 'payment:refund', 'payment:refund-approve'] as const;
 export type PaymentAction = typeof PAYMENT_ACTIONS[number];
 
 // ---- Health (Phase 7, Tier T0). Loaded only by the health-bridge: PolicyEngine.loadHealth(). ----

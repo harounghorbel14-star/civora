@@ -1,16 +1,27 @@
-import { BadGatewayException, BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpException, HttpStatus, Inject,
+import { BadGatewayException, BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, HttpException, HttpStatus, Inject,
   NotFoundException, Param, Post, Req, Res, ServiceUnavailableException, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { IdentityGuard, type IdentifiedRequest, RequireStepUp, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, PaymentsError } from './payments.repository';
-import { type CasePaymentsView, type IntentView, type Payments, type StaffCaller, staffActors } from './payments.service';
+import { type CasePaymentsView, type IntentView, type Payments, type ReceiptView, REFUND_REASONS, type RefundView, type StaffCaller,
+  staffActors } from './payments.service';
 import { PAYMENTS } from './tokens';
 
 class StartPaymentDto {
   @ApiProperty({ description: 'One of the caller\'s open cases' }) caseId!: string;
   @ApiProperty({ example: 'SYNTHETIC-FEE', description: 'The code of one of the case type\'s fees (the amount comes from the fee, never from the client)' })
   feeCode!: string;
+}
+
+class RequestRefundDto {
+  @ApiProperty({ example: 1000, description: 'In the currency\'s smallest unit (millimes for TND); at most what is left of the payment' }) amount!: number;
+  @ApiProperty({ enum: REFUND_REASONS, description: 'second-charge for a second charge of a paid fee; institution-decision for the fee\'s payment' })
+  reason!: string;
+}
+
+class RefundDecisionDto {
+  @ApiProperty({ enum: ['approve', 'reject'] }) decision!: string;
 }
 
 function rethrow(e: unknown, res?: Response): never {
@@ -24,6 +35,8 @@ function rethrow(e: unknown, res?: Response): never {
       throw new HttpException({ message: e.message, code: 'payment-open' }, HttpStatus.CONFLICT);
     }
     if (e.kind === 'already-paid') throw new HttpException({ message: e.message, code: 'fee-already-paid' }, HttpStatus.CONFLICT);
+    if (e.kind === 'refund-open') throw new HttpException({ message: e.message, code: 'refund-open' }, HttpStatus.CONFLICT);
+    if (e.kind === 'above-remaining') throw new UnprocessableEntityException({ message: e.message, code: 'refund-above-remaining' });
     // An earlier attempt's answer from the provider contradicts CIVORA's record: alerted on, resolved by a person.
     if (e.kind === 'under-review') throw new HttpException({ message: e.message, code: 'payment-under-review' }, HttpStatus.CONFLICT);
     if (e.kind === 'conflict') throw new HttpException(e.message, HttpStatus.CONFLICT);
@@ -56,6 +69,13 @@ export class PaymentsController {
     const id = req.identity!;
     if (id.realm !== 'citizens') throw new ForbiddenException('a fee is paid by a citizen for their own case');
     return { personId: id.personId, tenantId: null };
+  }
+
+  /** A member of staff, with the offices they work in read from iam at this request (ADR-016). */
+  private async staffOnly(req: IdentifiedRequest): Promise<StaffCaller> {
+    const c = await this.anyone(req);
+    if (!c.tenantId) throw new ForbiddenException('for the institution\'s staff');
+    return c as StaffCaller;
   }
 
   /** A citizen, or a member of staff with the offices they work in read from iam at this request (ADR-016). */
@@ -110,6 +130,60 @@ export class PaymentsController {
   })
   async casePayments(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<CasePaymentsView> {
     try { return await this.p().casePayments(await this.anyone(req), id); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/payment-intents/:id/refunds')
+  @RequireStepUp()
+  @ApiOperation({
+    summary: 'Start a refund of a charge of a case (staff, recent sign-in; P8-F3). A supervisor of the office that holds the case (Cedar '
+      + 'payment:refund). Above the institution\'s threshold it waits for a second supervisor (state awaiting-approval); otherwise it is sent '
+      + 'to the provider now. The same Idempotency-Key with the same request returns the same refund (200); with another 422. 409 code '
+      + 'refund-open while another refund of the payment is open; 422 code refund-above-remaining above what is left. PROPOSED DEFAULTS '
+      + 'pending Q8-5. SIMULATED provider only',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'A UUID made by the client for this refund; reused on every retry' })
+  @ApiBody({ type: RequestRefundDto })
+  @ApiResponse({ status: 201, description: 'A new refund' })
+  @ApiResponse({ status: 200, description: 'The refund this Idempotency-Key already made' })
+  async requestRefund(@Req() req: IdentifiedRequest, @Param('id') id: string, @Headers('idempotency-key') key: string | undefined,
+    @Body() body: RequestRefundDto, @Res({ passthrough: true }) res: Response): Promise<RefundView> {
+    try {
+      const out = await this.p().requestRefund(await this.staffOnly(req), id, key, body ?? {});
+      res.status(out.created ? HttpStatus.CREATED : HttpStatus.OK);
+      return out.refund;
+    } catch (e) {
+      rethrow(e, res);
+    }
+  }
+
+  @Post('v1/payment-refunds/:id/decision')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Approve or reject a refund awaiting approval (staff, recent sign-in; P8-F3): a supervisor of the office that holds the case, '
+      + 'never the person who asked (Cedar payment:refund-approve, four eyes; checked by the database too). Approved: sent to the provider. '
+      + '409 if already decided. PROPOSED DEFAULTS pending Q8-5',
+  })
+  @ApiBody({ type: RefundDecisionDto })
+  async decideRefund(@Req() req: IdentifiedRequest, @Param('id') id: string, @Body() body: RefundDecisionDto): Promise<RefundView> {
+    try { return await this.p().decideRefund(await this.staffOnly(req), id, body ?? {}); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/receipts/:id')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({
+    summary: 'A receipt (P8-F2): the payer\'s own, or for staff one of a case whose payments they may read (Cedar payment:view). Anything '
+      + 'else → 404. Every receipt is a PROTOTYPE (its legal value is open: Q8-4), and simulated while the provider is',
+  })
+  async receipt(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<ReceiptView> {
+    try { return await this.p().receipt(await this.anyone(req), id); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/me/receipts')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({ summary: 'The caller\'s receipts, newest first (citizens; P8-F2). PROTOTYPES (Q8-4)' })
+  async myReceipts(@Req() req: IdentifiedRequest): Promise<ReceiptView[]> {
+    try { return await this.p().myReceipts(this.citizen(req)); } catch (e) { rethrow(e); }
   }
 
   @Get('v1/me/payments')

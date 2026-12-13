@@ -13,6 +13,7 @@ import { readSecret } from '../../config/app-config';
 import { SimulatedCardProvider } from './adapters/payment-provider/simulated-card/simulated-card.adapter';
 import { SimulatedCardGateway } from './adapters/payment-provider/simulated-card/simulated-card-gateway';
 import { SimulatedCardPageController } from './adapters/payment-provider/simulated-card/simulated-card-page.controller';
+import { deliverSimulatedWebhook } from './adapters/payment-provider/simulated-card/simulated-webhook-delivery';
 import type { PaymentProvider } from './ports/payment-provider';
 
 /**
@@ -68,7 +69,9 @@ import type { PaymentProvider } from './ports/payment-provider';
       inject: [SIM_CARD_GATEWAY],
       useFactory: (gateway: SimulatedCardGateway | null): PaymentProvider | null => {
         if (!gateway) return null;
-        return new SimulatedCardProvider(gateway, Buffer.from(readSecret(process.env, 'PAYMENTS_SIM_WEBHOOK_SECRET')!), stdoutIntegrationLog);
+        // Refund webhooks (week 4) are delivered like the page's payment webhooks, to PAYMENTS_SIM_WEBHOOK_URL.
+        return new SimulatedCardProvider(gateway, Buffer.from(readSecret(process.env, 'PAYMENTS_SIM_WEBHOOK_SECRET')!), stdoutIntegrationLog, undefined,
+          (w) => deliverSimulatedWebhook(w, process.env.PAYMENTS_SIM_WEBHOOK_URL, stdoutIntegrationLog, 'case fee refund (P8-F3)'));
       },
     },
   ],

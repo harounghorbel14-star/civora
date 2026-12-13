@@ -1315,6 +1315,11 @@
             "description": "credential_configuration_id from the issuer metadata",
             "example": "residence-certificate-1",
             "type": "string"
+          },
+          "subject_ref": {
+            "description": "For a payment receipt credential (payment-receipt-1): the id of one of your receipts. Not allowed for other credentials",
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
@@ -1619,6 +1624,21 @@
         ],
         "type": "object"
       },
+      "RefundDecisionDto": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
       "RegistrationAccepted": {
         "properties": {
           "status": {
@@ -1678,6 +1698,28 @@
           "client_id",
           "vct",
           "claims"
+        ],
+        "type": "object"
+      },
+      "RequestRefundDto": {
+        "properties": {
+          "amount": {
+            "description": "In the currency's smallest unit (millimes for TND); at most what is left of the payment",
+            "example": 1000,
+            "type": "number"
+          },
+          "reason": {
+            "description": "second-charge for a second charge of a paid fee; institution-decision for the fee's payment",
+            "enum": [
+              "second-charge",
+              "institution-decision"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason"
         ],
         "type": "object"
       },
@@ -4080,6 +4122,26 @@
         ]
       }
     },
+    "/v1/me/receipts": {
+      "get": {
+        "operationId": "PaymentsController_myReceipts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's receipts, newest first (citizens; P8-F2). PROTOTYPES (Q8-4)",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/me/sessions": {
       "delete": {
         "operationId": "endMyOtherSessions",
@@ -4767,6 +4829,128 @@
           }
         ],
         "summary": "A payment of the caller, with its history (P8-API2). Another person's → 404",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payment-intents/{id}/refunds": {
+      "post": {
+        "operationId": "PaymentsController_requestRefund",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A UUID made by the client for this refund; reused on every retry",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestRefundDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The refund this Idempotency-Key already made"
+          },
+          "201": {
+            "description": "A new refund"
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a refund of a charge of a case (staff, recent sign-in; P8-F3). A supervisor of the office that holds the case (Cedar payment:refund). Above the institution's threshold it waits for a second supervisor (state awaiting-approval); otherwise it is sent to the provider now. The same Idempotency-Key with the same request returns the same refund (200); with another 422. 409 code refund-open while another refund of the payment is open; 422 code refund-above-remaining above what is left. PROPOSED DEFAULTS pending Q8-5. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/payment-refunds/{id}/decision": {
+      "post": {
+        "operationId": "PaymentsController_decideRefund",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundDecisionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve or reject a refund awaiting approval (staff, recent sign-in; P8-F3): a supervisor of the office that holds the case, never the person who asked (Cedar payment:refund-approve, four eyes; checked by the database too). Approved: sent to the provider. 409 if already decided. PROPOSED DEFAULTS pending Q8-5",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/receipts/{id}": {
+      "get": {
+        "operationId": "PaymentsController_receipt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A receipt (P8-F2): the payer's own, or for staff one of a case whose payments they may read (Cedar payment:view). Anything else → 404. Every receipt is a PROTOTYPE (its legal value is open: Q8-4), and simulated while the provider is",
         "tags": [
           "payments"
         ]
@@ -5544,10 +5728,10 @@
             "description": "No such provider in this cell"
           },
           "409": {
-            "description": "An event this cell does not apply yet (refunds); the provider delivers it again later"
+            "description": "An event this cell does not apply; the provider delivers it again later"
           }
         },
-        "summary": "A payment provider's webhook (the provider only; no user token; P8-API2). The body is verified against the provider's signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency other than the payment's is recorded and refused. 200 for every verified event, with what was done (outcome)",
+        "summary": "A payment provider's webhook (the provider only; no user token; P8-API2). The body is verified against the provider's signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency other than the payment's (or, for a refund event, the refund's: week 4) is recorded and refused. 200 for every verified event, with what was done (outcome)",
         "tags": [
           "payments"
         ]

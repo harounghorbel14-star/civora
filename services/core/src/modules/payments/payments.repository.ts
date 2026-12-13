@@ -9,7 +9,7 @@ export interface Caller {
 export class PaymentsError extends Error {
   constructor(
     readonly kind: 'not-found' | 'forbidden' | 'conflict' | 'invalid' | 'key-reused' | 'already-paid' | 'open' | 'unavailable' | 'provider-refused'
-      | 'unsettled' | 'under-review',
+      | 'unsettled' | 'under-review' | 'refund-open' | 'above-remaining',
     message: string,
     /**
      * For `open`: the caller's open intent for this fee, to resume. For `unsettled` (P8004): the earlier attempt the
@@ -29,9 +29,14 @@ function mapError(e: unknown): never {
   if (x.code === 'P8002') throw new PaymentsError('already-paid', msg);
   if (x.code === 'P8003') throw new PaymentsError('open', msg, x.hint && /^[0-9a-f-]{36}$/.test(x.hint) ? x.hint : undefined);
   if (x.code === 'P8004' && x.hint && /^[0-9a-f-]{36}$/.test(x.hint)) throw new PaymentsError('unsettled', msg, x.hint);
+  if (x.code === 'P8005') throw new PaymentsError('refund-open', msg);
+  if (x.code === 'P8006') throw new PaymentsError('above-remaining', msg);
   if (x.code === '42501') throw new PaymentsError('forbidden', msg);
   if (x.code === '42704') throw new PaymentsError('not-found', msg);
-  if (x.code === '23505') throw new PaymentsError('conflict', x.constraint === 'payment_intent_paid_once' ? 'this fee is already paid' : 'please try again');
+  if (x.code === '23505') {
+    if (x.constraint === 'refund_one_open') throw new PaymentsError('refund-open', 'a refund of this payment is already open');
+    throw new PaymentsError('conflict', x.constraint === 'payment_intent_paid_once' ? 'this fee is already paid' : 'please try again');
+  }
   if (x.code === '55000' || x.code === '40P01' || x.code === '40001') throw new PaymentsError('conflict', msg);
   if (x.code === '22023' || x.code === '23514' || x.code === '22P02') throw new PaymentsError('invalid', msg);
   throw e;
@@ -41,8 +46,32 @@ export interface IntentRow {
   id: string; reference: string; tenantId: string; officeId: string | null; caseId: string; caseType: string; caseTypeVersion: string;
   feeCode: string; amount: number; currency: string; payerId: string; provider: string; mode: string; providerRef: string | null;
   redirectUrl: string | null; state: string; expiresAt: Date; paidAt: Date | null; version: number; createdAt: Date; updatedAt: Date;
+  /** Week 4: a second charge of a paid fee (owed back), and what its refunds gave back so far. */
+  secondCharge: boolean; refundedAmount: number;
 }
-export interface IntentEventRow { seq: number; at: Date; kind: string; source: string; state: string }
+export interface IntentEventRow { seq: number; at: Date; kind: string; source: string; state: string; refundId: string | null }
+
+/** P8-F3 (week 4, migration 1767139200000). `requestedBy` and `decidedBy` are staff ids: for staff views only. */
+export interface RefundRow {
+  id: string; reference: string; intentId: string; caseId: string; amount: number; currency: string; reason: 'second-charge' | 'institution-decision';
+  state: 'awaiting-approval' | 'approved' | 'pending' | 'succeeded' | 'failed' | 'rejected'; needsApproval: boolean; requestedBy: string;
+  requestedAt: Date; decidedBy: string | null; decidedAt: Date | null; settledAt: Date | null; version: number;
+}
+/** P8-F2 (week 4). What a receipt says; written once. */
+export interface ReceiptRow {
+  id: string; tenantId: string; number: number; kind: 'payment' | 'refund'; intentId: string; refundId: string | null; refersTo: string | null;
+  intentReference: string; refundReference: string | null; payerId: string; caseId: string; caseType: string; feeCode: string; amount: number;
+  currency: string; provider: string; mode: string; secondCharge: boolean; movedAt: Date; issuedAt: Date;
+}
+/** What applying a provider's refund event did (migration 1767139200000, apply_refund_event). */
+export type RefundWebhookOutcome = 'applied' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-refund';
+/** A provider's refund event whose signature and time the adapter has verified. */
+export interface ProviderRefundEvent {
+  provider: string; eventId: string; kind: 'refund.succeeded' | 'refund.failed'; intentId: string; refundId: string; providerRef: string;
+  amount: number; currency: string; occurredAt: Date;
+}
+/** An approved refund the system has to send to the provider. */
+export interface RefundToSend { refundId: string; intentId: string; provider: string; providerRef: string; amount: number; currency: string }
 
 /** What applying a provider's event did (migration 1766793600000). */
 export type WebhookOutcome = 'applied' | 'duplicate-payment' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-intent';
@@ -72,7 +101,14 @@ export interface NewIntent {
 const INTENT_COLUMNS = `i.id, i.reference, i.tenant_id as "tenantId", i.office_id as "officeId", i.case_id as "caseId", i.case_type as "caseType",
   i.case_type_version as "caseTypeVersion", i.fee_code as "feeCode", i.amount::integer as amount, i.currency, i.payer_id as "payerId", i.provider, i.mode,
   i.provider_ref as "providerRef", i.redirect_url as "redirectUrl", i.state, i.expires_at as "expiresAt", i.paid_at as "paidAt", i.version,
-  i.created_at as "createdAt", i.updated_at as "updatedAt"`;
+  i.created_at as "createdAt", i.updated_at as "updatedAt", i.second_charge as "secondCharge", i.refunded_amount::integer as "refundedAmount"`;
+const REFUND_COLUMNS = `r.id, r.reference, r.intent_id as "intentId", r.case_id as "caseId", r.amount::integer as amount, r.currency, r.reason, r.state,
+  r.needs_approval as "needsApproval", r.requested_by as "requestedBy", r.requested_at as "requestedAt", r.decided_by as "decidedBy",
+  r.decided_at as "decidedAt", r.settled_at as "settledAt", r.version`;
+const RECEIPT_COLUMNS = `r.id, r.tenant_id as "tenantId", r.number::integer as number, r.kind, r.intent_id as "intentId", r.refund_id as "refundId",
+  r.refers_to as "refersTo", r.intent_reference as "intentReference", r.refund_reference as "refundReference", r.payer_id as "payerId",
+  r.case_id as "caseId", r.case_type as "caseType", r.fee_code as "feeCode", r.amount::integer as amount, r.currency, r.provider, r.mode,
+  r.second_charge as "secondCharge", r.moved_at as "movedAt", r.issued_at as "issuedAt"`;
 
 /**
  * The payments schema, as the least-privilege application role. Every call runs in one transaction with the caller's
@@ -158,14 +194,16 @@ export class PaymentsRepository {
     }
   }
 
-  /** The intent if the caller may read it (row-level security), with its history; null otherwise. */
-  intent(caller: Caller, id: string): Promise<{ intent: IntentRow; events: IntentEventRow[] } | null> {
+  /** The intent if the caller may read it (row-level security), with its history, refunds and receipts; null otherwise. */
+  intent(caller: Caller, id: string): Promise<{ intent: IntentRow; events: IntentEventRow[]; refunds: RefundRow[]; receipts: ReceiptRow[] } | null> {
     return this.as(caller, async (c) => {
       const intent = (await c.query<IntentRow>(`select ${INTENT_COLUMNS} from payments.payment_intent i where i.id = $1`, [id])).rows[0];
       if (!intent) return null;
       const events = (await c.query<IntentEventRow>(
-        'select seq, at, kind, source, state from payments.payment_event where intent_id = $1 order by seq limit 200', [id])).rows;
-      return { intent, events };
+        'select seq, at, kind, source, state, refund_id as "refundId" from payments.payment_event where intent_id = $1 order by seq limit 200', [id])).rows;
+      const refunds = (await c.query<RefundRow>(`select ${REFUND_COLUMNS} from payments.refund r where r.intent_id = $1 order by r.requested_at, r.id limit 50`, [id])).rows;
+      const receipts = (await c.query<ReceiptRow>(`select ${RECEIPT_COLUMNS} from payments.receipt r where r.intent_id = $1 order by r.number limit 50`, [id])).rows;
+      return { intent, events, refunds, receipts };
     });
   }
 
@@ -174,15 +212,23 @@ export class PaymentsRepository {
    * ones they paid; a member of staff (a tenant in `caller`) those of their institution, and only after the API has
    * authorised them for this case (migration 1766966400000).
    */
-  caseIntents(caller: Caller, caseId: string): Promise<{ intent: IntentRow; events: IntentEventRow[] }[]> {
+  caseIntents(caller: Caller, caseId: string): Promise<{ intent: IntentRow; events: IntentEventRow[]; refunds: RefundRow[]; receipts: ReceiptRow[] }[]> {
     return this.as(caller, async (c) => {
       const intents = (await c.query<IntentRow>(
         `select ${INTENT_COLUMNS} from payments.payment_intent i where i.case_id = $1 order by i.created_at, i.id limit 100`, [caseId])).rows;
       if (intents.length === 0) return [];
+      const ids = intents.map((i) => i.id);
       const events = (await c.query<IntentEventRow & { intentId: string }>(
-        `select intent_id as "intentId", seq, at, kind, source, state from payments.payment_event where intent_id = any($1::uuid[])
-          order by at, intent_id, seq limit 1000`, [intents.map((i) => i.id)])).rows;
-      return intents.map((intent) => ({ intent, events: events.filter((e) => e.intentId === intent.id).map(({ intentId: _, ...e }) => e) }));
+        `select intent_id as "intentId", seq, at, kind, source, state, refund_id as "refundId" from payments.payment_event where intent_id = any($1::uuid[])
+          order by at, intent_id, seq limit 1000`, [ids])).rows;
+      const refunds = (await c.query<RefundRow>(`select ${REFUND_COLUMNS} from payments.refund r where r.intent_id = any($1::uuid[]) order by r.requested_at, r.id limit 500`,
+        [ids])).rows;
+      const receipts = (await c.query<ReceiptRow>(`select ${RECEIPT_COLUMNS} from payments.receipt r where r.intent_id = any($1::uuid[]) order by r.number limit 500`,
+        [ids])).rows;
+      return intents.map((intent) => ({
+        intent, events: events.filter((e) => e.intentId === intent.id).map(({ intentId: _, ...e }) => e),
+        refunds: refunds.filter((r) => r.intentId === intent.id), receipts: receipts.filter((r) => r.intentId === intent.id),
+      }));
     }, caller.tenantId ? caseId : '');
   }
 
@@ -190,6 +236,111 @@ export class PaymentsRepository {
   mine(caller: Caller, limit: number): Promise<IntentRow[]> {
     return this.as(caller, async (c) => (await c.query<IntentRow>(
       `select ${INTENT_COLUMNS} from payments.payment_intent i where i.payer_id = $1 order by i.created_at desc limit $2`, [caller.personId, limit])).rows);
+  }
+
+  /**
+   * Week 4. The case of a payment, refund or receipt of the staff member's institution (and, for a refund, who asked),
+   * for the API to authorise (cases module, then Cedar) before anything else is read. Null if none.
+   */
+  staffCaseOf(caller: Caller, kind: 'intent' | 'refund' | 'receipt', id: string): Promise<{ caseId: string; requestedBy: string | null } | null> {
+    return this.as(caller, async (c) => {
+      const r = (await c.query<{ case_id: string; requested_by: string | null }>('select case_id, requested_by from payments.staff_case_of($1, $2)', [kind, id])).rows[0];
+      return r ? { caseId: r.case_id, requestedBy: r.requested_by } : null;
+    });
+  }
+
+  /** P8-F3. Staff start a refund of a payment of the case the API authorised (`authorisedCase`). */
+  requestRefund(caller: Caller, authorisedCase: string, n: { intentId: string; amount: number; reason: string; idempotencyKey: string; requestDigest: string;
+    approvalAbove: number }): Promise<{ id: string; created: boolean; state: RefundRow['state'] }> {
+    return this.as(caller, async (c) => (await c.query<{ id: string; created: boolean; state: RefundRow['state'] }>(
+      'select id, created, state from payments.request_refund($1, $2, $3, $4, $5, $6)',
+      [n.intentId, n.amount, n.reason, n.idempotencyKey, n.requestDigest, n.approvalAbove])).rows[0]!, authorisedCase);
+  }
+
+  /** P8-F3. A second member of staff approves or rejects a refund (four eyes, checked by the function too). */
+  decideRefund(caller: Caller, authorisedCase: string, refundId: string, approve: boolean): Promise<{ state: RefundRow['state']; version: number }> {
+    return this.as(caller, async (c) => (await c.query<{ state: RefundRow['state']; version: number }>(
+      'select state, version from payments.decide_refund($1, $2)', [refundId, approve])).rows[0]!, authorisedCase);
+  }
+
+  /** A refund as the caller may read it (row-level security; staff: the case the API authorised). */
+  refund(caller: Caller, authorisedCase: string, refundId: string): Promise<RefundRow | null> {
+    return this.as(caller, async (c) => (await c.query<RefundRow>(`select ${REFUND_COLUMNS} from payments.refund r where r.id = $1`, [refundId])).rows[0] ?? null,
+      authorisedCase);
+  }
+
+  /** P8-F2. A receipt as the caller may read it: the payer, or staff for the case the API authorised. */
+  receipt(caller: Caller, authorisedCase: string, receiptId: string): Promise<ReceiptRow | null> {
+    return this.as(caller, async (c) => (await c.query<ReceiptRow>(`select ${RECEIPT_COLUMNS} from payments.receipt r where r.id = $1`, [receiptId])).rows[0] ?? null,
+      authorisedCase);
+  }
+
+  /** The caller's receipts, newest first (citizens). */
+  myReceipts(caller: Caller, limit: number): Promise<ReceiptRow[]> {
+    return this.as(caller, async (c) => (await c.query<ReceiptRow>(
+      `select ${RECEIPT_COLUMNS} from payments.receipt r where r.payer_id = $1 order by r.issued_at desc, r.number desc limit $2`, [caller.personId, limit])).rows);
+  }
+
+  /** Approved refunds to send to the provider, for the system (`refundId`: only that one). */
+  refundsToSend(refundId: string | null, limit: number): Promise<RefundToSend[]> {
+    return this.system(async (c) => (await c.query<RefundToSend>(
+      `select refund as "refundId", intent as "intentId", provider, provider_ref as "providerRef", amount::integer as amount, currency
+         from payments.refunds_to_send($1, $2)`, [refundId, limit])).rows);
+  }
+
+  /** The provider took the refund; for the system. */
+  refundSent(refundId: string, providerRefundRef: string): Promise<{ outcome: 'sent' | 'recorded' | 'no-change'; state: string }> {
+    return this.system(async (c) => {
+      const r = (await c.query<{ outcome: 'sent' | 'recorded' | 'no-change'; refund_state: string }>(
+        'select outcome, refund_state from payments.refund_sent($1, $2)', [refundId, providerRefundRef])).rows[0]!;
+      return { outcome: r.outcome, state: r.refund_state };
+    });
+  }
+
+  /** The provider refused the refund; for the system. */
+  refundRefused(refundId: string): Promise<{ outcome: 'refused' | 'no-change'; state: string }> {
+    return this.system(async (c) => {
+      const r = (await c.query<{ outcome: 'refused' | 'no-change'; refund_state: string }>(
+        'select outcome, refund_state from payments.refund_refused($1)', [refundId])).rows[0]!;
+      return { outcome: r.outcome, state: r.refund_state };
+    });
+  }
+
+  /** P8-A3 for refunds: applies a verified provider refund event, for the provider (no person, no tenant). */
+  async applyRefundEvent(e: ProviderRefundEvent): Promise<{ outcome: RefundWebhookOutcome; refundId: string | null; refundState: string | null;
+    intentState: string | null }> {
+    try {
+      return await this.system(async (c) => {
+        const r = (await c.query<{ outcome: RefundWebhookOutcome; refund: string | null; refund_state: string | null; intent_state: string | null }>(
+          'select outcome, refund, refund_state, intent_state from payments.apply_refund_event($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+          [e.provider, e.eventId, e.kind, e.intentId, e.refundId, e.providerRef, e.amount, e.currency, e.occurredAt])).rows[0]!;
+        return { outcome: r.outcome, refundId: r.refund, refundState: r.refund_state, intentState: r.intent_state };
+      });
+    } catch (err) {
+      const x = err as { code?: string; constraint?: string };
+      if (x.code === '23505' && x.constraint === 'payment_event_provider_once') return { outcome: 'duplicate-event', refundId: null, refundState: null, intentState: null };
+      mapError(err);
+    }
+  }
+
+  /** One transaction with no person and no tenant: the provider, or the system. */
+  private async system<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
+    const c = await this.pool.connect();
+    try {
+      await c.query('begin');
+      await c.query("select set_config('app.person_id', '', true), set_config('app.tenant_id', '', true), set_config('app.payments_case', '', true)");
+      const out = await fn(c);
+      await c.query('commit');
+      return out;
+    } catch (err) {
+      await c.query('rollback').catch(() => undefined);
+      if (err instanceof PaymentsError) throw err;
+      const x = err as { code?: string; constraint?: string };
+      if (x.code === '23505' && x.constraint === 'payment_event_provider_once') throw err;
+      mapError(err);
+    } finally {
+      c.release();
+    }
   }
 
   async close(): Promise<void> {

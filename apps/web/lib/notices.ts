@@ -107,6 +107,16 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   paymentUnavailable: { key: 'pay.notice.unavailable', tone: 'warning' },
   paymentTooMany: { key: 'pay.notice.tooMany', tone: 'warning' },
   paymentRefused: { key: 'pay.notice.refused', tone: 'danger' },
+  // Phase 8 week 4: refunds in the Workspace (doc phase-8/01 §2.6).
+  refundAwaiting: { key: 'ws.notice.refundAwaiting', tone: 'info' },
+  refundSent: { key: 'ws.notice.refundSent', tone: 'success' },
+  refundApproved: { key: 'ws.notice.refundApproved', tone: 'success' },
+  refundRejected: { key: 'ws.notice.refundRejected', tone: 'info' },
+  refundOpen: { key: 'ws.notice.refundOpen', tone: 'warning' },
+  refundAboveRemaining: { key: 'ws.notice.refundAboveRemaining', tone: 'danger' },
+  refundConflict: { key: 'ws.notice.refundConflict', tone: 'warning' },
+  refundRefused: { key: 'ws.notice.refundRefused', tone: 'danger' },
+  refundAmount: { key: 'ws.notice.refundAmount', tone: 'danger' },
   // Phase 7: the patient's health pages and the clinic demo app (synthetic data only).
   healthLinked: { key: 'health.notice.linked', tone: 'success' },
   healthGranted: { key: 'health.notice.granted', tone: 'success' },

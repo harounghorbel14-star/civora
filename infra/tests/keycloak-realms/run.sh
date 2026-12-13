@@ -120,18 +120,25 @@ stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready
 # Phase 4 (doc phase-4/09): the wallet on, for the citizen web app's digital documents page. The demo issuer's key is
 # made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
 wallet_env=(); catalogue_env=()
-if part wallet || part editor; then
+if part wallet || part editor || part workspace; then
   hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1)
   [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
   mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
   hsm_pin=$(rnd 12); hsm_so=$(rnd 12)
 fi
-if part wallet; then
+# Phase 8 week 4 (P8-F2): the wallet is also on for the Workspace part, where fees are paid, so that a receipt can be
+# taken into the wallet; the receipt credential has its own demo issuer and key (on the same token), and its claims come
+# from the payments module (wallet.set_claim_source).
+if part wallet || part workspace; then
   SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
     --module "$hsm_module" --token-label civora-wallet --key-label demo-civil-registry-1 --key-id 01 --kid demo-civil-registry-1 \
     --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
+  SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
+    --module "$hsm_module" --token-label civora-wallet --key-label demo-payments-1 --key-id 03 --kid demo-payments-1 \
+    --out "$work/ceremony" --operator "Test operator" --witness "Test witness" >/dev/null
+  pay_jwk=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["public_jwk"]))' "$work/ceremony/demo-payments-1.ceremony.json")
   jwk=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["public_jwk"]))' "$work/ceremony/demo-civil-registry-1.ceremony.json")
-  docker exec -i kr-db psql -qU civora_core -d civora_core -v ON_ERROR_STOP=1 -v jwk="$jwk" >/dev/null <<'SQL'
+  docker exec -i kr-db psql -qU civora_core -d civora_core -v ON_ERROR_STOP=1 -v jwk="$jwk" -v pay_jwk="$pay_jwk" >/dev/null <<'SQL'
 select wallet.register_credential_type(
   wallet.register_issuer('demo-civil-registry', 'https://wallet.civora-cell.invalid/issuers/demo-civil-registry',
     '{"ar":"السجل المدني (تجريبي)","fr":"État civil (démo)","en":"Civil registry (demo)"}', 'demo-civil-registry-1', :'jwk'::jsonb, 'civora-wallet', '01'),
@@ -139,9 +146,19 @@ select wallet.register_credential_type(
   '{"ar":"شهادة إقامة (تجريبية)","fr":"Certificat de résidence (démo)","en":"Residence certificate (demo)"}',
   array['given_name','family_name','birthdate','address','address/locality','address/country'],
   array['given_name','family_name','birthdate','address/locality'], 365, 'residence-certificate', array[30,7]);
+-- The receipt credential (services/core/src/modules/payments/receipt-claims.ts, RECEIPT_CREDENTIAL): a prototype (Q8-4).
+select wallet.set_claim_source(wallet.register_credential_type(
+  wallet.register_issuer('demo-payments', 'https://wallet.civora-cell.invalid/issuers/demo-payments',
+    '{"ar":"دفع المعاليم (تجريبي)","fr":"Paiement des frais (démo)","en":"Fee payments (demo)"}', 'demo-payments-1', :'pay_jwk'::jsonb, 'civora-wallet', '03'),
+  'urn:civora:tn:synthetic:payment-receipt:1',
+  '{"ar":"وصل خلاص (نموذج أولي)","fr":"Reçu de paiement (prototype)","en":"Payment receipt (prototype)"}',
+  array['receipt_id','receipt_number','receipt_kind','amount','currency','currency_minor_units','fee_code','case_type','payment_reference',
+        'refund_reference','refers_to_receipt','second_charge','money_moved_at','receipt_issued_at','simulated','prototype'],
+  array['amount','currency','currency_minor_units','fee_code','case_type','payment_reference','refund_reference','refers_to_receipt',
+        'second_charge','money_moved_at','receipt_issued_at'], 3650, null, array[]::integer[]), 'payment-receipt');
 SQL
   wallet_env=(WALLET_PUBLIC_URL=https://wallet.civora-cell.invalid WALLET_HSM_MODULE="$hsm_module" SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
-  stamp "wallet on: demo issuer key made on SoftHSM by the ceremony script, issuer and a synthetic credential type registered"
+  stamp "wallet on: demo issuer keys made on SoftHSM by the ceremony script, issuers, a synthetic credential type and the receipt type registered"
 fi
 # Phase 5 (doc phase-5/07): the services directory for the editors' journey. Its own database with its own migrations
 # (pg-public in a cell), the application role reading it; the cell's content key made on SoftHSM by the same ceremony
@@ -291,6 +308,7 @@ fi
 if part web || part negative || part wallet || part workspace || part health; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
+    WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
     NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
   web_pid=$!
@@ -365,10 +383,10 @@ part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$
 part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"
 part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" EDITOR_URL="$editor" \
   ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
-part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, fees paid on the SIMULATED provider (Phase 8), axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, fees paid and refunded on the SIMULATED provider with receipts (Phase 8), axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part workspace && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
   REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" RECOVERY_MARKER_OUT="$work/recovery-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
-  SIM_PSP_URL="http://127.0.0.1:$core_port/sim-psp" \
+  SIM_PSP_URL="http://127.0.0.1:$core_port/sim-psp" RECEIPT_WALLET=1 \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/workspace.cjs" || fail=1; }
 # Documents are objects, never rows or log lines: the text of the synthetic PDFs is in neither the database nor the logs.
 if part workspace; then

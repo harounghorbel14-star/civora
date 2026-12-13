@@ -23,6 +23,11 @@
  *     is declined first, after a sign-in older than the step-up limit (the core asks for a recent sign-in); the payment
  *     page here, the request page, the inbox and the officer's case page (every change with its source) show it; another
  *     citizen cannot see it.
+ *   - Phase 8 week 4 (P8-F2, P8-F3; doc phase-8/01 §2.5, §2.6), with SIM_PSP_URL: in each language the paid fee links to
+ *     its receipt (a PROTOTYPE, simulated) and the list of receipts shows it; with RECEIPT_WALLET set, the citizen adds
+ *     the receipt to their digital documents (an offer, QR and code). A supervisor of the office starts a partial refund
+ *     (after a step-up); an officer is not offered one; the supervisor cannot approve their own; a second supervisor
+ *     approves it; the simulated provider settles it; the citizen sees it on the payment page, its receipt and the inbox.
  * Synthetic people and documents only. Run by run.sh (WEB_URL, WORKSPACE_URL, KC_URL, CORE_URL, MAIL_URL,
  * KC_ADMIN_PASSWORD, REPO_DIR, DOC_MARKER_OUT).
  */
@@ -41,6 +46,7 @@ const BIRTH = 'CT-TN-CIV-BIRTH-EXTRACT';
 // Phase 8: the birth extract's synthetic fee, paid on the simulated provider's pages (the core's /sim-psp) when set.
 const FEE = 'SYNTHETIC-FEE';
 const SIM = process.env.SIM_PSP_URL || '';
+const RECEIPT_WALLET = process.env.RECEIPT_WALLET === '1';
 const AREA = 'TN-11';
 // J4: the synthetic institution's consular office (a post abroad, area FR-75) and its synthetic case type.
 const CONSULAR = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
@@ -73,7 +79,7 @@ async function acceptInvitation(browser, email, lang = 'fr') {
   const x = await newContext(browser, lang);
   await addAuthenticator(x.page, 'usb');
   const act = await activate(x.page, (await activationMail(email)).link);
-  return { email, password: act.password, x, seen: act.seen };
+  return { email, password: act.password, x, seen: act.seen, signedInAt: Date.now() };
 }
 
 /** A token for the administrator through the harness's public client (fresh sign-in: the org API asks for a recent one). */
@@ -101,6 +107,7 @@ async function staffOpen(m, p, ready) {
       await submit(m.x.page);
     }
     if (await waitFor(() => visible(m.x.page, '#authenticateWebAuthnButton'), 10000)) await m.x.page.locator('#authenticateWebAuthnButton').click();
+    m.signedInAt = Date.now();
   }
   return waitFor(() => visible(m.x.page, ready), 20000);
 }
@@ -228,7 +235,30 @@ async function staffReauth(m) {
     await submit(page);
   }
   if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
+  m.signedInAt = Date.now();
   return waitFor(() => page.url().startsWith(WS), 15000);
+}
+
+/**
+ * Phase 8 week 4: on a case page of the Workspace, fills a form (`fill`) and clicks its button `button`; when the core
+ * asks for a recent sign-in (the notice and its link), signs in again, opens the case again and sends the form once
+ * more (the page is drawn again, so a refund form carries a new Idempotency-Key: the first send made nothing).
+ */
+async function caseForm(m, casePage, button, fill) {
+  const page = m.x.page;
+  let stepUp = false;
+  for (let i = 0; i < 2; i++) {
+    if (!await staffOpen(m, casePage, button)) return { notice: null, stepUp, missing: true };
+    if (fill) await fill(page);
+    await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator(button).first().click()]);
+    await waitFor(async () => !!(await notice(page)), 10000);
+    const n = await notice(page);
+    if (n !== 'stepUp' || i === 1) return { notice: n, stepUp };
+    stepUp = true;
+    await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=step-up]').click()]);
+    await staffReauth(m);
+  }
+  return { notice: null, stepUp };
 }
 
 /**
@@ -368,6 +398,20 @@ async function chooseSlot(page, not) {
     const sup = await acceptInvitation(browser, supEmail);
     check('both enrolled a security key before a password', off.seen.join('>') === 'SECURITY-KEY>PASSWORD' && sup.seen.join('>') === 'SECURITY-KEY>PASSWORD', `${off.seen} / ${sup.seen}`);
     for (const m of [off, sup]) watch(m.x);
+    // Phase 8 week 4: a second supervisor of the office, for the four eyes on a refund (P8-F3).
+    let sup2 = null;
+    if (SIM) {
+      const sup2Email = `ws.supervisor2.${tag()}@example.invalid`;
+      const r3 = await core(at, '/v1/staff/invitations', json('POST', { email: sup2Email, unitId, role: 'supervisor', locale: 'fr-TN' }));
+      check('a second supervisor of the office is invited (201), for the four eyes on refunds', r3.status === 201, r3.raw.slice(0, 120));
+      const u = await lib.userByEmail('civora-staff', sup2Email);
+      await admin('POST', `civora-staff/users/${u.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/supervisor')]);
+      sup2 = await acceptInvitation(browser, sup2Email);
+      watch(sup2.x);
+      // The membership of the office starts at the first sign-in to the core (iam.staff_invitation).
+      check('the second supervisor signs in to the Workspace (their membership of the office starts then)',
+        await staffOpen(sup2, '/fr/workspace', '[data-testid=ws-queue]'), sup2.x.page.url());
+    }
     const offerings = await core(undefined, '/v1/case-offerings');
     check('the public list of offerings shows it (configuration only)', offerings.status === 200 && offerings.raw.includes(BIRTH) && offerings.raw.includes(TENANT));
 
@@ -435,8 +479,29 @@ async function chooseSlot(page, not) {
           (await attr(page, `[data-testid="request-fee-${FEE}"]`, 'data-status')) === 'paid' && !(await visible(page, `[data-testid=request-pay-${FEE}]`))
           && await visible(page, '[data-testid=request-payments] li[data-kind=succeeded]'));
         who.paymentId = last?.id;
+        // Week 4 (P8-F2): the paid fee's receipt, a PROTOTYPE (Q8-4), from the request page; the list of receipts.
+        const rcpt = await page.locator(`[data-testid=request-receipt-${FEE}]`).getAttribute('href').catch(() => null);
+        check(`[${lang}] the paid fee links to its receipt`, !!rcpt && new RegExp(`^/${lang}/receipts/[0-9a-f-]{36}$`).test(rcpt), String(rcpt));
+        if (rcpt) {
+          await citizenOpen(who, rcpt, '[data-testid=receipt]');
+          check(`[${lang}] the receipt: a payment, its reference, labelled a prototype and simulated`,
+            (await attr(page, '[data-testid=receipt]', 'data-kind')) === 'payment' && await visible(page, '[data-testid=receipt-prototype]')
+            && await visible(page, '[data-testid=receipt-simulated]') && /^PAY-/.test((await page.locator('[data-testid=receipt-payment-reference]').innerText().catch(() => '')).trim()));
+          a11y.push(...await audit(page, `citizen ${lang} receipt`));
+          if (first && RECEIPT_WALLET) {
+            await Promise.all([page.waitForURL(`${WEB}/${lang}/wallet`, { timeout: 20000 }).catch(() => undefined), page.locator('[data-testid=receipt-wallet]').click()]);
+            check(`[${lang}] the receipt is offered to the citizen's wallet: back on the wallet page, a QR and a six-digit code`,
+              await waitFor(() => visible(page, '[data-testid=wallet-offer] [data-testid=offer-qr]'), 10000)
+              && /^[0-9]{6}$/.test((await page.locator('[data-testid=offer-code]').innerText().catch(() => '')).trim()), `${page.url()} ${await notice(page)}`);
+            a11y.push(...await audit(page, `citizen ${lang} wallet receipt offer`));
+          }
+          check(`[${lang}] the list of receipts shows it`, await citizenOpen(who, `/${lang}/receipts`, `[data-testid=receipts-list] a[href="${rcpt}"]`));
+          a11y.push(...await audit(page, `citizen ${lang} receipts`));
+        }
       }
       if (first) {
+        // The receipt steps above leave the citizen on another page: back to the request, which lists the documents.
+        await citizenOpen(who, `/${lang}/requests/${req.id}`, '[data-testid=request]');
         const link = await page.locator('a[href^="/case-documents/"]').first().getAttribute('href').catch(() => null);
         const res = link ? await page.request.get(`${WEB}${link}`, { maxRedirects: 0 }) : null;
         const h = res ? res.headers() : {};
@@ -562,7 +627,7 @@ async function chooseSlot(page, not) {
     await staffOpen(sup, `/${lang}/workspace/cases/${second.id}`, '[data-testid=ws-case]');
     const options = await sup.x.page.locator('[data-testid=ws-assignee] option').evaluateAll((os) => os.map((o) => ({ value: o.value, role: o.dataset.role })));
     const target = options.find((o) => o.role === 'member');
-    if (check('the supervisor is offered the office\'s members (the officer and the supervisor)', options.length === 2 && !!target, JSON.stringify(options))) {
+    if (check('the supervisor is offered the office\'s members (the officer and the supervisors)', options.length === (sup2 ? 3 : 2) && !!target, JSON.stringify(options))) {
       await sup.x.page.locator('[data-testid=ws-assignee]').selectOption(target.value);
       await Promise.all([sup.x.page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), sup.x.page.locator('[data-testid=ws-assign]').click()]);
       check('assigned to the officer', await hasNotice(sup.x.page, 'wsAssigned'));
@@ -583,6 +648,57 @@ async function chooseSlot(page, not) {
       await visible(off.x.page, '[data-testid=ws-dash-mine]') && await visible(off.x.page, `[data-testid=ws-office-${unitId}]`) && !(await visible(off.x.page, '[data-testid=ws-fig-workload]')));
     await staffOpen(sup, `/${lang}/workspace/dashboard`, '[data-testid=ws-dashboard]');
     check('the supervisor sees the workload of each officer', await visible(sup.x.page, '[data-testid=ws-fig-workload]'));
+
+    if (SIM && sup2 && people[0]?.paymentId) {
+      stamp('Phase 8 week 4: a refund asked by one supervisor and approved by another (four eyes); the citizen sees it and its receipt');
+      const who = people[0];
+      const l = who.lang;
+      const casePage = `/${l}/workspace/cases/${who.request.id}`;
+      await staffOpen(sup, casePage, '[data-testid=ws-charges]');
+      const formId = await sup.x.page.locator('[data-testid^=ws-refund-form-]').first().getAttribute('data-testid').catch(() => null);
+      const ref = (formId ?? '').replace('ws-refund-form-', '');
+      check(`[${l}] the supervisor sees the case's charge and may start a refund of it (Cedar payment:refund)`, /^PAY-/.test(ref), String(formId));
+      a11y.push(...await audit(sup.x.page, `workspace ${l} charges`));
+      await staffOpen(off, casePage, '[data-testid=ws-charges]');
+      check(`[${l}] an officer who is not a supervisor sees the charge but is not offered a refund`,
+        await visible(off.x.page, `[data-testid="ws-charge-${ref}"]`) && !(await visible(off.x.page, '[data-testid^=ws-refund-form-]')));
+      const asked = await caseForm(sup, casePage, `[data-testid="ws-refund-submit-${ref}"]`, async (pg) => {
+        await pg.locator(`[data-testid="ws-refund-amount-${ref}"]`).fill('1');
+        await pg.locator(`[data-testid="ws-refund-reason-${ref}"]`).selectOption('institution-decision');
+      });
+      check(`[${l}] a partial refund (1 of the fee), asked with a recent sign-in, waits for a second supervisor (every refund: proposed default, Q8-5)`,
+        asked.notice === 'refundAwaiting', JSON.stringify(asked));
+      const item = sup.x.page.locator(`[data-testid="ws-charge-${ref}"] li[data-testid^=ws-refund-RFD-]`).first();
+      const rref = ((await item.getAttribute('data-testid').catch(() => null)) ?? '').replace('ws-refund-', '');
+      check(`[${l}] it is listed awaiting approval; the supervisor who asked is not offered to approve it`,
+        /^RFD-/.test(rref) && (await item.getAttribute('data-state').catch(() => null)) === 'awaiting-approval'
+        && !(await visible(sup.x.page, `[data-testid="ws-refund-approve-${rref}"]`)), rref);
+      const decided = await caseForm(sup2, casePage, `[data-testid="ws-refund-approve-${rref}"]`);
+      check(`[${l}] a second supervisor approves it (four eyes)`, decided.notice === 'refundApproved', JSON.stringify(decided));
+      a11y.push(...await audit(sup2.x.page, `workspace ${l} refund approved`));
+      const settled = await waitFor(async () => {
+        await sup2.x.page.goto(`${WS}${casePage}`);
+        return (await attr(sup2.x.page, `[data-testid="ws-refund-${rref}"]`, 'data-state')) === 'succeeded';
+      }, 60000);
+      check(`[${l}] the simulated provider settles the refund (its webhook): the payment partly refunded`, !!settled
+        && (await attr(sup2.x.page, `[data-testid="ws-charge-${ref}"]`, 'data-state')) === 'partially-refunded');
+      const pg = who.x.page;
+      await citizenOpen(who, `/${l}/payments/${who.paymentId}`, '[data-testid=payment]');
+      check(`[${l}] the citizen's payment page shows the refund made and the amount refunded`,
+        (await attr(pg, `[data-testid="payment-refund-${rref}"]`, 'data-state')) === 'succeeded' && await visible(pg, '[data-testid=payment-refunded]')
+        && (await attr(pg, '[data-testid=payment]', 'data-state')) === 'partially-refunded');
+      a11y.push(...await audit(pg, `citizen ${l} payment refunded`));
+      const rr = await pg.locator(`[data-testid="payment-refund-receipt-${rref}"]`).getAttribute('href').catch(() => null);
+      check(`[${l}] the refund has its own receipt, which names the payment's receipt`, !!rr && await citizenOpen(who, rr, '[data-testid=receipt][data-kind=refund]')
+        && /^RFD-/.test((await pg.locator('[data-testid=receipt-refund-reference]').innerText().catch(() => '')).trim()) && await visible(pg, '[data-testid=receipt-refers-to]'), String(rr));
+      a11y.push(...await audit(pg, `citizen ${l} refund receipt`));
+      const refundMsg = `[data-testid=inbox-item][data-template="payment.refund-succeeded"][data-about="${who.paymentId}"]`;
+      const told = await waitFor(async () => {
+        await citizenOpen(who, `/${l}/notifications`, '[data-testid=inbox], [data-testid=inbox-empty]');
+        return visible(pg, refundMsg);
+      }, 30000);
+      check(`[${l}] the refund made reaches the citizen's inbox in ${l}`, !!told && LANG[l].script.test(await pg.locator(refundMsg).first().innerText().catch(() => '')));
+    }
 
     stamp('J4 on the synthetic institution: a consular transcription request in French and an appointment at the consulate (P6-F7)');
     {
@@ -692,6 +808,10 @@ async function chooseSlot(page, not) {
       await admin('POST', `civora-staff/users/${agentUser.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/recovery-agent')]);
       const l = who.lang;
 
+      // The core asks for a recent sign-in when the last one is older than STEP_UP_MAX_AGE_SECONDS (30 s here); the
+      // supervisor may have signed in again for the refund (week 4) a moment ago: wait until that sign-in is older.
+      const since = Date.now() - (sup.signedInAt ?? 0);
+      if (since < 32_000) await new Promise((r) => setTimeout(r, 32_000 - since));
       let res = await counterRecover(sup, l, good);
       check(`[${l}] a staff member without the recovery role is refused (403), after a fresh sign-in`, res.notice === 'wsRecoveryNotAllowed', JSON.stringify(res));
       check(`[${l}] the core asked for a recent sign-in first (step-up, then the same form again)`, res.stepUp, JSON.stringify(res));
@@ -734,7 +854,7 @@ async function chooseSlot(page, not) {
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
     if (process.env.DOC_MARKER_OUT) fs.writeFileSync(process.env.DOC_MARKER_OUT, MARKER);
     info(`office ${unitId}; ${people.length} citizens, ${people.length + 1} requests (synthetic)`);
-    for (const x of [adm.x, off.x, sup.x, ...people.map((p) => p.x)]) await x.context.close();
+    for (const x of [adm.x, off.x, sup.x, ...(sup2 ? [sup2.x] : []), ...people.map((p) => p.x)]) await x.context.close();
   } finally {
     await browser.close();
   }

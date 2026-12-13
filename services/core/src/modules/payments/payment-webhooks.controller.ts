@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Controller, HttpCode, HttpStatu
   type RawBodyRequest, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { PaymentsError, type WebhookOutcome } from './payments.repository';
+import { PaymentsError, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 import type { Payments } from './payments.service';
 import { PAYMENTS } from './tokens';
 
@@ -23,15 +23,16 @@ export class PaymentWebhooksController {
   @ApiOperation({
     summary: 'A payment provider\'s webhook (the provider only; no user token; P8-API2). The body is verified against the provider\'s '
       + 'signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency '
-      + 'other than the payment\'s is recorded and refused. 200 for every verified event, with what was done (outcome)',
+      + 'other than the payment\'s (or, for a refund event, the refund\'s: week 4) is recorded and refused. 200 for every verified event, with '
+      + 'what was done (outcome)',
   })
   @ApiHeader({ name: 'x-sim-signature', required: false, description: 'The SIMULATED provider\'s signature: t=<unix seconds>,v1=<HMAC-SHA-256 hex>. A real provider\'s adapter reads its own header' })
   @ApiResponse({ status: 200, description: 'Verified: { received: true, outcome }' })
   @ApiResponse({ status: 400, description: 'Not a webhook of this provider; nothing kept' })
   @ApiResponse({ status: 401, description: 'Signature missing or wrong, or outside the time window; nothing kept' })
   @ApiResponse({ status: 404, description: 'No such provider in this cell' })
-  @ApiResponse({ status: 409, description: 'An event this cell does not apply yet (refunds); the provider delivers it again later' })
-  async receive(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>): Promise<{ received: true; outcome: WebhookOutcome }> {
+  @ApiResponse({ status: 409, description: 'An event this cell does not apply; the provider delivers it again later' })
+  async receive(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>): Promise<{ received: true; outcome: WebhookOutcome | RefundWebhookOutcome }> {
     if (!this.payments) throw new NotFoundException('no such payment provider');
     let answer;
     try {
