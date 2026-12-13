@@ -79,7 +79,7 @@ async function acceptInvitation(browser, email, lang = 'fr') {
   const x = await newContext(browser, lang);
   await addAuthenticator(x.page, 'usb');
   const act = await activate(x.page, (await activationMail(email)).link);
-  return { email, password: act.password, x, seen: act.seen };
+  return { email, password: act.password, x, seen: act.seen, signedInAt: Date.now() };
 }
 
 /** A token for the administrator through the harness's public client (fresh sign-in: the org API asks for a recent one). */
@@ -107,6 +107,7 @@ async function staffOpen(m, p, ready) {
       await submit(m.x.page);
     }
     if (await waitFor(() => visible(m.x.page, '#authenticateWebAuthnButton'), 10000)) await m.x.page.locator('#authenticateWebAuthnButton').click();
+    m.signedInAt = Date.now();
   }
   return waitFor(() => visible(m.x.page, ready), 20000);
 }
@@ -234,6 +235,7 @@ async function staffReauth(m) {
     await submit(page);
   }
   if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
+  m.signedInAt = Date.now();
   return waitFor(() => page.url().startsWith(WS), 15000);
 }
 
@@ -406,6 +408,9 @@ async function chooseSlot(page, not) {
       await admin('POST', `civora-staff/users/${u.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/supervisor')]);
       sup2 = await acceptInvitation(browser, sup2Email);
       watch(sup2.x);
+      // The membership of the office starts at the first sign-in to the core (iam.staff_invitation).
+      check('the second supervisor signs in to the Workspace (their membership of the office starts then)',
+        await staffOpen(sup2, '/fr/workspace', '[data-testid=ws-queue]'), sup2.x.page.url());
     }
     const offerings = await core(undefined, '/v1/case-offerings');
     check('the public list of offerings shows it (configuration only)', offerings.status === 200 && offerings.raw.includes(BIRTH) && offerings.raw.includes(TENANT));
@@ -495,6 +500,8 @@ async function chooseSlot(page, not) {
         }
       }
       if (first) {
+        // The receipt steps above leave the citizen on another page: back to the request, which lists the documents.
+        await citizenOpen(who, `/${lang}/requests/${req.id}`, '[data-testid=request]');
         const link = await page.locator('a[href^="/case-documents/"]').first().getAttribute('href').catch(() => null);
         const res = link ? await page.request.get(`${WEB}${link}`, { maxRedirects: 0 }) : null;
         const h = res ? res.headers() : {};
@@ -801,6 +808,10 @@ async function chooseSlot(page, not) {
       await admin('POST', `civora-staff/users/${agentUser.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/recovery-agent')]);
       const l = who.lang;
 
+      // The core asks for a recent sign-in when the last one is older than STEP_UP_MAX_AGE_SECONDS (30 s here); the
+      // supervisor may have signed in again for the refund (week 4) a moment ago: wait until that sign-in is older.
+      const since = Date.now() - (sup.signedInAt ?? 0);
+      if (since < 32_000) await new Promise((r) => setTimeout(r, 32_000 - since));
       let res = await counterRecover(sup, l, good);
       check(`[${l}] a staff member without the recovery role is refused (403), after a fresh sign-in`, res.notice === 'wsRecoveryNotAllowed', JSON.stringify(res));
       check(`[${l}] the core asked for a recent sign-in first (step-up, then the same form again)`, res.stepUp, JSON.stringify(res));
