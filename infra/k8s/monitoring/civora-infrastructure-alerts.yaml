@@ -257,3 +257,36 @@ spec:
           annotations:
             summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} did not answer more than 3 refund requests in 15 minutes: approved refunds are waiting and are sent again automatically."
             runbook: "docs/phase-8/01-payments-design.md §2.6"
+        # Week 5 (P8-D4, P8-O3, docs/phase-8/01 §6): reconciliation with the provider's settlement, by the schedule or finance staff.
+        - alert: CivoraPaymentReconciliationDifferences
+          # The provider's settlement and CIVORA's record disagree on money (a charge or refund missing on either side, another
+          # amount, a line twice) and reconciliation could not settle it: a person settles it with the provider.
+          expr: sum by (namespace, provider, kind) (increase(civora_payment_reconciliation_differences_total{resolution="open"}[30m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "Reconciliation with {{ $labels.provider }} in {{ $labels.namespace }} found differences of kind {{ $labels.kind }} between the provider's settlement and CIVORA's record: finance staff settle them with the provider (reconciliation report), then reconcile the day again."
+            runbook: "docs/phase-8/01-payments-design.md §6"
+        - alert: CivoraPaymentReconciliationAppliedMany
+          # Reconciliation applied the provider's word that never arrived (a charge or refund CIVORA had not seen): a few is
+          # normal; many means the provider's webhooks are being lost.
+          expr: sum by (namespace, provider) (increase(civora_payment_reconciliation_differences_total{resolution="applied"}[6h])) > 5
+          labels: { severity: ticket }
+          annotations:
+            summary: "Reconciliation with {{ $labels.provider }} in {{ $labels.namespace }} applied more than 5 charges or refunds in 6 hours that CIVORA had not been told of: check that the provider's webhooks reach CIVORA."
+            runbook: "docs/phase-8/01-payments-design.md §6"
+        - alert: CivoraPaymentReconciliationFailed
+          # The provider gave no settlement file (unavailable; the schedule tries again), or gave one the database refused
+          # (failed: a line not of that day, a card number's shape, an amount that is not one). Nothing was reconciled.
+          expr: sum by (namespace, provider, outcome) (increase(civora_payment_reconciliation_runs_total{outcome=~"failed|unavailable"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "Reconciliation with {{ $labels.provider }} in {{ $labels.namespace }} did not run ({{ $labels.outcome }}): the provider gave no settlement file, or one that was refused. Nothing was reconciled for that day."
+            runbook: "docs/phase-8/01-payments-design.md §6"
+        - alert: CivoraPaymentReconciliationStale
+          # The schedule finishes a round every PAYMENTS_RECONCILIATION_CHECK_SECONDS (default 15 minutes) on each replica.
+          expr: time() - max by (namespace, provider) (civora_payment_reconciliation_last_round_timestamp_seconds) > 10800
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The reconciliation schedule for {{ $labels.provider }} in {{ $labels.namespace }} has not finished a round for more than 3 hours: days are not being reconciled with the provider's settlement."
+            runbook: "docs/phase-8/01-payments-design.md §6"

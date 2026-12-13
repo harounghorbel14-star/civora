@@ -123,3 +123,46 @@ tests:
           - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
             exp_annotations: { summary: "The payment provider simulated-card in civora-tn did not answer more than 3 refund requests in 15 minutes: approved refunds are waiting and are sent again automatically.", runbook: "docs/phase-8/01-payments-design.md §2.6" }
       - { eval_time: 75m, alertname: CivoraPaymentRefundProviderNotAnswering, exp_alerts: [] }
+
+  - name: reconciliation (week 5, P8-D4) - an open difference pages, by kind; many applied, a failed run or a stale schedule opens a ticket
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_reconciliation_differences_total{namespace="civora-tn",pod="core-a",provider="simulated-card",kind="charge-without-line",resolution="open"}', values: '0x10 1x60' }
+      - { series: 'civora_payment_reconciliation_differences_total{namespace="civora-tn",pod="core-b",provider="simulated-card",kind="charge-without-line",resolution="open"}', values: '0x100' }
+      # Applied ones never page; six in six hours (the sixth at 63m) open a ticket.
+      - { series: 'civora_payment_reconciliation_differences_total{namespace="civora-tn",pod="core-a",provider="simulated-card",kind="charge-not-recorded",resolution="applied"}', values: '0x20 1x20 3x20 6x200' }
+      - { series: 'civora_payment_reconciliation_runs_total{namespace="civora-tn",pod="core-a",provider="simulated-card",source="schedule",outcome="matched"}', values: '0+1x400' }
+      - { series: 'civora_payment_reconciliation_runs_total{namespace="civora-tn",pod="core-b",provider="simulated-card",source="staff",outcome="unavailable"}', values: '0x30 1x100' }
+      # Both replicas finish a round each minute (the gauge is the time, in seconds); core-b stops at 100m, core-a at 200m.
+      - { series: 'civora_payment_reconciliation_last_round_timestamp_seconds{namespace="civora-tn",pod="core-a",provider="simulated-card"}', values: '0+60x200 12000x220' }
+      - { series: 'civora_payment_reconciliation_last_round_timestamp_seconds{namespace="civora-tn",pod="core-b",provider="simulated-card"}', values: '0+60x100 6000x320' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraPaymentReconciliationDifferences, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraPaymentReconciliationDifferences
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card, kind: charge-without-line }
+            exp_annotations: { summary: "Reconciliation with simulated-card in civora-tn found differences of kind charge-without-line between the provider's settlement and CIVORA's record: finance staff settle them with the provider (reconciliation report), then reconcile the day again.", runbook: "docs/phase-8/01-payments-design.md §6" }
+      - { eval_time: 50m, alertname: CivoraPaymentReconciliationDifferences, exp_alerts: [] }
+      - { eval_time: 50m, alertname: CivoraPaymentReconciliationAppliedMany, exp_alerts: [] }
+      - { eval_time: 62m, alertname: CivoraPaymentReconciliationAppliedMany, exp_alerts: [] }
+      - eval_time: 64m
+        alertname: CivoraPaymentReconciliationAppliedMany
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "Reconciliation with simulated-card in civora-tn applied more than 5 charges or refunds in 6 hours that CIVORA had not been told of: check that the provider's webhooks reach CIVORA.", runbook: "docs/phase-8/01-payments-design.md §6" }
+      - { eval_time: 20m, alertname: CivoraPaymentReconciliationFailed, exp_alerts: [] }
+      - eval_time: 32m
+        alertname: CivoraPaymentReconciliationFailed
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card, outcome: unavailable }
+            exp_annotations: { summary: "Reconciliation with simulated-card in civora-tn did not run (unavailable): the provider gave no settlement file, or one that was refused. Nothing was reconciled for that day.", runbook: "docs/phase-8/01-payments-design.md §6" }
+      - { eval_time: 100m, alertname: CivoraPaymentReconciliationFailed, exp_alerts: [] }
+      # core-b stopped at 100m but core-a still finishes rounds: no alert. Both stopped at 200m: 3 hours later, then 15 minutes.
+      - { eval_time: 300m, alertname: CivoraPaymentReconciliationStale, exp_alerts: [] }
+      - { eval_time: 394m, alertname: CivoraPaymentReconciliationStale, exp_alerts: [] }
+      - eval_time: 400m
+        alertname: CivoraPaymentReconciliationStale
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The reconciliation schedule for simulated-card in civora-tn has not finished a round for more than 3 hours: days are not being reconciled with the provider's settlement.", runbook: "docs/phase-8/01-payments-design.md §6" }

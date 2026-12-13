@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { paymentsReturnBase, refundApprovalAbove, refundRetrySeconds } from './payments.module';
+import { paymentsReturnBase, reconciliationCheckSeconds, reconciliationReadyAfterSeconds, refundApprovalAbove, refundRetrySeconds } from './payments.module';
+import { addDays, dayEnd, dayIn, settlementDigest, staffActors } from './payments.service';
 
 describe('payments configuration (Phase 8)', () => {
   it('PAYMENTS_RETURN_URL: https; http only to localhost in dev and test', () => {
@@ -25,5 +26,40 @@ describe('payments configuration (Phase 8)', () => {
     assert.equal(refundRetrySeconds(undefined), 60);
     assert.equal(refundRetrySeconds('15'), 15);
     for (const v of ['14', '3601', '1.5', 'x']) assert.throws(() => refundRetrySeconds(v), /PAYMENTS_REFUND_RETRY_SECONDS/, v);
+  });
+
+  it('week 5: PAYMENTS_RECONCILIATION_CHECK_SECONDS is 0 (off) or 60 to 86400, default 900; READY_AFTER 0 to 172800, default 21600 (proposed)', () => {
+    assert.equal(reconciliationCheckSeconds(undefined), 900);
+    assert.equal(reconciliationCheckSeconds('0'), 0);
+    assert.equal(reconciliationCheckSeconds('60'), 60);
+    for (const v of ['59', '86401', '1.5', '-1', 'x']) assert.throws(() => reconciliationCheckSeconds(v), /PAYMENTS_RECONCILIATION_CHECK_SECONDS/, v);
+    assert.equal(reconciliationReadyAfterSeconds(undefined), 21_600);
+    assert.equal(reconciliationReadyAfterSeconds('0'), 0);
+    for (const v of ['-1', '172801', '1.5', 'x']) assert.throws(() => reconciliationReadyAfterSeconds(v), /PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS/, v);
+  });
+
+  it('week 5: days at the provider: the day in a time zone, its end there, and the canonical digest of a settlement file', () => {
+    const at = new Date('2026-12-12T23:30:00Z');
+    assert.equal(dayIn('UTC', at), '2026-12-12');
+    assert.equal(dayIn('Africa/Tunis', at), '2026-12-13');
+    assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+    assert.equal(addDays('2026-03-01', -1), '2026-02-28');
+    assert.equal(dayEnd('UTC', '2026-12-12').toISOString(), '2026-12-13T00:00:00.000Z');
+    assert.equal(dayEnd('Africa/Tunis', '2026-12-12').toISOString(), '2026-12-12T23:00:00.000Z');
+    // A zone that moves its clocks: the day of the change in Paris ends at local midnight all the same.
+    assert.equal(dayEnd('Europe/Paris', '2026-03-29').toISOString(), '2026-03-29T22:00:00.000Z');
+    assert.equal(dayEnd('Europe/Paris', '2026-10-25').toISOString(), '2026-10-25T23:00:00.000Z');
+    const l = { providerRef: 'pay_1', intentId: '00000000-0000-4000-8000-000000000001', kind: 'payment', amount: 2500, currency: 'TND', settledOn: '2026-12-12' };
+    assert.match(settlementDigest([l]), /^[0-9a-f]{64}$/);
+    assert.equal(settlementDigest([l]), settlementDigest([{ ...l }]));
+    assert.notEqual(settlementDigest([l]), settlementDigest([{ ...l, amount: 2501 }]));
+    assert.notEqual(settlementDigest([l, l]), settlementDigest([l]));
+  });
+
+  it('week 5: the finance realm role is an actor of its own; it adds no case role', () => {
+    assert.deepEqual(staffActors(['finance']), ['finance']);
+    assert.deepEqual(staffActors(['case-handler', 'finance']), ['officer', 'finance']);
+    assert.deepEqual(staffActors(['supervisor']), ['supervisor']);
+    assert.deepEqual(staffActors(['tenant-admin']), []);
   });
 });

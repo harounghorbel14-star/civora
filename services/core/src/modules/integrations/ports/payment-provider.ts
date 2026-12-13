@@ -58,7 +58,10 @@ export interface Refund {
   correlationId: string;
 }
 
-/** One line of the provider's settlement for a day (reconciliation, P8-D4). */
+/**
+ * One line of the provider's settlement for a merchant and a day (reconciliation, P8-D4; week 5). `intentId` is the order
+ * reference CIVORA gave (its intent id); `refundId`, for a refund, the refund id CIVORA gave.
+ */
 export interface SettlementLine {
   providerRef: string;
   intentId: string;
@@ -123,5 +126,11 @@ export interface PaymentProvider {
   /** Throws WebhookRejected. Nothing of a refused webhook may be stored or acted on. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>, now: Date): WebhookEvent;
   refund(r: Refund): Promise<{ providerRefundRef: string }>;
-  settlement(day: string): Promise<SettlementLine[]>;
+  /**
+   * The IANA time zone of the provider's settlement days: a day's file lists what it charged and refunded between
+   * midnight and midnight there (week 5, reconciliation).
+   */
+  readonly settlementTimeZone: string;
+  /** The provider's settlement for one merchant (an institution, `merchant()`) and one day (YYYY-MM-DD in `settlementTimeZone`). */
+  settlement(day: string, merchant: string): Promise<SettlementLine[]>;
 }

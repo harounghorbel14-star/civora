@@ -54,6 +54,27 @@ export function refundRetrySeconds(value: string | undefined): number {
   return n;
 }
 
+/**
+ * Week 5 (P8-D4): how often the reconciliation schedule looks for days to reconcile (PAYMENTS_RECONCILIATION_CHECK_SECONDS,
+ * 60 to 86400; 0 turns it off; default 900).
+ */
+export function reconciliationCheckSeconds(value: string | undefined): number {
+  const n = value === undefined || value === '' ? 900 : Number(value);
+  if (!Number.isInteger(n) || (n !== 0 && (n < 60 || n > 86_400))) throw new Error('PAYMENTS_RECONCILIATION_CHECK_SECONDS must be 0 (off) or a whole number from 60 to 86400');
+  return n;
+}
+
+/**
+ * Week 5 (P8-D4): how long after a day ends at the provider its settlement file is complete, so that the schedule
+ * reconciles it (PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS, 0 to 172800). PROPOSED DEFAULT 21600 (six hours): a real
+ * provider's file time sets it (sandbox agreements F-01..F-03); the simulated provider's file is complete at once.
+ */
+export function reconciliationReadyAfterSeconds(value: string | undefined): number {
+  const n = value === undefined || value === '' ? 21_600 : Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 172_800) throw new Error('PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS must be a whole number from 0 to 172800');
+  return n;
+}
+
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule],
   controllers: [PaymentsController, PaymentWebhooksController],
@@ -96,10 +117,15 @@ export function refundRetrySeconds(value: string | undefined): number {
 export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly log = new Logger('PaymentsModule');
   private timer: NodeJS.Timeout | null = null;
+  private reconciliationTimer: NodeJS.Timeout | null = null;
+  private reconciling = false;
 
   constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
 
-  /** Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id. */
+  /**
+   * Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id.
+   * Week 5: the reconciliation schedule (one round at a time; several instances reconcile a day once, by the database).
+   */
   onApplicationBootstrap(): void {
     if (!this.payments) return;
     const payments = this.payments;
@@ -107,10 +133,25 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
       void payments.sendApprovedRefunds().catch((e: unknown) => this.log.warn(`refund sending round failed: ${e instanceof Error ? e.name : 'error'}`));
     }, refundRetrySeconds(process.env.PAYMENTS_REFUND_RETRY_SECONDS) * 1000);
     this.timer.unref();
+    const every = reconciliationCheckSeconds(process.env.PAYMENTS_RECONCILIATION_CHECK_SECONDS);
+    const readyAfter = reconciliationReadyAfterSeconds(process.env.PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS);
+    if (every > 0) {
+      const round = (): void => {
+        if (this.reconciling) return;
+        this.reconciling = true;
+        void payments.reconcileDue(readyAfter)
+          .catch((e: unknown) => this.log.warn(`reconciliation round failed: ${e instanceof Error ? e.name : 'error'}`))
+          .finally(() => { this.reconciling = false; });
+      };
+      this.reconciliationTimer = setInterval(round, every * 1000);
+      this.reconciliationTimer.unref();
+      setTimeout(round, 5000).unref();
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    if (this.reconciliationTimer) clearInterval(this.reconciliationTimer);
     await this.payments?.close();
     await this.outbox?.close();
   }

@@ -1580,6 +1580,19 @@
         ],
         "type": "object"
       },
+      "ReconcileDayDto": {
+        "properties": {
+          "day": {
+            "description": "The day to reconcile, at the provider (its settlement time zone): today so far, or one of the last 90 days",
+            "example": "2026-12-12",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "type": "object"
+      },
       "RecoveryAcceptedDto": {
         "properties": {
           "status": {
@@ -2298,6 +2311,102 @@
         "summary": "Register an office (editor) as an official page lists it",
         "tags": [
           "catalogue"
+        ]
+      }
+    },
+    "/v1/admin/reconciliation": {
+      "get": {
+        "operationId": "PaymentsController_reconciliation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "example": "2026-11-13",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "example": "2026-12-13",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The institution's reconciliation with the provider's settlement (finance staff, Cedar reconciliation:view; P8-D4, P8-API4): one batch per settlement file and day, newest day first, with what CIVORA expected and what the file held, how many differences and how many are open for a person; current: the latest batch of its day. Days from..to (YYYY-MM-DD, at most 92 apart; default the last 31 days). 403 for anyone else. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      },
+      "post": {
+        "operationId": "PaymentsController_reconcile",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileDayDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reconcile a day again (finance staff, recent sign-in, Cedar reconciliation:run; P8-D4): after a difference was settled with the provider, or for a day the schedule did not reach. Fetches the provider's settlement for the institution's merchant account, matches it with CIVORA's record and returns a new batch (the latest of a day is the current one). What the provider's word settles is applied, with receipts and notifications. 503 if the provider gives no file. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
+    "/v1/admin/reconciliation/{id}": {
+      "get": {
+        "operationId": "PaymentsController_reconciliationReport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A reconciliation batch and its report of differences (finance staff, Cedar reconciliation:view; P8-D4): each difference by kind, intent, refund and provider reference (never by card), the amounts expected and found, and whether reconciliation applied it (the provider's word that was missing and agrees) or left it open for a person. Another institution's → 404",
+        "tags": [
+          "payments"
         ]
       }
     },

@@ -188,16 +188,23 @@ export class SimulatedCardGateway {
     return { providerRefundRef: entry.providerRefundRef, webhook: this.webhook(entry.event.id, 'refund.succeeded', p, r.amount, at, r.refundId) };
   }
 
-  /** The day's settlement: every charge and refund made that day. */
-  settlement(on: string): SettlementLine[] {
+  /**
+   * Week 5, for tests of reconciliation (docs/phase-8/01 §6): changes the settlement the gateway gives, as a provider's
+   * file could be wrong or late: a line dropped, an amount changed, a line added. Null: the file as the ledger has it.
+   */
+  settlementEdit: ((lines: SettlementLine[]) => SettlementLine[]) | null = null;
+
+  /** A merchant's settlement for a day (UTC): every charge and refund made for it that day. */
+  settlement(on: string, merchant: string): SettlementLine[] {
     const lines: SettlementLine[] = [];
     for (const p of this.payments.values()) {
+      if (p.merchant !== merchant) continue;
       if (p.chargedOn === on) lines.push({ providerRef: p.providerRef, intentId: p.intentId, kind: 'payment', amount: p.amount, currency: p.currency, settledOn: on });
       for (const [refundId, r] of p.refunds) {
         if (r.on === on) lines.push({ providerRef: p.providerRef, intentId: p.intentId, kind: 'refund', refundId, amount: r.amount, currency: p.currency, settledOn: on });
       }
     }
-    return lines;
+    return this.settlementEdit ? this.settlementEdit(lines) : lines;
   }
 
   /** How many times each intent was charged (P8-AC1: never more than once). */

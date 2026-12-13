@@ -1,11 +1,11 @@
 import { BadGatewayException, BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, HttpException, HttpStatus, Inject,
-  NotFoundException, Param, Post, Req, Res, ServiceUnavailableException, UnprocessableEntityException, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
+  NotFoundException, Param, Post, Query, Req, Res, ServiceUnavailableException, UnprocessableEntityException, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProperty, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { IdentityGuard, type IdentifiedRequest, RequireStepUp, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, PaymentsError } from './payments.repository';
-import { type CasePaymentsView, type IntentView, type Payments, type ReceiptView, REFUND_REASONS, type RefundView, type StaffCaller,
-  staffActors } from './payments.service';
+import { type CasePaymentsView, type IntentView, type Payments, type ReceiptView, type ReconciliationBatchView, type ReconciliationReportView,
+  type ReconciliationRunView, REFUND_REASONS, type RefundView, type StaffCaller, staffActors } from './payments.service';
 import { PAYMENTS } from './tokens';
 
 class StartPaymentDto {
@@ -22,6 +22,11 @@ class RequestRefundDto {
 
 class RefundDecisionDto {
   @ApiProperty({ enum: ['approve', 'reject'] }) decision!: string;
+}
+
+class ReconcileDayDto {
+  @ApiProperty({ example: '2026-12-12', description: 'The day to reconcile, at the provider (its settlement time zone): today so far, or one of the last 90 days' })
+  day!: string;
 }
 
 function rethrow(e: unknown, res?: Response): never {
@@ -191,5 +196,43 @@ export class PaymentsController {
   @ApiOperation({ summary: 'The caller\'s payments, newest first (citizens)' })
   async mine(@Req() req: IdentifiedRequest): Promise<IntentView[]> {
     try { return await this.p().mine(this.citizen(req)); } catch (e) { rethrow(e); }
+  }
+  @Get('v1/admin/reconciliation')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({
+    summary: 'The institution\'s reconciliation with the provider\'s settlement (finance staff, Cedar reconciliation:view; P8-D4, P8-API4): '
+      + 'one batch per settlement file and day, newest day first, with what CIVORA expected and what the file held, how many differences '
+      + 'and how many are open for a person; current: the latest batch of its day. Days from..to (YYYY-MM-DD, at most 92 apart; default the '
+      + 'last 31 days). 403 for anyone else. SIMULATED provider only',
+  })
+  @ApiQuery({ name: 'from', required: false, example: '2026-11-13' })
+  @ApiQuery({ name: 'to', required: false, example: '2026-12-13' })
+  async reconciliation(@Req() req: IdentifiedRequest, @Query('from') from?: string, @Query('to') to?: string): Promise<ReconciliationBatchView[]> {
+    try { return await this.p().reconciliationBatches(await this.staffOnly(req), { from, to }); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/admin/reconciliation/:id')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({
+    summary: 'A reconciliation batch and its report of differences (finance staff, Cedar reconciliation:view; P8-D4): each difference by kind, '
+      + 'intent, refund and provider reference (never by card), the amounts expected and found, and whether reconciliation applied it (the '
+      + 'provider\'s word that was missing and agrees) or left it open for a person. Another institution\'s → 404',
+  })
+  async reconciliationReport(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<ReconciliationReportView> {
+    try { return await this.p().reconciliationReport(await this.staffOnly(req), id); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/admin/reconciliation')
+  @RequireStepUp()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reconcile a day again (finance staff, recent sign-in, Cedar reconciliation:run; P8-D4): after a difference was settled with the '
+      + 'provider, or for a day the schedule did not reach. Fetches the provider\'s settlement for the institution\'s merchant account, matches '
+      + 'it with CIVORA\'s record and returns a new batch (the latest of a day is the current one). What the provider\'s word settles is '
+      + 'applied, with receipts and notifications. 503 if the provider gives no file. SIMULATED provider only',
+  })
+  @ApiBody({ type: ReconcileDayDto })
+  async reconcile(@Req() req: IdentifiedRequest, @Body() body: ReconcileDayDto, @Res({ passthrough: true }) res: Response): Promise<ReconciliationRunView> {
+    try { return await this.p().runReconciliation(await this.staffOnly(req), body ?? {}); } catch (e) { rethrow(e, res); }
   }
 }

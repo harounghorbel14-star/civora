@@ -328,6 +328,10 @@
         "description": "Services directory (Phase 5): approves (four-eyes, never their own version; the content is signed), requests changes, publishes. The cell operator's staff only"
       },
       {
+        "name": "finance",
+        "description": "Finance staff of one institution (Phase 8, P8-D4): read its reconciliation with the payment provider's settlement and reconcile a day again (Cedar reconciliation:view, reconciliation:run). No access to cases or their payments; a recent sign-in to run (checked by the core)"
+      },
+      {
         "name": "default-roles-civora-staff",
         "description": "Roles every account of this realm receives",
         "composite": true,
