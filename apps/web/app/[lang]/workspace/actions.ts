@@ -5,6 +5,7 @@ import { redirect as navigate } from 'next/navigation';
 import { CODE, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
 import { isLang, type Lang } from '@/lib/locales';
+import { casePaymentsOf, parseAmount, REFUND_REASONS, refundNotice, refundOf } from '@/lib/payments';
 import { config, core, currentSession, loginUrl } from '@/server/context';
 
 /**
@@ -65,6 +66,49 @@ export async function recordStep(form: FormData): Promise<void> {
   await call(f, `/v1/cases/${f.id}/transitions`, {
     transition, expectedVersion: f.version, ...(reasonCode ? { reasonCode } : {}), ...(note ? { note } : {}),
   }, 'wsRecorded');
+}
+
+/**
+ * Phase 8 week 4 (P8-F3; doc phase-8/01 §2.6): a supervisor starts a refund of a charge of this case. The amount typed
+ * is read in the currency's minor units as the core states them (never through floating point). The Idempotency-Key
+ * was made when the page was shown, so a second click or a retry finds the same refund. The core decides: Cedar
+ * `payment:refund` for the office that holds the case, a recent sign-in, what is left to refund, and whether a second
+ * supervisor must approve (a PROPOSED DEFAULT threshold pending Q8-5). SIMULATED provider only.
+ */
+export async function requestRefund(form: FormData): Promise<void> {
+  const f = await caseForm(form);
+  const intentId = str(form, 'intentId'), key = str(form, 'key'), reason = str(form, 'reason');
+  if (!UUID.test(intentId) || !UUID.test(key) || !(REFUND_REASONS as readonly string[]).includes(reason)) f.back('wsInvalid');
+  const p = await core(f.s, `/v1/cases/${f.id}/payments`, f.page);
+  const pay = p.status === 200 ? casePaymentsOf(p.body) : null;
+  if (!pay) return f.back(p.status === 404 ? 'wsNotFound' : 'wsUnavailable');
+  if (!pay.charges.some((c) => c.intentId === intentId)) f.back('wsNotFound');
+  const amount = parseAmount(str(form, 'amount'), pay.minorUnits);
+  if (amount === null) return f.back('refundAmount');
+  let r: Awaited<ReturnType<typeof core>>;
+  try {
+    r = await core(f.s, `/v1/payment-intents/${intentId}/refunds`, f.page, { method: 'POST', body: { amount, reason }, idempotencyKey: key });
+  } catch (e) {
+    if (e instanceof StepUpRequired) f.back('stepUp');
+    throw e;
+  }
+  const refund = r.status === 200 || r.status === 201 ? refundOf(r.body) : null;
+  f.back(refund ? (refund.state === 'awaiting-approval' ? 'refundAwaiting' : 'refundSent') : refundNotice(r.status, r.body));
+}
+
+/** P8-F3: a second supervisor approves or rejects a refund awaiting approval (four eyes: the core refuses the one who asked). */
+export async function decideRefund(form: FormData): Promise<void> {
+  const f = await caseForm(form);
+  const refundId = str(form, 'refundId'), decision = str(form, 'decision');
+  if (!UUID.test(refundId) || (decision !== 'approve' && decision !== 'reject')) f.back('wsInvalid');
+  let r: Awaited<ReturnType<typeof core>>;
+  try {
+    r = await core(f.s, `/v1/payment-refunds/${refundId}/decision`, f.page, { method: 'POST', body: { decision } });
+  } catch (e) {
+    if (e instanceof StepUpRequired) f.back('stepUp');
+    throw e;
+  }
+  f.back(r.status === 200 && refundOf(r.body) ? (decision === 'approve' ? 'refundApproved' : 'refundRejected') : refundNotice(r.status, r.body));
 }
 
 const RECOVERY_NOTICE: Record<string, string> = { recovered: 'wsRecovered', 'not-matched': 'wsRecoveryNoMatch', limited: 'wsRecoveryLimited' };

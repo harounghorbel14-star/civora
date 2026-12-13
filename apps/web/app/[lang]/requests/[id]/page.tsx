@@ -14,7 +14,8 @@ import { payFee, requestStep } from '../actions';
  * One of the citizen's requests (P6-D2): its public status and what happened (with the reasons the administration
  * gave), the answers, the documents against the checklist, adding a document while that is allowed, and the steps the
  * applicant may take (send it back after a correction, withdraw it). No internal state, note or officer is shown: the
- * core does not send them to the applicant. Phase 8 (week 3): the request's fees, paying one, and its payments.
+ * core does not send them to the applicant. Phase 8 (week 3): the request's fees, paying one, and its payments. Week 4:
+ * each paid fee's receipt and what was refunded of it.
  */
 export default async function RequestPage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -78,7 +79,9 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
                   <td><span dir="ltr">{money(f.amount)}</span></td>
                   <td>{f.status === 'paid' && f.paidAt && f.reference
                     ? t.t('pay.fee.paidOn', { date: dateOf(f.paidAt, lang, true), reference: f.reference })
-                    : t.t(feeStatusKey(f.status))}</td>
+                    : t.t(feeStatusKey(f.status))}
+                    {f.refundedAmount > 0 ? <><br /><span dir="auto" data-testid={`request-refunded-${f.code}`}>{t.t('pay.fee.refundedAmount', { amount: money(f.refundedAmount) })}</span></> : null}
+                    {f.receiptId ? <><br /><a href={`/${lang}/receipts/${f.receiptId}`} data-testid={`request-receipt-${f.code}`}>{t.t('pay.view.receipt')}</a></> : null}</td>
                   <td>
                     {f.canPay ? (
                       <form action={payFee}>

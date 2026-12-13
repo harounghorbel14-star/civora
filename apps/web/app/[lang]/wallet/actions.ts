@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect as navigate } from 'next/navigation';
 import { StepUpRequired } from '@/lib/core';
 import { isLang, type Lang } from '@/lib/locales';
+import { RECEIPT_CREDENTIAL_CONFIGURATION } from '@/lib/payments';
 import { HOLDER_REASONS, offerOf, outcomeOf, requestOf, scannedPresentation } from '@/lib/wallet';
 import { config, core, currentSession, loginUrl, store } from '@/server/context';
 
@@ -33,6 +34,26 @@ export async function requestOffer(form: FormData): Promise<void> {
   const r = await core<Record<string, unknown>>(s, `/v1/issuers/${slug}/credential-offers`, `/${lang}/wallet`, { method: 'POST', body: { credential_configuration_id: configId } });
   const offer = r.status === 201 ? offerOf(r.body) : null;
   if (!offer) redirect(`/${lang}/wallet?notice=offerFailed`);
+  store().update(s.id, { walletOffer: offer });
+  redirect(`/${lang}/wallet`);
+}
+
+/**
+ * Phase 8 week 4 (P8-F2): one of the citizen's receipts as a wallet credential, from the receipt's own page. The issuer
+ * is WALLET_RECEIPT_ISSUER; the core checks that the receipt is the caller's (else 404) and makes the claims from it.
+ * A PROTOTYPE like the receipt (Q8-4). The offer's QR and code are kept in the session and shown once on the wallet page.
+ */
+export async function offerReceipt(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const id = str(form, 'receipt');
+  const page = UUID.test(id) ? `receipts/${id}` : 'receipts';
+  const s = await signedIn(lang, page);
+  const slug = config().walletReceiptIssuer;
+  if (config().appMode !== 'citizen' || !slug || !UUID.test(id)) redirect(`/${lang}/receipts?notice=invalid`);
+  const r = await core<Record<string, unknown>>(s, `/v1/issuers/${slug}/credential-offers`, `/${lang}/${page}`,
+    { method: 'POST', body: { credential_configuration_id: RECEIPT_CREDENTIAL_CONFIGURATION, subject_ref: id } });
+  const offer = r.status === 201 ? offerOf(r.body) : null;
+  if (!offer) redirect(`/${lang}/${page}?notice=offerFailed`);
   store().update(s.id, { walletOffer: offer });
   redirect(`/${lang}/wallet`);
 }

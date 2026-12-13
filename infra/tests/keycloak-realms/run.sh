@@ -308,6 +308,7 @@ fi
 if part web || part negative || part wallet || part workspace || part health; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
+    WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
     OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
     NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
   web_pid=$!
@@ -382,10 +383,10 @@ part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$
 part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"
 part editor && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" EDITOR_URL="$editor" \
   ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/editor.cjs" || fail=1; }
-part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, fees paid on the SIMULATED provider (Phase 8), axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part workspace && echo "Citizen requests and the officers' Workspace (P6-D1, D2, D6, F9), documents scanned by ClamAV, fees paid and refunded on the SIMULATED provider with receipts (Phase 8), axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part workspace && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
   REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 DOC_MARKER_OUT="$work/doc-marker.txt" RECOVERY_MARKER_OUT="$work/recovery-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
-  SIM_PSP_URL="http://127.0.0.1:$core_port/sim-psp" \
+  SIM_PSP_URL="http://127.0.0.1:$core_port/sim-psp" RECEIPT_WALLET=1 \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/workspace.cjs" || fail=1; }
 # Documents are objects, never rows or log lines: the text of the synthetic PDFs is in neither the database nor the logs.
 if part workspace; then

@@ -1,18 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
 import { fileSize, historyLine, intakeLines, localised, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
-import { casePaymentsOf, eventKey, feeStatusKey, formatMoney, intentStateKey, sourceKey } from '@/lib/payments';
+import { casePaymentsOf, eventKey, feeStatusKey, formatMoney, intentStateKey, REFUND_REASONS, refundReasonKey, refundStateKey, sourceKey } from '@/lib/payments';
 import { core } from '@/server/context';
 import { caseTypes, dateOf, deadlineOf, officeNames, workspaceSession } from '@/server/cases';
-import { assignCase, claimCase, recordStep } from '../../actions';
+import { assignCase, claimCase, decideRefund, recordStep, requestRefund } from '../../actions';
 
 /**
  * One request as its office sees it (P6-D1): what the applicant entered (labelled from the country pack), the documents
  * against the checklist, the deadline, the audited history, and the steps the core says this member of staff may take
  * now (take it, give it to a member of the office, or a step of the workflow with its reason and an internal note).
- * Phase 8 (week 3): the case's fees and every change of its payments with its source (Cedar payment:view).
+ * Phase 8 (week 3): the case's fees and every change of its payments with its source (Cedar payment:view). Week 4
+ * (P8-F3): every charge with its refunds; a supervisor may start a refund (Cedar payment:refund) and another approve it
+ * (payment:refund-approve, four eyes). SIMULATED provider only.
  */
 export default async function StaffCasePage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -47,11 +50,16 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
   const sep = lang === 'ar' ? '، ' : ', ';
   const pay = p.status === 200 ? casePaymentsOf(p.body) : null;
   const money = (amount: number) => (pay ? formatMoney(amount, pay.currency, pay.minorUnits, lang) : '');
+  const feeName = (code: string) => localised(pay?.fees.find((f) => f.code === code)?.label, lang) || code;
+  const decimal = (amount: number) => (pay ? (amount / 10 ** pay.minorUnits).toFixed(pay.minorUnits) : '');
   return (
     <section data-testid="ws-case" data-state={c.state} data-version={c.version}>
       <p><a href={`/${lang}/workspace`}>{t.t('ws.case.back')}</a></p>
       <h1>{localised(c.title, lang) || c.caseType} <span dir="ltr" data-testid="ws-case-reference">{c.reference}</span></h1>
       <Notice t={t} notice={notice} />
+      {notice === 'stepUp' ? (
+        <p><a className="button" data-testid="step-up" href={`/auth/login?${new URLSearchParams({ returnTo: here, reauth: '1' })}`}>{t.t('stepUp.confirm')}</a></p>
+      ) : null}
       {ct?.status === 'synthetic-development-only' ? <p className="notice notice-info">{t.t('ws.synthetic')}</p> : null}
       {!c.chainIntact ? <p className="notice notice-danger" role="alert" data-testid="ws-chain-broken">{t.t('ws.case.chainBroken')}</p> : null}
 
@@ -207,6 +215,65 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
                 ))}
               </tbody>
             </table>
+          ) : null}
+          {pay.charges.length ? (
+            <div data-testid="ws-charges">
+              <h3>{t.t('ws.charges.title')}</h3>
+              <table className="worklist">
+                <caption className="visually-hidden">{t.t('ws.charges.title')}</caption>
+                <thead><tr><th scope="col">{t.t('ws.col.payment')}</th><th scope="col">{t.t('ws.col.fee')}</th><th scope="col">{t.t('ws.col.amount')}</th><th scope="col">{t.t('pay.col.status')}</th><th scope="col">{t.t('ws.col.refunded')}</th><th scope="col">{t.t('ws.col.refunds')}</th></tr></thead>
+                <tbody>
+                  {pay.charges.map((ch) => (
+                    <tr key={ch.intentId} data-testid={`ws-charge-${ch.reference}`} data-state={ch.state} data-second-charge={ch.secondCharge}>
+                      <td><span dir="ltr">{ch.reference}</span>{ch.secondCharge ? <> ({t.t('ws.charges.secondCharge')})</> : null}</td>
+                      <td>{feeName(ch.feeCode)}</td>
+                      <td><span dir="ltr">{money(ch.amount)}</span></td>
+                      <td>{t.t(intentStateKey(ch.state))}</td>
+                      <td><span dir="ltr">{money(ch.refundedAmount)}</span></td>
+                      <td>{ch.refunds.length ? (
+                        <ul className="list">{ch.refunds.map((r) => (
+                          <li key={r.id} data-testid={`ws-refund-${r.reference}`} data-state={r.state}>
+                            <span dir="ltr">{r.reference}</span>: <span dir="ltr">{money(r.amount)}</span>, {t.t(refundStateKey(r.state))} ({t.t(refundReasonKey(r.reason))})
+                            {r.canDecide ? (
+                              <div className="row">
+                                {(['approve', 'reject'] as const).map((d) => (
+                                  <form key={d} action={decideRefund}>{hidden}
+                                    <input type="hidden" name="refundId" value={r.id} /><input type="hidden" name="decision" value={d} />
+                                    <button type="submit" className={d === 'reject' ? 'secondary' : undefined} data-testid={`ws-refund-${d}-${r.reference}`}>{t.t(`ws.refund.${d}`, { reference: r.reference })}</button>
+                                  </form>
+                                ))}
+                              </div>
+                            ) : r.state === 'awaiting-approval' && r.requestedByMe ? <><br /><span className="hint">{t.t('ws.refund.yours')}</span></> : null}
+                          </li>
+                        ))}</ul>
+                      ) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {pay.charges.some((ch) => ch.canRefund) ? (
+                <p className="hint">{pay.refundApprovalAbove === 0 ? t.t('ws.refund.approvalAll')
+                  : pay.refundApprovalAbove !== null ? t.t('ws.refund.approvalAbove', { amount: money(pay.refundApprovalAbove) }) : null}{' '}
+                {t.t('ws.refund.stepUpHint')}</p>
+              ) : null}
+              {pay.charges.filter((ch) => ch.canRefund).map((ch) => (
+                <form key={ch.intentId} action={requestRefund} className="stack" data-testid={`ws-refund-form-${ch.reference}`}>{hidden}
+                  <input type="hidden" name="intentId" value={ch.intentId} /><input type="hidden" name="key" value={randomUUID()} />
+                  <fieldset>
+                    <legend>{t.t('ws.refund.title')} <span dir="ltr">{ch.reference}</span></legend>
+                    <label>{t.t('ws.refund.amount', { currency: pay.currency, max: money(ch.refundable) })}
+                      <input name="amount" inputMode="decimal" dir="ltr" required autoComplete="off" defaultValue={decimal(ch.refundable)} data-testid={`ws-refund-amount-${ch.reference}`} />
+                    </label>
+                    <label>{t.t('ws.refund.reason')}
+                      <select name="reason" defaultValue={ch.secondCharge ? 'second-charge' : 'institution-decision'} data-testid={`ws-refund-reason-${ch.reference}`}>
+                        {REFUND_REASONS.map((r) => <option key={r} value={r}>{t.t(refundReasonKey(r))}</option>)}
+                      </select>
+                    </label>
+                  </fieldset>
+                  <p><button type="submit" data-testid={`ws-refund-submit-${ch.reference}`}>{t.t('ws.refund.submit')}</button></p>
+                </form>
+              ))}
+            </div>
           ) : null}
         </div>
       ) : p.status !== 200 && p.status !== 404 && p.status !== 503 ? <p className="hint" role="status">{t.t('ws.pay.unavailable')}</p> : null}

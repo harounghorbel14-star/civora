@@ -232,6 +232,184 @@ citizen gets not found; axe-core on the provider's page, the payment pages and t
 needs Docker (Keycloak, the core's database) and runs in the nightly workflow on GitHub; it was not run on the
 development machine of this week, where Docker was not available.
 
+### 2.5 As built in week 4: receipts and the receipt as a wallet credential (P8-F2, P8-D3, P8-DB3; migrations `1767139200000_payments-receipts-refunds.sql`, `1767312000000_wallet-receipt-credentials.sql`)
+
+Synthetic data and the SIMULATED provider only (P8-DEC1 (a)). **Every receipt is a prototype.** Its legal value, its
+wording and whether it must be signed with a qualified certificate are open questions for counsel (Q8-4). Until counsel
+answers, the API says `prototype: true` on every receipt, and `simulated: true` while the provider is simulated. The web
+app shows both on every receipt page.
+
+- **One receipt per charge.** A receipt is written for every charge the provider made:
+  - a payment (`succeeded`);
+  - a second charge of a paid fee (`duplicate`): money the institution holds and owes back.
+
+  It is written in the same transaction as the payment it records, and then never changed (append-only, row security
+  like the intent's). A refund that succeeded has its own receipt, which names the payment's receipt (`refers_to`).
+  Charges made before the migration get their receipts once, in the order the money moved.
+- **Numbering without gaps, per institution.** `payments.receipt_book` keeps each institution's last number. The number
+  is taken in the transaction that writes the receipt, so a payment that is rolled back takes no number. Locks are taken
+  in the order of migration `1766707200000`, with the receipt book last.
+- **Who reads a receipt.**
+  - `GET /v1/receipts/{id}`: the payer reads their own receipt.
+  - Staff read a receipt of a case whose payments they may read (Cedar `payment:view`, through the case's office now,
+    as in §2.4).
+  - Anyone else gets 404.
+  - `GET /v1/me/receipts`: the citizen's receipts, newest first.
+  - `GET /v1/payment-intents/{id}` and the case's charges give each payment's receipt id.
+- **The receipt as a credential (P8-D3).** The wallet issues a receipt credential through its usual issuer
+  (OpenID4VCI, SD-JWT VC; Phase 4):
+  - vct `urn:civora:tn:synthetic:payment-receipt:1`;
+  - configuration `payment-receipt-1`;
+  - demo issuer `demo-payments`, with its own HSM key (key id `03`).
+
+  The wallet never reads the payments schema. It asks the payments module through the port `RECEIPT_CLAIMS` (its public
+  API, `receipt-claims.ts`), looked up lazily, so neither module imports the other. The payments module reads the
+  receipt as its payer, under row-level security. It answers null for anyone else, so a member of staff never gets a
+  receipt credential.
+  - **The credential type.** It is marked `claim_source = 'payment-receipt'` (`wallet.set_claim_source`, provisioning
+    only).
+  - **The offer.** The offer names the receipt (`subject_ref`, a UUID), and the database checks that only a receipt
+    type takes one. The issued credential keeps the same `subject_ref`.
+  - **The claims.** 16 claims: the receipt's id, number and kind, the amount and currency (minor units), the fee and
+    case type, the payment's and refund's references, the receipt it refers to, whether it was a second charge, when
+    the money moved and when the receipt was made, `simulated` and `prototype`. The holder may withhold all but the
+    receipt's id, number, kind and the `simulated` and `prototype` flags. A claim the receipt does not have is left out:
+    a payment's receipt has no refund reference.
+  - **Validity.** The credential is valid for 3650 days, and no reminder is sent before it expires.
+  - **Refusals.** When payments are off, an offer of a receipt answers 404. An offer that names no receipt or a
+    malformed one answers 400. An offer for another person's receipt, or an unknown one, answers 404. An offer that
+    names a receipt for another credential type answers 400.
+- **What a verifier can check.** It can check that the credential was issued by the demo issuer of this cell and has
+  not been revoked. Nothing more: the receipt is a prototype (Q8-4).
+
+Tests:
+- `payments.db.test.ts`:
+  - receipts are written with their charge;
+  - numbers have no gap per institution, and a rolled-back payment takes none;
+  - the payer and authorised staff read receipts, and nobody else does.
+- `payments.e2e.test.ts`: the payer and staff of the office read the receipt; others get 404.
+- `receipt-credential.e2e.test.ts` (2 cases):
+  - the issuer's metadata offers the type;
+  - only the payer gets the credential, and it holds the receipt's claims;
+  - the refusals above.
+
+**Web app (citizen, ar/fr/en).**
+- `/{lang}/receipts` lists the citizen's receipts, and `/{lang}/receipts/{id}` shows one receipt: its kind, fee,
+  amount, references, dates, the receipt it refers to, and links to its payment and request.
+- Both pages show the prototype notice, and the simulated notice when it applies.
+- The request page links each paid fee to its receipt and shows what was refunded of it.
+- *Add to my digital documents* is a server action. It posts an offer with `subject_ref` to the issuer named by
+  `WALLET_RECEIPT_ISSUER` (a separate setting from `WALLET_ISSUERS`, so the general wallet page does not offer receipt
+  types without a receipt). It keeps the offer in the session and shows it once on the wallet page (QR and code), as
+  for other credentials.
+
+### 2.6 As built in week 4: refunds started by the institution (P8-F3; migration `1767139200000`). Runbook
+
+**PROPOSED DEFAULTS pending Q8-5** (the founder and the first institution decide these):
+- who may ask for a refund: a supervisor of the office that holds the case;
+- who approves: another supervisor of that office;
+- above what amount a second person must approve: `PAYMENTS_REFUND_APPROVAL_ABOVE`, in minor units, **default 0**, so
+  every refund needs a second person.
+
+No real money moves: the provider is simulated (P8-DEC1 (a)).
+
+- **Who may do what (Cedar, `workspace.cedar`).**
+  - `WP2-refund-supervised-office`: `payment:refund` is allowed for a supervisor of the office that holds the case now.
+  - `WP3-approve-refund-supervised-office`: `payment:refund-approve` is allowed for a supervisor of that office.
+  - `FWP2-refund-four-eyes`: nobody approves or rejects a refund they asked for.
+  - The database checks again: `payments.decide_refund` refuses the person who asked (42501), and the table's
+    constraint `refund_four_eyes` holds as well.
+  - Refunds are institution-initiated (the specification's word). A citizen cannot ask for one through the API.
+- **The states of a refund.** A refund moves through `awaiting-approval` → `approved` → `pending` → `succeeded` or
+  `failed`, or ends `rejected`.
+  - **Asking.** `POST /v1/payment-intents/{id}/refunds` takes `{amount, reason}` and an Idempotency-Key, and needs a
+    recent sign-in. `reason` is one of:
+    - `second-charge`: only for a second charge;
+    - `institution-decision`.
+
+    Above the threshold the refund is `awaiting-approval`. Otherwise it is approved at once: the payment becomes
+    `refund-pending` and the API sends the refund to the provider.
+  - **Deciding.** A second supervisor calls `POST /v1/payment-refunds/{id}/decision` with `{decision: approve|reject}`,
+    again with a recent sign-in. Approved, the refund is sent to the provider. Rejected, nothing changes for the payer.
+  - **Settling.** The provider's signed webhook `refund.succeeded` makes the payment `refunded` or
+    `partially-refunded` and writes a refund receipt. `refund.failed` puts the payment back where it was.
+  - **The webhook's checks.** The webhook is checked like a payment's (§4.1): each event id is applied once, and the
+    amount and currency must be the refund's (P8-SEC3).
+- **The limits.**
+  - A payment has at most one open refund (`awaiting-approval`, `approved` or `pending`): another request answers 409
+    `refund-open`. Ten concurrent requests with different keys make exactly one refund.
+  - A refund is never more than what is left of the payment: above it, 422 `refund-above-remaining`.
+  - The same Idempotency-Key with the same request returns the same refund (200). With another request it answers 422
+    `idempotency-key-reused`.
+  - A second charge stays marked as one through its refund (`second_charge`), so its refund never counts as the fee's
+    payment (P8-AC1).
+- **Sending to the provider.** The API sends an approved refund after the transaction that approved it. The provider
+  makes one refund per refund id, so a refund sent twice is made once.
+  - If the provider does not answer, a timer sends approved refunds again every `PAYMENTS_REFUND_RETRY_SECONDS`
+    (15 to 3600, default 60), in batches.
+  - If the provider refuses the refund, it is `failed` and the payment is back where it was.
+- **What the payer sees.**
+  - The payer sees a refund once the institution has approved it, not its deliberation: no request, no rejection, no
+    name of who asked.
+  - The payer's history shows `refund-succeeded` and `refund-failed`.
+  - The payment page shows the refunded amount, the approved refunds and their receipts.
+  - When a refund was made, the payer gets a message in the inbox and by e-mail, in their language, with the refund's
+    amount: template `payment.refund-succeeded`, migration `1767225600000_notifications-refunds.sql`. These texts are
+    drafts for the native-speaker review.
+- **What staff see.**
+  - The Workspace case page lists every charge with its refunds and the state of each.
+  - The office's supervisors see a *Refund* form: the amount is typed in the currency and read in minor units without
+    floating point (Arabic-Indic digits accepted), with a reason, and an Idempotency-Key made when the page is shown.
+  - The form says whether a second supervisor must approve.
+  - Another supervisor sees *Approve* and *Reject*. The supervisor who asked sees that someone else decides.
+  - A sign-in older than the limit gives the step-up link on the case page.
+- **Metrics and alerts** (`civora-payments` group, `infra/k8s/monitoring/civora-infrastructure-alerts.yaml`; promtool
+  tests in `infra/k8s/monitoring/tests/civora-payments-alerts.test.yaml`). The metrics are
+  `civora_payment_refund_webhooks_total{provider,outcome}` and `civora_payment_refunds_sent_total{provider,outcome}`.
+
+  | Alert | Severity | What to do |
+  |---|---|---|
+  | `CivoraPaymentRefundAmountMismatch` | page | A refund webhook named another amount or currency than the refund's: it was recorded and refused. Do not settle the refund by hand. Compare the provider's record of the refund with `payments.refund` and the payment's history (`payments.payment_event`). Ask the provider which amount it gave back. Until reconciliation (week 5), the payment stays `refund-pending`. Treat repeated cases as a possible forged or corrupted feed (P8-SEC3) |
+  | `CivoraPaymentRefundWebhookUnknown` | ticket | The provider sent a refund event for a refund CIVORA did not send, or does not know. Nothing was recorded. Check whether it is another environment's event (wrong webhook address) or a refund made outside CIVORA in the provider's console. A refund made outside CIVORA must be recorded through reconciliation, never by editing tables |
+  | `CivoraPaymentRefundRefused` | ticket | The provider refused a refund (for example above what it holds for the payment). The refund is `failed` and the payment is back where it was. Read the provider's reason. Fix the cause, then a supervisor asks for a new refund (a new Idempotency-Key) |
+  | `CivoraPaymentRefundProviderNotAnswering` | ticket | Approved refunds could not be sent several times in 15 minutes. The timer keeps sending them, and the provider makes one refund per refund id. Check the provider's status and the cell's way out to it. Do nothing by hand: the refunds go when the provider answers |
+
+**Tests.**
+- `payments.db.test.ts`:
+  - threshold and four eyes, and the webhook settling a refund with a receipt;
+  - a second charge refunded as one;
+  - staff only, for the authorised case, in their institution;
+  - rejected refunds;
+  - what the provider cannot know of is refused;
+  - ten concurrent requests make one refund.
+- `payments.e2e.test.ts`:
+  - a supervisor asks, a second supervisor approves, and the signed webhook settles the refund with a receipt;
+  - four eyes holds through the API;
+  - a rejected refund changes nothing for the payer;
+  - the payer's message in three languages.
+- Other tests:
+  - `@civora/policies`: refunds, including the four-eyes forbid;
+  - `simulated-card.adapter.test.ts`: refunds at the simulated provider;
+  - `payments.config.test.ts`: the threshold and the timer;
+  - `planner.test.ts`: who is told, and with which amount.
+- `apps/web/lib/payments.test.ts` (week 4):
+  - charges and refunds read defensively;
+  - receipts, and a refund receipt names its refund;
+  - amounts typed by staff, never through floating point;
+  - fixed notices from the core's problem codes;
+  - every refund state and reason has a text in the three languages;
+  - `WALLET_RECEIPT_ISSUER`.
+
+**Chromium journey** (`workspace.cjs`, part `workspace`, nightly; Docker is needed, so it did not run on the
+development machine):
+- In each language the paid fee links to its receipt (prototype, simulated), and the list of receipts shows it.
+- In the first language the citizen adds the receipt to their digital documents and gets an offer (QR and code).
+- A supervisor asks for a partial refund. An officer is not offered one, and the supervisor who asked cannot approve
+  it.
+- A second supervisor of the office approves it, and the simulated provider settles it.
+- The citizen sees it on the payment page and on its receipt, which names the payment's receipt, and in the inbox.
+- axe-core runs on each new page.
+
 ## 3. API (P8-API1 to API5)
 
 | Endpoint | Who | Behaviour |
@@ -239,7 +417,7 @@ development machine of this week, where Docker was not available.
 | `POST /v1/payment-intents` | The applicant of the case (citizens realm, step-up within 5 minutes) | Body `{caseId, feeCode}`; header `Idempotency-Key` (required, a UUID). The amount comes from the fee. Same key and same body → the same intent (200); same key with another body → 422. Returns the provider's redirect URL. 201 |
 | `GET /v1/payment-intents/{id}` | The payer; the institution's staff | State, amount, receipt id. Another person's or another tenant's intent → 404 |
 | `POST /v1/webhooks/payments/{provider}` | The provider only | No user token. The adapter verifies the signature (§4) before anything is read; a bad or stale signature → 401 and nothing recorded except a counter. The provider's event id is kept once. Answers 200 quickly; the state change happens in one transaction |
-| `GET /v1/receipts/{id}` | The payer; the institution's staff | The receipt and its credential offer (Phase 4) |
+| `GET /v1/receipts/{id}` | The payer; the institution's staff | The receipt (a prototype, Q8-4). *As built in week 4 (§2.5, §3.4): the credential offer is made by the wallet's issuer (`POST /v1/issuers/{slug}/credential-offers` with `subject_ref`), not by this endpoint* |
 | `GET /v1/admin/reconciliation` | The institution's finance role | Batches and their differences, filterable by date and provider |
 | `POST /v1/payment-intents/{id}/refunds` (P8-F3; an addition to the five endpoints of the specification, which the refunds workflow needs) | The institution's staff with `payment.refund`; a second approver above the threshold (Q8-5) | Started by the institution only (the specification's "institution-initiated"). The provider confirms by webhook |
 
@@ -280,6 +458,17 @@ provider is simulated, and the fee's label and basis (`illustrative-synthetic`) 
 | Staff of the office that holds the case, or its supervisor (Cedar `payment:view`) | The same, with `canPay` always false, every kind of change, and its `source` |
 | Anyone else; an unknown case or one that is not a UUID | 404 |
 | No token | 401 |
+
+### 3.4 As built in week 4: receipts and refunds
+
+| Endpoint | Who | Answers |
+|---|---|---|
+| `GET /v1/receipts/{id}` | The payer; staff who may read the case's payments | 200 `{id, number, kind (payment, refund), intentId, intentReference, refundReference, refersTo, caseId, feeCode, fee, amount, currency, minorUnits, provider, simulated, prototype: true, secondCharge, movedAt, issuedAt}`. Anything else → 404 |
+| `GET /v1/me/receipts` | Citizens | Their receipts, newest first (at most 100) |
+| `POST /v1/payment-intents/{id}/refunds` | A supervisor of the office that holds the case (Cedar `payment:refund`), recent sign-in | Header `Idempotency-Key`; body `{amount, reason}`. 201 a new refund; 200 the refund this key already made; 400 a bad body or key; 401 step-up; 403 staff who may read the case's payments but not refund them (an officer); 404 not a payment of a case the caller may read; 409 `refund-open`; 409 not a charge; 422 `refund-above-remaining`; 422 `idempotency-key-reused` |
+| `POST /v1/payment-refunds/{id}/decision` | Another supervisor of that office (Cedar `payment:refund-approve`, four eyes), recent sign-in | Body `{decision: approve, reject}`. 200 the refund; 403 the person who asked, or staff who may not approve; 404 not visible; 409 already decided |
+| `GET /v1/cases/{id}/payments` | As §3.3 | Adds `charges[]`: each charge with `refundedAmount`, `receiptId` and `refunds[]`; for staff, `refundable`, `canRefund`, and on each refund who asked, who decided, `requestedByMe` and `canDecide`; and `refundApprovalAbove`. Fees add `refundedAmount` and `receiptId` |
+| `GET /v1/payment-intents/{id}` | The payer | Adds `secondCharge`, `refundedAmount`, `receiptId`, and the approved refunds |
 
 ## 4. The `PaymentProvider` port and its contract (P8-D2, A2, A3)
 

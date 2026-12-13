@@ -43,6 +43,21 @@ no others; a wrong nonce is refused on both sides. An external *wallet* (an app)
 The wallet module refers to people by the id the identity-access module gives them, without a foreign key into `iam`
 (ADR-001: no access across module schemas).
 
+**Phase 8 week 4 (migration `1767312000000_wallet-receipt-credentials.sql`; docs/phase-8/01 §2.5).**
+- `wallet.credential_type.claim_source` says where a type's claims come from:
+  - `demo` (the default) is every type above;
+  - `payment-receipt` is the payment receipt credential (a PROTOTYPE, Q8-4). Its claims are read from the payments
+    module's public API, as the receipt's payer.
+- `wallet.set_claim_source()` sets the claim source. It runs at provisioning only (not granted to the application
+  role), and it refuses a type that was already offered.
+- `wallet.credential_offer.subject_ref` and `wallet.issued_credential.subject_ref` name the receipt a credential is
+  about (a UUID, no foreign key across schemas):
+  - `create_offer` requires `subject_ref` for a receipt type and refuses it for any other type;
+  - the token grant carries `subject_ref` to issuance;
+  - issuance copies `subject_ref` onto the issued credential.
+- The issued credential holds no claim values, as before.
+- The down migration refuses to run while a non-demo type exists.
+
 ## 3. Status indexes and status values
 
 - A new credential gets a **random free index** in its issuer's current list of the type's bit width (random bytes
