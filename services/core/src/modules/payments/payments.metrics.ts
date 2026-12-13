@@ -1,5 +1,5 @@
 import { Counter } from '@prometheus-io/client';
-import type { CheckOutcome, WebhookOutcome } from './payments.repository';
+import type { CheckOutcome, RefundWebhookOutcome, WebhookOutcome } from './payments.repository';
 
 /**
  * Payment webhook and attempt-check metrics (Phase 8 week 2; docs/phase-8/01 §4.1; alerts in infra/k8s/monitoring/civora-infrastructure-alerts.yaml,
@@ -29,6 +29,24 @@ const checks = new Counter<'provider' | 'outcome'>({
   help: 'Provider answers about an attempt, by what applying them did (applied, duplicate-payment, no-change, amount-mismatch, unknown-intent, unavailable)',
   labelNames: ['provider', 'outcome'],
 });
+
+/** Week 4 (P8-F3): the provider's refund webhooks, by what applying them did. */
+const refundWebhooks = new Counter<'provider' | 'outcome'>({
+  name: 'civora_payment_refund_webhooks_total',
+  help: 'Verified provider refund webhooks, by what applying them did (applied, no-change, amount-mismatch, duplicate-event, unknown-refund)',
+  labelNames: ['provider', 'outcome'],
+});
+/** Week 4 (P8-F3): approved refunds sent to the provider: taken (sent), refused, or no answer (unavailable; tried again). */
+const refundsSent = new Counter<'provider' | 'outcome'>({
+  name: 'civora_payment_refunds_sent_total',
+  help: 'Approved refunds sent to the provider, by its answer (sent, refused, unavailable)',
+  labelNames: ['provider', 'outcome'],
+});
+
+export const refundMetrics = {
+  webhook(provider: string, outcome: RefundWebhookOutcome): void { refundWebhooks.inc({ provider, outcome }); },
+  sent(provider: string, outcome: 'sent' | 'refused' | 'unavailable'): void { refundsSent.inc({ provider, outcome }); },
+};
 
 export const webhookMetrics = {
   accepted(provider: string, outcome: WebhookOutcome): void { webhooks.inc({ provider, outcome }); },

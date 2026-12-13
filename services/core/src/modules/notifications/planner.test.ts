@@ -108,6 +108,18 @@ describe('templates (P6-DB9)', () => {
     assert.equal(odd.text, 'Votre rendez-vous {date} à  est le  à . {unknown}', 'a value is never read as a placeholder');
   });
 
+  it('Phase 8 week 4: a refund that succeeded goes to the payer with the refund\'s amount; the institution\'s deliberation sends nothing', () => {
+    const p = { payerId: PERSON, reference: 'PAY-1A2B-3C4D-5E6F', amount: 2500, refundAmount: 1000, currency: 'TND',
+      at: '2026-12-12T10:00:00.000Z' };
+    const r = plan(ev('payments', 'payment.refund-succeeded', p), ALL);
+    assert.deepEqual(shape(r), ['payment.refund-succeeded/in-app/sent', 'payment.refund-succeeded/email/pending']);
+    assert.equal(r[0]!.params.amount, 1000);
+    assert.equal(r[0]!.person_id, PERSON);
+    for (const type of ['payment.refund-requested', 'payment.refund-approved', 'payment.refund-rejected', 'payment.refund-sent', 'payment.refund-failed']) {
+      assert.deepEqual(plan(ev('payments', type, p), ALL), [], type);
+    }
+  });
+
   it('Phase 8 week 3: {amount} is the payment\'s amount in its currency, in the language (TND: three decimals); nothing for a bad amount', () => {
     const t: TemplateRow = { key: 'payment.succeeded', channel: 'in-app', locale: 'fr', version: 1, subject: 'Paiement {reference}', body: 'Montant : {amount}.' };
     assert.match(render(t, { reference: 'PAY-1', amount: 2500, currency: 'TND' }, 'fr').text, /^Montant : 2,500\s?DT\.$|^Montant : 2,500\s?TND\.$/);

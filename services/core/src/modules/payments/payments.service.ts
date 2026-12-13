@@ -4,9 +4,9 @@ import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
 import type { PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
 import { type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
-import { webhookMetrics, type WebhookRejection } from './payments.metrics';
-import { type Caller, type CheckOutcome, type IntentEventRow, type IntentRow, type NewIntent, PaymentsError, type PaymentsRepository,
-  type WebhookOutcome } from './payments.repository';
+import { refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
+import { type Caller, type CheckOutcome, type IntentEventRow, type IntentRow, type NewIntent, PaymentsError, type PaymentsRepository, type ReceiptRow,
+  type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEE_CODE = /^[A-Z][A-Z0-9-]{1,31}$/;
@@ -26,6 +26,35 @@ export function requestDigest(caseId: string, feeCode: string): string {
   return createHash('sha256').update(`${caseId}\n${feeCode}`).digest('hex');
 }
 
+/** Week 4: the digest of what a refund's Idempotency-Key was first used for (the payment, the amount, the reason). */
+export function refundDigest(intentId: string, amount: number, reason: string): string {
+  return createHash('sha256').update(`${intentId}\n${amount}\n${reason}`).digest('hex');
+}
+
+export const REFUND_REASONS = ['second-charge', 'institution-decision'] as const;
+export interface RefundInput { amount?: unknown; reason?: unknown }
+
+/**
+ * P8-F3 (week 4). A refund as the API shows it. The payer sees a refund once the institution has approved it (its
+ * deliberation is its own); staff see every refund, who asked and who decided, and whether they may decide it now.
+ */
+export interface RefundView {
+  id: string; reference: string; intentId: string; amount: number; currency: string; reason: string; state: string;
+  needsApproval: boolean; requestedAt: string; decidedAt: string | null; settledAt: string | null; receiptId: string | null;
+  /** Staff only. */
+  requestedBy?: string; decidedBy?: string | null; requestedByMe?: boolean; canDecide?: boolean;
+}
+
+/**
+ * P8-F2 (week 4). A receipt. Its legal value is an open question for counsel (Q8-4): every receipt is shown as a
+ * prototype, and as simulated while the provider is.
+ */
+export interface ReceiptView {
+  id: string; number: number; kind: 'payment' | 'refund'; intentId: string; intentReference: string; refundReference: string | null;
+  refersTo: string | null; caseId: string; feeCode: string; fee: { label: Label; basis: string } | null; amount: number; currency: string;
+  minorUnits: number; provider: string; simulated: boolean; prototype: true; secondCharge: boolean; movedAt: string; issuedAt: string;
+}
+
 export interface StartInput { caseId?: unknown; feeCode?: unknown }
 
 /** What the API answers about an intent. The redirect is given only while the payment is open at the provider. */
@@ -35,7 +64,10 @@ export interface IntentView {
   amount: number; currency: string; minorUnits: number; state: string;
   provider: string; simulated: boolean; redirectUrl: string | null; expiresAt: string; paidAt: string | null; version: number;
   createdAt: string; updatedAt: string;
+  /** Week 4: a second charge of a paid fee (owed back); what has been refunded; the payment's receipt. */
+  secondCharge: boolean; refundedAmount: number; receiptId: string | null;
   events?: { seq: number; at: string; kind: string; source: string; state: string }[];
+  refunds?: RefundView[];
 }
 
 /** A member of an institution's staff, from the verified token and iam at this request (as in the cases module). */
@@ -64,6 +96,8 @@ export interface CaseFeeView {
   amount: number; status: FeeStatus;
   /** The paid attempt, else the latest one. */
   intentId: string | null; reference: string | null; paidAt: string | null;
+  /** Week 4: what was refunded of the fee's payment, and its receipt. */
+  refundedAmount: number; receiptId: string | null;
   /** The applicant can start a payment now (always false for staff). */
   canPay: boolean;
 }
@@ -71,21 +105,43 @@ export interface CaseFeeView {
 /** A change of a payment of the case. Staff see every change and its source; the applicant the ones that matter to them. */
 export interface CasePaymentEventView { at: string; intentId: string; reference: string; feeCode: string; kind: string; state: string; source?: string }
 
+/**
+ * Week 4: a charge the provider made for the case (a fee's payment or a second charge), with its receipt and refunds.
+ * For staff: what is left to refund, and whether they may start a refund now (Cedar `payment:refund`).
+ */
+export interface CaseChargeView {
+  intentId: string; reference: string; feeCode: string; amount: number; state: string; secondCharge: boolean; refundedAmount: number;
+  paidAt: string | null; receiptId: string | null; refunds: RefundView[];
+  /** Staff only. */
+  refundable?: number; canRefund?: boolean;
+}
+
 /** P8-F1 (week 3): the fees of a case and its payments, for the applicant or for the institution's staff. */
 export interface CasePaymentsView {
   caseId: string; currency: string; minorUnits: number; simulated: boolean;
   fees: CaseFeeView[]; history: CasePaymentEventView[];
+  /** Week 4: every charge, with receipts and refunds. */
+  charges: CaseChargeView[];
+  /** Staff only: refunds above this amount need a second member of staff (PROPOSED DEFAULT pending Q8-5). */
+  refundApprovalAbove?: number;
 }
 
 /** What the applicant sees of a payment's history (not the hand-over to the provider, nor what only staff resolve). */
-const APPLICANT_KINDS = new Set(['created', 'succeeded', 'failed', 'cancelled', 'expired', 'duplicate']);
+const APPLICANT_KINDS = new Set(['created', 'succeeded', 'failed', 'cancelled', 'expired', 'duplicate', 'refund-succeeded', 'refund-failed']);
 const PAID = new Set(['succeeded', 'refund-pending', 'partially-refunded']);
+/** The states of a charge the provider made. */
+const CHARGED = new Set(['succeeded', 'duplicate', 'refund-pending', 'partially-refunded', 'refunded']);
+/** A refund the payer sees: approved by the institution, or settled. */
+const PAYER_REFUND_STATES = new Set(['approved', 'pending', 'succeeded', 'failed']);
+const OPEN_REFUND = new Set(['awaiting-approval', 'approved', 'pending']);
+/** How many approved refunds one round sends to the provider. */
+const REFUND_SEND_BATCH = 20;
 
 /** What the webhook endpoint answers the provider. */
-export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome } | { accepted: false; reason: WebhookRejection };
+export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome | RefundWebhookOutcome } | { accepted: false; reason: WebhookRejection };
 
 /**
- * Payments (Phase 8 weeks 1 and 2: P8-F1, P8-API1, P8-API2, P8-A3, P8-AC1; docs/phase-8/01). A citizen pays a fee of their own open case on
+ * Payments (Phase 8 weeks 1 to 4: P8-F1, P8-F2, P8-F3, P8-API1, P8-API2, P8-A3, P8-AC1; docs/phase-8/01). A citizen pays a fee of their own open case on
  * the provider's page; CIVORA keeps the intent. The amount comes from the case type's fee in the country pack, never
  * from the client (P8-SEC3). The Idempotency-Key and "one open attempt, at most one success per fee" are kept by the
  * database (migration 1766707200000). The provider is SIMULATED only (founder decision P8-DEC1 (a)).
@@ -100,9 +156,35 @@ export class Payments {
     private readonly cases: () => CaseReferences | null,
     private readonly returnBase: string,
     private readonly policy: PolicyEngine,
-  ) {}
+    /** Week 4: refunds above this many minor units need a second member of staff. PROPOSED DEFAULT 0 (every refund), pending Q8-5. */
+    private readonly refundApprovalAbove = 0,
+  ) {
+    if (!Number.isSafeInteger(refundApprovalAbove) || refundApprovalAbove < 0) throw new Error('the refund approval threshold is a whole number of minor units, 0 or more');
+  }
 
-  private view(i: IntentRow, events?: IntentEventRow[]): IntentView {
+  private refundView(r: RefundRow, receipts: ReceiptRow[], staff: StaffCaller | null, mayApprove = false): RefundView {
+    const receipt = receipts.find((x) => x.kind === 'refund' && x.refundId === r.id);
+    return {
+      id: r.id, reference: r.reference, intentId: r.intentId, amount: Number(r.amount), currency: r.currency, reason: r.reason, state: r.state,
+      needsApproval: r.needsApproval, requestedAt: r.requestedAt.toISOString(), decidedAt: r.decidedAt ? r.decidedAt.toISOString() : null,
+      settledAt: r.settledAt ? r.settledAt.toISOString() : null, receiptId: receipt?.id ?? null,
+      ...(staff ? { requestedBy: r.requestedBy, decidedBy: r.decidedBy, requestedByMe: r.requestedBy === staff.personId,
+        canDecide: r.state === 'awaiting-approval' && r.requestedBy !== staff.personId && mayApprove } : {}),
+    };
+  }
+
+  private receiptView(r: ReceiptRow): ReceiptView {
+    const ct = this.pack.caseTypes[r.caseType];
+    const fee = ct ? feeOf(ct, r.feeCode) : null;
+    return {
+      id: r.id, number: Number(r.number), kind: r.kind, intentId: r.intentId, intentReference: r.intentReference, refundReference: r.refundReference,
+      refersTo: r.refersTo, caseId: r.caseId, feeCode: r.feeCode, fee: fee ? { label: fee.label, basis: fee.basis } : null, amount: Number(r.amount),
+      currency: r.currency, minorUnits: this.pack.pack.currency.minorUnits, provider: r.provider, simulated: r.mode === 'simulated', prototype: true,
+      secondCharge: r.secondCharge, movedAt: r.movedAt.toISOString(), issuedAt: r.issuedAt.toISOString(),
+    };
+  }
+
+  private view(i: IntentRow, events?: IntentEventRow[], receipts: ReceiptRow[] = [], refunds?: RefundRow[]): IntentView {
     const ct = this.pack.caseTypes[i.caseType];
     const fee = ct && ct.version === i.caseTypeVersion ? feeOf(ct, i.feeCode) : null;
     return {
@@ -112,7 +194,9 @@ export class Payments {
       provider: i.provider, simulated: i.mode === 'simulated',
       redirectUrl: i.state === 'pending' && i.expiresAt.getTime() > Date.now() ? i.redirectUrl : null,
       expiresAt: i.expiresAt.toISOString(), paidAt: i.paidAt ? i.paidAt.toISOString() : null, version: i.version, createdAt: i.createdAt.toISOString(), updatedAt: i.updatedAt.toISOString(),
+      secondCharge: i.secondCharge, refundedAmount: Number(i.refundedAmount), receiptId: receipts.find((r) => r.kind === 'payment')?.id ?? null,
       ...(events ? { events: events.map((e) => ({ seq: e.seq, at: e.at.toISOString(), kind: e.kind, source: e.source, state: e.state })) } : {}),
+      ...(refunds ? { refunds: refunds.filter((r) => PAYER_REFUND_STATES.has(r.state)).map((r) => this.refundView(r, receipts, null)) } : {}),
     };
   }
 
@@ -172,7 +256,7 @@ export class Payments {
       found = await this.repo.intent(caller, id);
       if (!found) throw new PaymentsError('not-found', 'payment not found');
     }
-    return { created, intent: this.view(found.intent) };
+    return { created, intent: this.view(found.intent, undefined, found.receipts) };
   }
 
   /**
@@ -253,14 +337,16 @@ export class Payments {
     if (!UUID.test(id)) throw new PaymentsError('not-found', 'payment not found');
     const found = await this.repo.intent(caller, id);
     if (!found) throw new PaymentsError('not-found', 'payment not found');
-    return this.view(found.intent, found.events);
+    // The payer's history: not the institution's deliberation on a refund, nor what only staff resolve.
+    return this.view(found.intent, found.events.filter((e) => APPLICANT_KINDS.has(e.kind) || !e.kind.startsWith('refund-')), found.receipts, found.refunds);
   }
 
   /**
    * P8-A3, P8-SEC2, P8-SEC3. A provider's webhook, for the provider (no user). The provider's adapter checks the
    * signature over the raw body and the time window before anything in it is read; a refused webhook is counted and
    * nothing of it is kept. A verified payment event is applied in one transaction (migration 1766793600000): its event id
-   * kept once, its amount and currency checked against the intent. Refund events are week 4.
+   * kept once, its amount and currency checked against the intent. A refund event (week 4, migration 1767139200000) the
+   * same way, against the refund it names.
    */
   async webhook(providerId: string, rawBody: Buffer | undefined, requestHeaders: Readonly<Record<string, string | string[] | undefined>>,
     now = new Date()): Promise<WebhookAnswer> {
@@ -279,6 +365,16 @@ export class Payments {
     } catch (e) {
       if (e instanceof WebhookRejected) return this.refuse(provider, e.reason);
       throw e;
+    }
+    if (event.kind === 'refund.succeeded' || event.kind === 'refund.failed') {
+      if (!event.refundId) return this.refuse(provider, 'malformed');
+      const f = await this.repo.applyRefundEvent({ provider, eventId: event.eventId, kind: event.kind, intentId: event.intentId, refundId: event.refundId,
+        providerRef: event.providerRef, amount: event.amount, currency: event.currency, occurredAt: event.occurredAt });
+      refundMetrics.webhook(provider, f.outcome);
+      if (f.outcome === 'amount-mismatch' || f.outcome === 'unknown-refund') {
+        this.log.warn(`refund webhook ${f.outcome}: provider ${provider}, event ${event.eventId}, refund ${f.refundId ?? 'none'}`);
+      }
+      return { accepted: true, outcome: f.outcome };
     }
     if (event.kind !== 'payment.succeeded' && event.kind !== 'payment.failed') return this.refuse(provider, 'unsupported');
     const r = await this.repo.applyProviderEvent({ provider, eventId: event.eventId, kind: event.kind, intentId: event.intentId,
@@ -310,15 +406,11 @@ export class Payments {
     if (!refs) throw new PaymentsError('unavailable', 'cases are not available in this cell');
     const staff = isStaff(caller) ? caller : null;
     let kase;
+    let may: ((action: 'payment:refund' | 'payment:refund-approve', requestedBy?: string) => boolean) | null = null;
     if (staff) {
-      kase = await refs.staffCase(staff, id);
-      if (!kase || !kase.officeId || !kase.officeTenantId) throw new PaymentsError('not-found', 'case not found');
-      const d = this.policy.paymentDecision({
-        action: 'payment:view',
-        staff: { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors },
-        case: { id, tenant: kase.tenantId, office: kase.officeId, officeTenant: kase.officeTenantId },
-      });
-      if (!d.allowed) throw new PaymentsError('not-found', 'case not found');
+      const a = await this.staffCase(staff, id, 'payment:view');
+      kase = a.kase;
+      may = a.may;
     } else {
       if (caller.tenantId) throw new PaymentsError('forbidden', 'a member of staff reads payments as staff');
       kase = await refs.applicantCase(caller.personId, id);
@@ -332,7 +424,8 @@ export class Payments {
     const fees = codes.map((code): CaseFeeView => {
       const fee = current ? feeOf(ct, code) : null;
       const mine = attempts.filter((a) => a.intent.feeCode === code).map((a) => a.intent);
-      const paid = mine.find((i) => PAID.has(i.state) || i.state === 'refunded');
+      // The fee's payment: never a second charge, whatever its refund state (P8-AC1).
+      const paid = mine.find((i) => !i.secondCharge && (PAID.has(i.state) || i.state === 'refunded'));
       const latest = mine[mine.length - 1];
       let status: FeeStatus = 'unpaid';
       if (paid) status = paid.state === 'refunded' ? 'refunded' : 'paid';
@@ -342,7 +435,22 @@ export class Payments {
       return {
         code, label: fee?.label ?? null, basis: fee?.basis ?? null, amount: fee ? fee.amount : Number(shown?.amount ?? 0), status,
         intentId: shown?.id ?? null, reference: shown?.reference ?? null, paidAt: paid?.paidAt ? paid.paidAt.toISOString() : null,
+        refundedAmount: paid ? Number(paid.refundedAmount) : 0,
+        receiptId: paid ? attempts.find((a) => a.intent.id === paid.id)?.receipts.find((r) => r.kind === 'payment')?.id ?? null : null,
         canPay: !staff && kase.open && !!fee && (status === 'unpaid' || status === 'declined'),
+      };
+    });
+    const mayRefund = may ? may('payment:refund') : false;
+    const charges: CaseChargeView[] = attempts.filter((a) => CHARGED.has(a.intent.state)).map(({ intent: i, refunds, receipts }) => {
+      const open = refunds.some((r) => OPEN_REFUND.has(r.state));
+      const refundable = ['succeeded', 'duplicate', 'partially-refunded'].includes(i.state) && !open ? Number(i.amount) - Number(i.refundedAmount) : 0;
+      const shown = staff ? refunds : refunds.filter((r) => PAYER_REFUND_STATES.has(r.state));
+      return {
+        intentId: i.id, reference: i.reference, feeCode: i.feeCode, amount: Number(i.amount), state: i.state, secondCharge: i.secondCharge,
+        refundedAmount: Number(i.refundedAmount), paidAt: i.paidAt ? i.paidAt.toISOString() : null,
+        receiptId: receipts.find((r) => r.kind === 'payment')?.id ?? null,
+        refunds: shown.map((r) => this.refundView(r, receipts, staff, !!may && r.state === 'awaiting-approval' && may('payment:refund-approve', r.requestedBy))),
+        ...(staff ? { refundable, canRefund: mayRefund && refundable > 0 } : {}),
       };
     });
     const history: CasePaymentEventView[] = [];
@@ -355,7 +463,131 @@ export class Payments {
     }
     history.sort((a, b) => a.at.localeCompare(b.at));
     return { caseId: id, currency: this.pack.pack.currency.code, minorUnits: this.pack.pack.currency.minorUnits,
-      simulated: this.provider.mode === 'simulated', fees, history };
+      simulated: this.provider.mode === 'simulated', fees, history, charges, ...(staff ? { refundApprovalAbove: this.refundApprovalAbove } : {}) };
+  }
+
+  /**
+   * Staff and a case: the cases module says where it is held now (and whether they may learn of it at all), then Cedar
+   * decides `action` for that office (WP1-WP3, FWP1, FWP2). Refused: 404 if they may not even see the case's payments,
+   * 403 if they may see them but not do this. Returns the case and the decision for the other payment actions.
+   */
+  private async staffCase(staff: StaffCaller, caseId: string, action: 'payment:view' | 'payment:refund' | 'payment:refund-approve', requestedBy?: string) {
+    const refs = this.cases();
+    if (!refs) throw new PaymentsError('unavailable', 'cases are not available in this cell');
+    const kase = await refs.staffCase(staff, caseId);
+    if (!kase || !kase.officeId || !kase.officeTenantId) throw new PaymentsError('not-found', 'case not found');
+    const facts = { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors };
+    const c = { id: caseId, tenant: kase.tenantId, office: kase.officeId, officeTenant: kase.officeTenantId };
+    const decide = (a: 'payment:view' | 'payment:refund' | 'payment:refund-approve', by?: string): boolean =>
+      this.policy.paymentDecision({ action: a, staff: facts, case: c, ...(a === 'payment:refund-approve' ? { requestedBy: by } : {}) }).allowed;
+    if (!decide(action, requestedBy)) {
+      if (action !== 'payment:view' && decide('payment:view')) {
+        throw new PaymentsError('forbidden', action === 'payment:refund'
+          ? 'a refund is started by a supervisor of the office that holds the case'
+          : 'a refund is approved by a supervisor of the office that holds the case, never by the person who asked');
+      }
+      throw new PaymentsError('not-found', action === 'payment:view' ? 'case not found' : 'not found');
+    }
+    return { kase, may: (a: 'payment:refund' | 'payment:refund-approve', by?: string) => decide(a, by) };
+  }
+
+  /**
+   * P8-F3 (week 4; docs/phase-8/01 §2.6). A member of staff starts a refund of a charge of a case the cases module lets
+   * them read and Cedar `payment:refund` allows for the office that holds it now. The same Idempotency-Key with the same
+   * request finds the same refund. Above the institution's threshold it waits for a second member of staff; otherwise
+   * it is sent to the provider now. Proposed defaults pending Q8-5.
+   */
+  async requestRefund(staff: StaffCaller, intentId: string, idempotencyKey: unknown, body: RefundInput): Promise<{ created: boolean; refund: RefundView }> {
+    if (!UUID.test(intentId)) throw new PaymentsError('not-found', 'payment not found');
+    if (typeof idempotencyKey !== 'string' || !UUID.test(idempotencyKey)) invalid('the Idempotency-Key header is required: a UUID');
+    const { amount, reason } = body;
+    if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000) invalid('amount: a whole number of minor units, 1 or more');
+    if (typeof reason !== 'string' || !(REFUND_REASONS as readonly string[]).includes(reason)) invalid(`reason: one of ${REFUND_REASONS.join(', ')}`);
+    const id = intentId.toLowerCase();
+    const where = await this.repo.staffCaseOf(staff, 'intent', id);
+    if (!where) throw new PaymentsError('not-found', 'payment not found');
+    await this.staffCase(staff, where.caseId, 'payment:refund');
+    const r = await this.repo.requestRefund(staff, where.caseId, { intentId: id, amount: amount as number, reason: reason as string,
+      idempotencyKey: (idempotencyKey as string).toLowerCase(), requestDigest: refundDigest(id, amount as number, reason as string), approvalAbove: this.refundApprovalAbove });
+    if (r.state === 'approved') await this.sendApprovedRefunds(r.id);
+    return { created: r.created, refund: await this.staffRefund(staff, where.caseId, r.id) };
+  }
+
+  /** P8-F3. A second member of staff approves or rejects a refund awaiting approval (Cedar `payment:refund-approve`; four eyes). */
+  async decideRefund(staff: StaffCaller, refundId: string, body: { decision?: unknown }): Promise<RefundView> {
+    if (!UUID.test(refundId)) throw new PaymentsError('not-found', 'refund not found');
+    if (body.decision !== 'approve' && body.decision !== 'reject') invalid('decision: approve or reject');
+    const id = refundId.toLowerCase();
+    const where = await this.repo.staffCaseOf(staff, 'refund', id);
+    if (!where || !where.requestedBy) throw new PaymentsError('not-found', 'refund not found');
+    await this.staffCase(staff, where.caseId, 'payment:refund-approve', where.requestedBy);
+    const d = await this.repo.decideRefund(staff, where.caseId, id, body.decision === 'approve');
+    if (d.state === 'approved') await this.sendApprovedRefunds(id);
+    return this.staffRefund(staff, where.caseId, id);
+  }
+
+  private async staffRefund(staff: StaffCaller, caseId: string, refundId: string): Promise<RefundView> {
+    const r = await this.repo.refund(staff, caseId, refundId);
+    if (!r) throw new PaymentsError('not-found', 'refund not found');
+    const found = await this.repo.caseIntents(staff, caseId);
+    const receipts = found.find((a) => a.intent.id === r.intentId)?.receipts ?? [];
+    return this.refundView(r, receipts, staff, false);
+  }
+
+  /**
+   * Sends approved refunds to the provider (one, after the request that approved it; or a batch, from the module's
+   * timer, for those whose sending failed). The provider makes one refund per refund id, so a refund sent twice is made
+   * once. Refused by the provider: the refund fails and the payment is back where it was. No answer: tried again later.
+   */
+  async sendApprovedRefunds(refundId: string | null = null): Promise<number> {
+    const provider = this.provider.id;
+    let sent = 0;
+    for (const r of await this.repo.refundsToSend(refundId, REFUND_SEND_BATCH)) {
+      if (r.provider !== provider) continue;
+      try {
+        const out = await this.provider.refund({ providerRef: r.providerRef, amount: r.amount, currency: r.currency, refundId: r.refundId, correlationId: randomUUID() });
+        await this.repo.refundSent(r.refundId, out.providerRefundRef);
+        refundMetrics.sent(provider, 'sent');
+        sent += 1;
+      } catch (e) {
+        if (e instanceof PaymentRequestRejected) {
+          await this.repo.refundRefused(r.refundId);
+          refundMetrics.sent(provider, 'refused');
+          this.log.warn(`refund ${r.refundId} refused by provider ${provider}`);
+        } else {
+          refundMetrics.sent(provider, 'unavailable');
+          this.log.warn(`refund ${r.refundId} not sent to provider ${provider}: ${e instanceof Error ? e.name : 'error'}`);
+        }
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * P8-F2 (week 4). A receipt: the payer's own, or, for staff, one of a case they may read the payments of (Cedar
+   * `payment:view`). Anything else → not found.
+   */
+  async receipt(caller: Caller | StaffCaller, receiptId: string): Promise<ReceiptView> {
+    if (!UUID.test(receiptId)) throw new PaymentsError('not-found', 'receipt not found');
+    const id = receiptId.toLowerCase();
+    let authorised = '';
+    if (isStaff(caller)) {
+      const where = await this.repo.staffCaseOf(caller, 'receipt', id);
+      if (!where) throw new PaymentsError('not-found', 'receipt not found');
+      await this.staffCase(caller, where.caseId, 'payment:view');
+      authorised = where.caseId;
+    } else if (caller.tenantId) {
+      throw new PaymentsError('forbidden', 'a member of staff reads receipts as staff');
+    }
+    const r = await this.repo.receipt(caller, authorised, id);
+    if (!r) throw new PaymentsError('not-found', 'receipt not found');
+    return this.receiptView(r);
+  }
+
+  /** The caller's receipts, newest first (citizens). */
+  async myReceipts(caller: Caller): Promise<ReceiptView[]> {
+    if (caller.tenantId) throw new PaymentsError('forbidden', 'receipts of a citizen');
+    return (await this.repo.myReceipts(caller, 100)).map((r) => this.receiptView(r));
   }
 
   /** The caller's payments, newest first. */

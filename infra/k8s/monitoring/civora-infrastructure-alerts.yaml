@@ -229,3 +229,31 @@ spec:
           annotations:
             summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} did not answer or close earlier attempts more than 3 times in 15 minutes: citizens cannot start a new payment of those fees."
             runbook: "docs/phase-8/01-payments-design.md §4.1"
+        # Week 4 (P8-F3, docs/phase-8/01 §2.6): refunds made by the institution, sent to the provider and confirmed by its webhook.
+        - alert: CivoraPaymentRefundAmountMismatch
+          # A verified refund webhook reported another amount or currency than the refund CIVORA sent. Recorded and refused.
+          expr: sum by (namespace, provider) (increase(civora_payment_refund_webhooks_total{outcome="amount-mismatch"}[15m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} confirmed a refund with an amount or currency other than the one CIVORA sent: the refund was not marked done. Investigate as possible fraud or a provider fault."
+            runbook: "docs/phase-8/01-payments-design.md §2.6"
+        - alert: CivoraPaymentRefundWebhookUnknown
+          expr: sum by (namespace, provider) (increase(civora_payment_refund_webhooks_total{outcome="unknown-refund"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} sent signed refund events for refunds this cell did not send: check the provider's configuration, and whether money was returned outside CIVORA."
+            runbook: "docs/phase-8/01-payments-design.md §2.6"
+        - alert: CivoraPaymentRefundRefused
+          # The provider refused an approved refund (for example, the payment is too old to refund by card): the money is still owed.
+          expr: sum by (namespace, provider) (increase(civora_payment_refunds_sent_total{outcome="refused"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} refused an approved refund: the refund is marked failed and the money is still owed to the citizen. A person must return it another way."
+            runbook: "docs/phase-8/01-payments-design.md §2.6"
+        - alert: CivoraPaymentRefundProviderNotAnswering
+          # Approved refunds are sent again by a timer; this alerts when the provider keeps not answering.
+          expr: sum by (namespace, provider) (increase(civora_payment_refunds_sent_total{outcome="unavailable"}[15m])) > 3
+          labels: { severity: ticket }
+          annotations:
+            summary: "The payment provider {{ $labels.provider }} in {{ $labels.namespace }} did not answer more than 3 refund requests in 15 minutes: approved refunds are waiting and are sent again automatically."
+            runbook: "docs/phase-8/01-payments-design.md §2.6"

@@ -74,3 +74,16 @@ entity CasePayment = { tenant: Tenant, office: Office };
 
 action "payment:view"
   appliesTo { principal: [Officer], resource: [CasePayment], context: WorkspaceContext };
+
+// Week 4 (P8-F3): refunds started by the institution. Who may refund, and above which amount a second person must
+// approve, is open (Q8-5): the rules below are the proposed defaults, configurable, pending the founder's decision.
+type RefundContext = {
+  assigneeIsMember: Bool,
+  // The member of staff who asked for the refund (for an approval: never the approver).
+  requestedBy: Officer,
+};
+
+action "payment:refund"
+  appliesTo { principal: [Officer], resource: [CasePayment], context: WorkspaceContext };
+action "payment:refund-approve"
+  appliesTo { principal: [Officer], resource: [CasePayment], context: RefundContext };

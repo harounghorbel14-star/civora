@@ -105,3 +105,23 @@ when { principal.memberOf.contains(resource.office) || principal.supervises.cont
 @id("FWP1-payment-tenant-isolation")
 forbid (principal is Officer, action, resource is CasePayment)
 when { principal.tenant != resource.tenant || resource.office.tenant != resource.tenant };
+
+// ---- Refunds (Phase 8 week 4, P8-F3): started by the institution only. PROPOSED DEFAULTS pending Q8-5 (who may refund,
+// up to what amount, with a second approver above a threshold): a supervisor of the office that holds the case asks;
+// another supervisor of that office approves when the amount is above PAYMENTS_REFUND_APPROVAL_ABOVE (default 0: every
+// refund). The database refuses a self-approval again (payments.decide_refund). ----
+
+// WP2: a supervisor of the office that holds the case asks for a refund of one of its payments.
+@id("WP2-refund-supervised-office")
+permit (principal is Officer, action == Action::"payment:refund", resource is CasePayment)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// WP3: a supervisor of that office approves or rejects a refund that needs a second person.
+@id("WP3-approve-refund-supervised-office")
+permit (principal is Officer, action == Action::"payment:refund-approve", resource is CasePayment)
+when { principal.actors.contains("supervisor") && principal.supervises.contains(resource.office) };
+
+// FWP2: four eyes: nobody approves or rejects a refund they asked for.
+@id("FWP2-refund-four-eyes")
+forbid (principal is Officer, action == Action::"payment:refund-approve", resource is CasePayment)
+when { context.requestedBy == principal };

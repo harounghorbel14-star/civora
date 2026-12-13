@@ -98,8 +98,10 @@ export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
   }
 
   if (e.source === 'payments') {
-    if (e.type !== 'payment.succeeded' && e.type !== 'payment.failed') return [];
-    const amount = typeof p.amount === 'number' && Number.isSafeInteger(p.amount) ? p.amount : null;
+    // Week 4: a refund that reached the provider is told to the payer, with the refund's amount (not the payment's).
+    if (e.type !== 'payment.succeeded' && e.type !== 'payment.failed' && e.type !== 'payment.refund-succeeded') return [];
+    const raw = e.type === 'payment.refund-succeeded' ? p.refundAmount : p.amount;
+    const amount = typeof raw === 'number' && Number.isSafeInteger(raw) ? raw : null;
     const params = { reference: str(p.reference), amount, currency: str(p.currency), at: str(p.at) ?? e.occurredAt.toISOString(), timeZone: o.timeZone };
     return toPerson(uuid(p.payerId), 'payment', e.type, params, false);
   }
