@@ -13,7 +13,8 @@ import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { PaymentsController } from './payments.controller';
 import { PaymentsRepository } from './payments.repository';
 import { Payments } from './payments.service';
-import { PAYMENT_OUTBOX, PAYMENTS } from './tokens';
+import type { ReceiptClaims } from './receipt-claims';
+import { PAYMENT_OUTBOX, PAYMENTS, RECEIPT_CLAIMS } from './tokens';
 
 /** Payments need a sign-in within the last five minutes (docs/phase-8/01 §3). */
 export const PAYMENTS_MAX_STEP_UP_SECONDS = 300;
@@ -82,8 +83,15 @@ export function refundRetrySeconds(value: string | undefined): number {
           pack, provider, cases, returnBase, policy, refundApprovalAbove(process.env.PAYMENTS_REFUND_APPROVAL_ABOVE));
       },
     },
+    {
+      // Week 4 (P8-F2): a receipt's claims for the wallet's receipt credential, through the public API (receipt-claims.ts).
+      provide: RECEIPT_CLAIMS,
+      inject: [PAYMENTS],
+      useFactory: (payments: Payments | null): ReceiptClaims | null =>
+        payments ? { claimsFor: (personId, receiptId) => payments.receiptClaims(personId, receiptId) } : null,
+    },
   ],
-  exports: [PAYMENT_OUTBOX],
+  exports: [PAYMENT_OUTBOX, RECEIPT_CLAIMS],
 })
 export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly log = new Logger('PaymentsModule');

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { issueCredential, signStatusList, StatusList, supportedFormat, type SupportedFormat } from '@civora/credentials';
+import type { ReceiptClaims } from '../payments/public-api';
 import type { ClaimSource } from './demo-source';
 import { ProofError, verifyDpop, verifyKeyProof } from './proofs';
 import type { IssuerSigners, WalletConfig } from './wallet.config';
@@ -41,8 +42,24 @@ export interface Deps {
   repo: WalletRepository;
   signers: IssuerSigners;
   source: ClaimSource;
+  /**
+   * Phase 8 week 4 (P8-F2): the payments module's receipts, for types whose claims come from a receipt; null when
+   * payments are off in this cell. Looked up when needed (public API), so neither module imports the other's Nest module.
+   */
+  receipts?: () => ReceiptClaims | null;
   log(entry: Record<string, unknown>): void;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Whether the claims hold a value at a path such as "address/locality". */
+const has = (claims: Record<string, unknown>, path: string): boolean => {
+  let at: unknown = claims;
+  for (const k of path.split('/')) {
+    if (typeof at !== 'object' || at === null || !(k in at)) return false;
+    at = (at as Record<string, unknown>)[k];
+  }
+  return true;
+};
 
 export class Issuance {
   private readonly statusCache = new Map<string, { version: string; token: string; at: number }>();
@@ -104,14 +121,41 @@ export class Issuance {
     };
   }
 
-  /** P4-API1: an offer for the signed-in person. */
-  async createOffer(slug: string, configId: string, personId: string): Promise<{ credentialOffer: Record<string, unknown>; offerUri: string; txCode: string; expiresAt: Date }> {
+  /** The receipts port, or a refusal when this cell's payments are off. */
+  private receipts(): ReceiptClaims {
+    const r = this.d.receipts?.() ?? null;
+    if (!r) throw new OAuthError(404, 'not_found', 'receipts are not available in this cell');
+    return r;
+  }
+
+  /**
+   * The claims of a credential for its subject: synthetic ones from the demo source, or (Phase 8 week 4) the named
+   * receipt's, read as its payer; null when the receipt is not (or no longer) the person's.
+   */
+  private async claimsOf(type: CredentialTypeRow, personId: string, subjectRef: string | null): Promise<Record<string, unknown> | null> {
+    if (type.claimSource === 'payment-receipt') return subjectRef ? this.receipts().claimsFor(personId, subjectRef) : null;
+    return this.d.source.claimsFor(personId, type.vct, type.claims);
+  }
+
+  /**
+   * P4-API1: an offer for the signed-in person. For a receipt type (Phase 8 week 4), `subjectRef` names the receipt,
+   * which must be the person's own; for any other type it must be absent.
+   */
+  async createOffer(slug: string, configId: string, personId: string, subjectRef?: string): Promise<{ credentialOffer: Record<string, unknown>; offerUri: string; txCode: string; expiresAt: Date }> {
     const i = await this.issuerOrThrow(slug);
     const t = (await this.d.repo.typesOf(i.id)).find((x) => configurationId(x.vct) === configId);
     if (!t) throw new OAuthError(400, 'invalid_request', 'this issuer has no such credential configuration');
+    let ref: string | null = null;
+    if (t.claimSource === 'payment-receipt') {
+      if (typeof subjectRef !== 'string' || !UUID.test(subjectRef.toLowerCase())) throw new OAuthError(400, 'invalid_request', 'subject_ref must name one of your receipts');
+      ref = subjectRef.toLowerCase();
+      if (!(await this.receipts().claimsFor(personId, ref))) throw new OAuthError(404, 'not_found', 'no such receipt');
+    } else if (subjectRef !== undefined) {
+      throw new OAuthError(400, 'invalid_request', 'subject_ref is only for receipt credentials');
+    }
     const code = randomBytes(32).toString('base64url');
     const tx = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const r = await this.d.repo.createOffer(t.id, personId, digest('pre-auth', code), txDigest(code, tx), this.d.cfg.offerTtlSeconds);
+    const r = await this.d.repo.createOffer(t.id, personId, digest('pre-auth', code), txDigest(code, tx), this.d.cfg.offerTtlSeconds, ref);
     if (r === 'too-many') throw new OAuthError(429, 'too_many_offers', 'at most 5 open offers per person');
     const credentialOffer = {
       credential_issuer: i.issuerUrl,
@@ -181,7 +225,8 @@ export class Issuance {
       if (e instanceof ProofError) throw new OAuthError(400, e.code, e.message);
       throw e;
     }
-    const claims = await this.d.source.claimsFor(grant.subjectPersonId, type.vct, type.claims);
+    const claims = await this.claimsOf(type, grant.subjectPersonId, grant.subjectRef);
+    if (!claims) throw new OAuthError(400, 'invalid_credential_request', 'the receipt is no longer available');
     const exp = Math.floor(Date.now() / 1000) + type.validityDays * 86400;
     const signer = await this.d.signers.forIssuer(issuer);
     const rec = await this.d.repo.issueWithToken(tokenDigest, holder.jkt, new Date(exp * 1000));
@@ -189,7 +234,8 @@ export class Issuance {
       const issued = await issueCredential(signer, {
         iss: issuer.issuerUrl, vct: type.vct, holderJwk: holder.jwk, exp,
         status: { status_list: { idx: rec.statusIdx, uri: this.url(`/v1/status-lists/${rec.statusListId}`) } },
-        claims, selectivelyDisclosable: type.selectivelyDisclosable, decoys: 2,
+        // A receipt has no refund reference unless it is a refund's: only the claims it holds are made disclosable.
+        claims, selectivelyDisclosable: type.selectivelyDisclosable.filter((p) => has(claims, p)), decoys: 2,
       });
       this.d.log({ event: 'wallet.credential.issued', issuer: issuer.slug, configuration: configurationId(type.vct), issued: rec.issuedCredentialId });
       return { credentials: [{ credential: issued.sdJwt }] };

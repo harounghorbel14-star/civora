@@ -1,7 +1,9 @@
 import { Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { IdentityAccessModule, PERSON_CONTACTS, type PersonContacts } from '../identity-access/public-api';
 import { CatalogueModule, SERVICE_PAGES, type ServicePages } from '../catalogue/public-api';
+import { RECEIPT_CLAIMS, type ReceiptClaims } from '../payments/public-api';
 import { IntegrationsModule, MESSAGING, type MessagingChannel } from '../integrations/public-api';
 import { ExpiryReminders } from './reminders';
 import { DemoClaimSource } from './demo-source';
@@ -36,13 +38,17 @@ import { resilientPool } from '../../common/pg-pool';
     },
     {
       // The issuer endpoints: on only with WALLET_PUBLIC_URL and the HSM module configured (wallet.config.ts).
+      // Receipt credentials (Phase 8 week 4) get their claims from the payments module's public API, looked up when needed.
       provide: ISSUANCE,
-      inject: [WALLET_REPOSITORY],
-      useFactory: (repo: WalletRepository | null): Issuance | null => {
+      inject: [WALLET_REPOSITORY, ModuleRef],
+      useFactory: (repo: WalletRepository | null, refs: ModuleRef): Issuance | null => {
         const cfg = loadWalletConfig();
         if (!cfg || !repo) return null;
         const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'wallet', ...entry }) + '\n');
-        return new Issuance({ cfg, repo, signers: new IssuerSigners(cfg), source: new DemoClaimSource(), log });
+        const receipts = (): ReceiptClaims | null => {
+          try { return refs.get<ReceiptClaims | null>(RECEIPT_CLAIMS, { strict: false }); } catch { return null; }
+        };
+        return new Issuance({ cfg, repo, signers: new IssuerSigners(cfg), source: new DemoClaimSource(), receipts, log });
       },
     },
     {

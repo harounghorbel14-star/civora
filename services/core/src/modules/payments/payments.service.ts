@@ -590,6 +590,26 @@ export class Payments {
     return (await this.repo.myReceipts(caller, 100)).map((r) => this.receiptView(r));
   }
 
+  /**
+   * Week 4 (P8-F2): the claims of a receipt as a wallet credential (receipt-claims.ts), read as its payer under row-level
+   * security; null when there is no such receipt or the person is not its payer. Claims a receipt does not have (the
+   * refund's reference on a payment's receipt) are left out.
+   */
+  async receiptClaims(personId: string, receiptId: string): Promise<Record<string, unknown> | null> {
+    if (!UUID.test(personId) || !UUID.test(receiptId)) return null;
+    const r = await this.repo.receipt({ personId, tenantId: null }, '', receiptId.toLowerCase());
+    if (!r || r.payerId !== personId) return null;
+    return {
+      receipt_id: r.id, receipt_number: Number(r.number), receipt_kind: r.kind,
+      amount: Number(r.amount), currency: r.currency, currency_minor_units: this.pack.pack.currency.minorUnits,
+      fee_code: r.feeCode, case_type: r.caseType, payment_reference: r.intentReference,
+      ...(r.refundReference ? { refund_reference: r.refundReference } : {}),
+      ...(r.refersTo ? { refers_to_receipt: r.refersTo } : {}),
+      second_charge: r.secondCharge, money_moved_at: r.movedAt.toISOString(), receipt_issued_at: r.issuedAt.toISOString(),
+      simulated: r.mode === 'simulated', prototype: true,
+    };
+  }
+
   /** The caller's payments, newest first. */
   async mine(caller: Caller): Promise<IntentView[]> {
     return (await this.repo.mine(caller, 100)).map((i) => this.view(i));

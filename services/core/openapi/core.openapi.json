@@ -1315,6 +1315,11 @@
             "description": "credential_configuration_id from the issuer metadata",
             "example": "residence-certificate-1",
             "type": "string"
+          },
+          "subject_ref": {
+            "description": "For a payment receipt credential (payment-receipt-1): the id of one of your receipts. Not allowed for other credentials",
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
