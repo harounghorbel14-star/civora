@@ -117,6 +117,14 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   refundConflict: { key: 'ws.notice.refundConflict', tone: 'warning' },
   refundRefused: { key: 'ws.notice.refundRefused', tone: 'danger' },
   refundAmount: { key: 'ws.notice.refundAmount', tone: 'danger' },
+  // Phase 8 week 5: reconciliation with the provider (doc phase-8/01 §6).
+  reconMatched: { key: 'recon.notice.matched', tone: 'success' },
+  reconDifferences: { key: 'recon.notice.differences', tone: 'warning' },
+  reconAlreadyDone: { key: 'recon.notice.alreadyDone', tone: 'info' },
+  reconDay: { key: 'recon.notice.day', tone: 'danger' },
+  reconNotAllowed: { key: 'recon.notice.notAllowed', tone: 'danger' },
+  reconRefused: { key: 'recon.notice.refused', tone: 'danger' },
+  reconUnavailable: { key: 'recon.notice.unavailable', tone: 'warning' },
   // Phase 7: the patient's health pages and the clinic demo app (synthetic data only).
   healthLinked: { key: 'health.notice.linked', tone: 'success' },
   healthGranted: { key: 'health.notice.granted', tone: 'success' },

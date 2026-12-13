@@ -39,11 +39,11 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 |---|---|---|
 | P8-O1 | Payment orchestration through licensed providers | CIVORA never holds funds: the provider takes the payment for the institution (§4, Q8-1, Q8-3) |
 | P8-O2 | Receipts | |
-| P8-O3 | Reconciliation | |
+| P8-O3 | Reconciliation | *Week 5: built against the simulated provider (a daily schedule and finance staff's runs); doc 01 §6.1* |
 | P8-D1 | Payment-intent service | |
 | P8-D2 | Provider adapters: card gateway, e-Dinar/D17 (if a sandbox exists, [U]), PSP | Port `PaymentProvider` (Phase 2 doc 11 §11.2). Simulated until F-01 to F-03 exist |
 | P8-D3 | Receipts as credentials | Through the wallet's credential issuer (Phase 4). *Week 4: SD-JWT VC `urn:civora:tn:synthetic:payment-receipt:1` from the demo issuer `demo-payments`; doc 01 §2.5* |
-| P8-D4 | Reconciliation reports | |
+| P8-D4 | Reconciliation reports | *Week 5: batches and their differences, in the Workspace for the institution's finance staff (realm role `finance`, Cedar WP4/FWP3); doc 01 §6.1, §6.3* |
 | P8-A1 | `payments` module | Already a placeholder bounded context in `civora-core` (ADR-001) |
 | P8-A2 | Provider adapters | Adapter registry with the mode check of ADR-028 |
 | P8-A3 | Webhook ingestion with signature verification | |
@@ -52,7 +52,7 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-F2 | Receipts | *Week 4: every receipt is labelled a prototype until counsel answers Q8-4; doc 01 §2.5* |
 | P8-F3 | Refunds workflow (institution-initiated) | *Week 4: built with PROPOSED DEFAULTS pending Q8-5 (supervisors of the office ask; another supervisor approves above a threshold, default 0); doc 01 §2.6* |
 | P8-F4 | Payment status in case timeline | Through a domain event to the cases module (ADR-001, ADR-008). *Week 3: built instead by reading both modules' records side by side, without copying payments into the case's history; reason and limits in doc 01 §2.4* |
-| P8-DB1 to DB4 | `payments.payment_intent`, `payments.payment_event`, `payments.receipt`, `payments.reconciliation_batch` | |
+| P8-DB1 to DB4 | `payments.payment_intent`, `payments.payment_event`, `payments.receipt`, `payments.reconciliation_batch` | *All four built by week 5 (DB4 with its lines and differences: doc 01 §6.1)* |
 | P8-API1 to API5 | The five endpoints above | Phase 2 doc 10 §10.4 lists the family as `/v1/payments/intents`; the original specification's paths govern; doc 10 §10.4 is aligned in this pull request |
 | P8-SEC1 | Never store card data (PCI scope stays with the PSP) | The citizen pays on the provider's page; CIVORA sees a provider reference and a status |
 | P8-SEC2 | Webhook signing | |
@@ -60,9 +60,9 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-SEC4 | Fraud alerts | |
 | P8-T1 | Sandbox E2E | **Needs a provider sandbox** (F-01 to F-03). Until then, E2E against the simulated provider, which is not the same test (§2.2) |
 | P8-T2 | Failure, timeout and duplicate webhook tests | |
-| P8-T3 | Reconciliation tests | |
+| P8-T3 | Reconciliation tests | *Week 5: database, API and web tests and a Chromium journey; doc 01 §6.4* |
 | P8-AC1 | Zero double-charges in chaos tests | |
-| P8-AC2 | Reconciliation matches 100 % on test datasets | |
+| P8-AC2 | Reconciliation matches 100 % on test datasets | *Week 5: on synthetic datasets with injected differences (6 seeds), every injected difference is found and nothing else (doc 01 §6.4). Evidence only: accepted on the provider's sandbox files (P8-T1)* |
 
 ## 2. Dependency check
 
@@ -122,7 +122,7 @@ Under either option this desk work is possible now, because it moves no money an
 | Q8-2 | Which fees are real, and where are they published? Each amount must come from a cited, approved procedure (Phase 5). Until then the case types carry **synthetic** fees, labelled as such | Founder, editors, counsel | Showing a real amount |
 | Q8-3 | Who is the merchant of record: the institution (recommended) or CIVORA? Money flows from the citizen through the provider to the institution, never through CIVORA | Founder, counsel, providers | Merchant onboarding |
 | Q8-4 | What legal value does an electronic receipt have, and must it be signed with a qualified certificate (TunTrust)? | Counsel | The receipt's wording and signature. *Week 4: receipts are built and every one says it is a prototype; none is signed with a qualified certificate. Open* |
-| Q8-5 | Refund rules: who in the institution may refund, up to what amount, with a second approver above a threshold? | Founder, institutions | The refund workflow's defaults. *Week 4: built with PROPOSED DEFAULTS (doc 01 §2.6), configurable; not a decision. Open* |
+| Q8-5 | Refund rules: who in the institution may refund, up to what amount, with a second approver above a threshold? | Founder, institutions | The refund workflow's defaults. *Week 4: built with PROPOSED DEFAULTS (doc 01 §2.6), configurable; not a decision. Week 5 adds one PROPOSED DEFAULT: the schedule reconciles a day 6 hours after it ends at the provider (`PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS`, doc 01 §6.1); a real provider's settlement time is in its contract. Open* |
 | Q8-6 | Does e-Dinar/D17 offer a sandbox? Phase 0 marks it [U] | Founder (contact with La Poste) | F-02 |
 | Q8-7 | How long must payment records be kept, and who keeps them (the institution's accounts, CIVORA's records)? | Counsel | Retention settings |
 | Q8-8 | Fraud alert thresholds (attempts per person, per card reference, per institution) | Founder with the first institution | Alert defaults (proposed values are labelled as such) |

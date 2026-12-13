@@ -4,7 +4,7 @@
 |---|---|
 | Date | 11 Dec 2026, on the branch `claude/phase-8-payments` |
 | What this is | Desk work that both options of decision P8-DEC1 allow ([00](00-phase-8-start-and-specification-audit.md) §2.2): the design of the `payments` module, its API and the `PaymentProvider` contract. **No code moves money; no provider is contacted** |
-| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); the rest of this document is still the design |
+| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); weeks 3 and 4 (§2.4 to §2.6, §3.3, §3.4) and week 5's reconciliation (§6.1 to §6.4, §3.5) are built; the rest of this document is still the design. Built is not accepted: acceptance waits on the gates of [00](00-phase-8-start-and-specification-audit.md) |
 
 ## 1. Principles
 
@@ -418,7 +418,7 @@ development machine):
 | `GET /v1/payment-intents/{id}` | The payer; the institution's staff | State, amount, receipt id. Another person's or another tenant's intent → 404 |
 | `POST /v1/webhooks/payments/{provider}` | The provider only | No user token. The adapter verifies the signature (§4) before anything is read; a bad or stale signature → 401 and nothing recorded except a counter. The provider's event id is kept once. Answers 200 quickly; the state change happens in one transaction |
 | `GET /v1/receipts/{id}` | The payer; the institution's staff | The receipt (a prototype, Q8-4). *As built in week 4 (§2.5, §3.4): the credential offer is made by the wallet's issuer (`POST /v1/issuers/{slug}/credential-offers` with `subject_ref`), not by this endpoint* |
-| `GET /v1/admin/reconciliation` | The institution's finance role | Batches and their differences, filterable by date and provider |
+| `GET /v1/admin/reconciliation` | The institution's finance role | Batches and their differences, filterable by date and provider. *As built in week 5 (§3.5): filtered by days; the provider is the cell's one; one batch's differences at `GET /v1/admin/reconciliation/{id}`; `POST` reconciles a day again* |
 | `POST /v1/payment-intents/{id}/refunds` (P8-F3; an addition to the five endpoints of the specification, which the refunds workflow needs) | The institution's staff with `payment.refund`; a second approver above the threshold (Q8-5) | Started by the institution only (the specification's "institution-initiated"). The provider confirms by webhook |
 
 ### 3.1 As built in week 1
@@ -469,6 +469,17 @@ provider is simulated, and the fee's label and basis (`illustrative-synthetic`) 
 | `POST /v1/payment-refunds/{id}/decision` | Another supervisor of that office (Cedar `payment:refund-approve`, four eyes), recent sign-in | Body `{decision: approve, reject}`. 200 the refund; 403 the person who asked, or staff who may not approve; 404 not visible; 409 already decided |
 | `GET /v1/cases/{id}/payments` | As §3.3 | Adds `charges[]`: each charge with `refundedAmount`, `receiptId` and `refunds[]`; for staff, `refundable`, `canRefund`, and on each refund who asked, who decided, `requestedByMe` and `canDecide`; and `refundApprovalAbove`. Fees add `refundedAmount` and `receiptId` |
 | `GET /v1/payment-intents/{id}` | The payer | Adds `secondCharge`, `refundedAmount`, `receiptId`, and the approved refunds |
+
+### 3.5 As built in week 5: reconciliation (P8-API4)
+
+All three need the institution's finance staff (realm role `finance`; Cedar `reconciliation:view`, and
+`reconciliation:run` to run), and answer `simulated: true` while the provider is simulated.
+
+| Endpoint | Answers |
+|---|---|
+| `GET /v1/admin/reconciliation?from=&to=` | 200 the institution's batches of those days (YYYY-MM-DD; at most 92 days apart; default the last 31 days at the provider), newest day first, at most 1000. Each: `id, provider, simulated, settlementDate, timeZone, currency, minorUnits, state (matched, differences), source (schedule, staff), requestedBy, current, createdAt, fileDigest, lineCount, payments{expected, expectedAmount, found, foundAmount}, refunds{…}, differences, openDifferences`. 400 bad days; 401 no token; 403 not finance staff (an officer, a supervisor, the institution's administrator, a citizen) |
+| `GET /v1/admin/reconciliation/{id}` | 200 the batch and `differenceList[]`: `seq, kind, resolution (open, applied), line, intentId, intentReference, refundId, refundReference, providerRef, expected{amount, currency}, found{…}, outcome (applied, duplicate-payment)`. Never a card number. 404 another institution's batch, an unknown one, or an id that is not a UUID; 403 not finance staff |
+| `POST /v1/admin/reconciliation` | Recent sign-in. Body `{day}`: today or one of the last 90 days at the provider. 200 `{outcome: reconciled, batch}` (the report of the new batch). 400 a bad day; 401 step-up; 403 not finance staff; 502 the provider's file was refused (nothing written); 503 the provider gave no file (try later) |
 
 ## 4. The `PaymentProvider` port and its contract (P8-D2, A2, A3)
 
@@ -584,3 +595,95 @@ runs many payments of the same fees with concurrent clients and checks four thin
 2. A line without an intent, an intent without a line, or a line whose amount differs is listed as a difference.
 3. On test datasets, which include injected differences, the report must find every injected difference and nothing
    else: that is the 100 % of P8-AC2.
+
+### 6.1 As built in week 5 (P8-D4, P8-O3, P8-DB4; migration `1767398400000_payments-reconciliation.sql`)
+
+SIMULATED provider only (P8-DEC1 (a)): the settlement files come from the simulated gateway, and no money moves.
+
+- **The provider's side.** The `PaymentProvider` port gains `settlement(day, merchant)` and `settlementTimeZone`. A
+  settlement file is the lines one merchant account (one institution, Q8-3) was settled for on one day in that time
+  zone: a charge (`payment`) or a refund, with the provider's reference, CIVORA's intent id (its order reference), for
+  a refund CIVORA's refund id, the amount and currency. The simulated gateway gives one per merchant from its own
+  ledger, in UTC; tests can edit it (`settlementEdit`) to inject differences.
+- **A batch** (`payments.reconciliation_batch`) is one file matched with CIVORA's record. Its lines and differences
+  are kept with it (`reconciliation_line`, `reconciliation_difference`). All three are append-only, for the owner
+  too (a trigger refuses UPDATE, DELETE and TRUNCATE). A day can be reconciled again: another batch, and the latest of
+  the day is the current one. The file's SHA-256 over its canonical lines is kept, so a re-read file can be told
+  apart (not a secret; `scripts/crypto-inventory.json`).
+- **Matching.** A charge line is matched to an intent by the provider's reference, or by CIVORA's intent id when
+  CIVORA never learnt the provider's reference (the answer to its creation was lost). A refund line is matched to a
+  refund by CIVORA's refund id and the payment's provider reference.
+- **What a day should hold.** The charges and refunds the provider made that day: when its webhook told CIVORA, else
+  when CIVORA recorded them, in the provider's time zone. A line that comes a day late is matched on the day it is
+  listed, and is not also counted missing on its own day.
+- **Two differences are applied, the rest are for a person.**
+  - *Applied* (source `reconciliation`, with receipts and notifications as after a webhook, and still listed): a
+    charge of an attempt CIVORA had not seen charged, when the amount and currency agree (if another attempt of the
+    fee is already paid, it is recorded as a second charge, to refund: §2.3); and a refund CIVORA sent and has not seen
+    confirmed, when the amount agrees.
+  - *Open* (for a person, who settles it with the provider and reconciles the day again): every other kind.
+
+  | Kind | Meaning |
+  |---|---|
+  | `charge-without-intent` | The provider charged; CIVORA has no intent with that reference |
+  | `charge-not-recorded` | The provider charged an attempt CIVORA had not seen charged (applied when the amount agrees) |
+  | `charge-amount-differs` | Another amount or currency than the intent's |
+  | `charge-without-line` | CIVORA recorded a charge on this day; the file does not list it |
+  | `refund-without-record` | The provider refunded; CIVORA has no such refund of that payment |
+  | `refund-not-recorded` | Refunded at the provider, not at CIVORA (applied when CIVORA sent it and the amount agrees) |
+  | `refund-amount-differs` | Another amount or currency than the refund's |
+  | `refund-without-line` | CIVORA recorded a refund on this day; the file does not list it |
+  | `line-repeated` | The file lists the same charge or refund twice |
+- **Who reads it.** The institution's finance staff: realm role `finance` in `civora-staff`, Cedar `WP4` (actions
+  `reconciliation:view` and `reconciliation:run` on the institution's `PaymentLedger`) and the forbid `FWP3` (never
+  another institution's). Row-level security shows a batch only once the API has authorised the caller for that
+  ledger (`app.payments_ledger`). Officers and supervisors are not finance staff. The finance role adds no access to cases.
+- **The schedule.** A timer in the core (`PAYMENTS_RECONCILIATION_CHECK_SECONDS`, default 900, 0 turns it off)
+  reconciles, for every institution with payments at the provider, each of the last 7 days that ended at least
+  `PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS` ago in the provider's time zone. That delay is a **PROPOSED DEFAULT of
+  21600 (6 hours), pending Q8-5**: a real provider's settlement time is in its contract. The schedule reconciles a day
+  once (a unique index), however many instances run.
+
+### 6.2 Runbook: a reconciliation alert (alerts `civora-payments`, `infra/k8s/monitoring/civora-infrastructure-alerts.yaml`)
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| `CivoraPaymentReconciliationDifferences` (page) | A batch found a difference for a person | Open the batch in the Workspace (Reconciliation). For each open difference: find the payment or refund by its reference in the provider's back office and in CIVORA. A charge CIVORA does not know, or a refund it never asked for: ask the provider, and refund the citizen through the provider if it was charged wrongly. An amount that differs: the intent's amount is right (P8-SEC3); ask the provider to correct its file. A charge or refund missing from the file: ask the provider whether it settled late. Then reconcile the day again: the new batch shows what is left |
+| `CivoraPaymentReconciliationAppliedMany` (ticket) | More than 5 applied differences in 6 hours | The provider's webhooks are not reaching CIVORA, or are refused: see `CivoraPaymentWebhookSignatureFailures` and `CivoraPaymentWebhookUnknownIntent`, and the gateway's logs |
+| `CivoraPaymentReconciliationFailed` (ticket) | A run failed: the provider gave no file (`unavailable`) or a file the database refused (`failed`: a line not of that day, a card number's shape, an amount that is not one) | Nothing was written. For `unavailable`, wait for the next round or reconcile by hand later. For `failed`, keep the core's log line and ask the provider for a corrected file |
+| `CivoraPaymentReconciliationStale` (ticket) | No round of the schedule for 3 hours | The core's timer is off or the core is down: check `PAYMENTS_RECONCILIATION_CHECK_SECONDS` and the core's logs |
+
+Metrics: `civora_payment_reconciliation_runs_total{provider, source, outcome}` (matched, differences, already-done,
+failed, unavailable), `civora_payment_reconciliation_differences_total{provider, kind, resolution}` and
+`civora_payment_reconciliation_last_round_timestamp_seconds{provider}`. No reference or amount is a label.
+
+### 6.3 The Workspace's reconciliation pages (week 5)
+
+`/{lang}/workspace/reconciliation` lists the institution's batches of a range of days (the last 31 by default):
+result, payments and refunds expected and in the file, differences open of all, and whether the run is the current
+one. A form reconciles a day again (with a recent sign-in). Each batch's report (`/{lang}/workspace/reconciliation/{id}`)
+shows the summary and the differences by payment, refund and provider reference, applied or to settle, and offers to
+reconcile the day again. Staff who are not finance staff are told so and offered nothing to run. Arabic (right to left),
+French and English; not yet read by native speakers (§2.4).
+
+### 6.4 Tests (P8-T3, P8-AC2)
+
+- `reconciliation.db.test.ts` (10 tests, against PostgreSQL): a file that matches; the applied differences (an
+  unsettled attempt, a lost creation answer matched by intent id, a second charge of an expired attempt, a refund
+  sent); every open kind with exact totals, then a corrected file that matches; a line a day late and a time zone
+  other than UTC; the schedule reconciling a day once under concurrent runs; bad input refused, a person's
+  transaction refused, the application role unable to write; the row-level security matrix; append-only for the owner;
+  which days are due.
+- **P8-AC2, 100 % of injected differences found.** The same suite injects random differences of every kind into
+  files of synthetic payments and refunds (6 seeds): every injected difference is reported, of its kind, and nothing
+  else. This is evidence on synthetic data with a simulated provider; P8-AC2 is accepted only on the provider's
+  sandbox files (P8-T1, F-01 to F-03).
+- `payments.e2e.test.ts` (weeks 1 to 5): finance staff reconcile; a lost webhook is applied; an injected file gives
+  `charge-amount-differs` and `charge-without-line`; the true file then matches. The access matrix (an officer,
+  a supervisor, the institution's administrator and a citizen refused; another institution's batch not found), step-up, the day checks, 503 and 502; the
+  schedule makes one batch, then none.
+- Web: `lib/reconciliation.test.ts` (reading the core's answers defensively, days and ranges, amounts in another
+  currency, the three catalogues).
+- Chromium journey (`workspace.cjs`, nightly): a member given the finance role reconciles today after the citizens'
+  payments and the week-4 refund. The file matches, and the list and report show it in the three languages, with
+  axe-core on each page. An officer is refused, and a range of days in the wrong order is refused on the page.

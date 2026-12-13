@@ -6,6 +6,7 @@ import { CODE, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
 import { isLang, type Lang } from '@/lib/locales';
 import { casePaymentsOf, parseAmount, REFUND_REASONS, refundNotice, refundOf } from '@/lib/payments';
+import { dayOf, runNotice, runOf } from '@/lib/reconciliation';
 import { config, core, currentSession, loginUrl } from '@/server/context';
 
 /**
@@ -136,4 +137,28 @@ export async function recoverAtCounter(form: FormData): Promise<void> {
   }
   const outcome = r.status === 200 && typeof r.body?.outcome === 'string' ? RECOVERY_NOTICE[r.body.outcome] : undefined;
   redirect(`${page}?notice=${outcome ?? (r.status === 400 ? 'wsRecoveryInvalid' : r.status === 403 ? 'wsRecoveryNotAllowed' : 'wsUnavailable')}`);
+}
+
+/**
+ * P8-D4, P8-API4 (week 5): the institution's finance staff reconcile a day again, after settling a difference with the
+ * provider or for a day the schedule did not reach. The core checks the role (Cedar reconciliation:run), a recent
+ * sign-in and the day; each run is a new batch, shown next. SIMULATED provider only.
+ */
+export async function runReconciliation(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/workspace/reconciliation`;
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const day = dayOf(str(form, 'day'));
+  if (!day) redirect(`${page}?notice=reconDay`);
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  let r: Awaited<ReturnType<typeof core>>;
+  try {
+    r = await core(s, '/v1/admin/reconciliation', page, { method: 'POST', body: { day } });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?${new URLSearchParams({ notice: 'stepUp', day: day as string })}`);
+    throw e;
+  }
+  const run = r.status === 200 ? runOf(r.body) : null;
+  redirect(run ? `${page}/${run.batch.id}?notice=${runNotice(run, r.status)}` : `${page}?notice=${runNotice(null, r.status)}`);
 }

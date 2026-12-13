@@ -700,6 +700,74 @@ async function chooseSlot(page, not) {
       check(`[${l}] the refund made reaches the citizen's inbox in ${l}`, !!told && LANG[l].script.test(await pg.locator(refundMsg).first().innerText().catch(() => '')));
     }
 
+    let fin = null;
+    if (SIM && people.some((p) => p.paymentId)) {
+      stamp('Phase 8 week 5: the institution\'s finance staff reconcile today with the provider\'s settlement file (simulated provider, synthetic data)');
+      // A member of the institution given the finance role by the cell operator (no screen for roles yet: doc phase-6/07 §6).
+      const finEmail = `ws.finance.${tag()}@example.invalid`;
+      const at2 = await adminToken(adm);
+      const rf = await core(at2, '/v1/staff/invitations', json('POST', { email: finEmail, unitId, role: 'member', locale: 'fr-TN' }));
+      check('a member of the institution\'s finance staff is invited (201)', rf.status === 201, rf.raw.slice(0, 120));
+      const fu = await lib.userByEmail('civora-staff', finEmail);
+      await admin('POST', `civora-staff/users/${fu.id}/role-mappings/realm`, [await admin('GET', 'civora-staff/roles/finance')]);
+      fin = await acceptInvitation(browser, finEmail);
+      watch(fin.x);
+      const page = fin.x.page;
+      const today = new Date().toISOString().slice(0, 10); // the simulated provider's days are UTC days
+
+      check('[en] an officer without the finance role is told reconciliation is for finance staff, and is offered no run (Cedar reconciliation:view, 403)',
+        await staffOpen(off, '/en/workspace/reconciliation', '[data-testid=ws-unavailable]') && !(await visible(off.x.page, '[data-testid=recon-run]'))
+        && !(await visible(off.x.page, '[data-testid=recon-batches]')));
+      a11y.push(...await audit(off.x.page, 'workspace en reconciliation refused'));
+
+      // Reconcile today: the finance member sends the form; when the core asks for a recent sign-in, signs in again and sends it once more.
+      let ran = null, stepUp = false;
+      for (let i = 0; i < 2 && !ran; i++) {
+        if (!await staffOpen(fin, `/fr/workspace/reconciliation?${new URLSearchParams({ day: today })}`, '[data-testid=recon-run]')) break;
+        await page.locator('[data-testid=recon-day]').fill(today);
+        await Promise.all([page.waitForNavigation({ timeout: 20000 }).catch(() => undefined), page.locator('[data-testid=recon-run-submit]').click()]);
+        await waitFor(async () => !!(await notice(page)), 15000);
+        const n = await notice(page);
+        if (n === 'stepUp' && i === 0) {
+          stepUp = true;
+          await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=step-up]').click()]);
+          await staffReauth(fin);
+          continue;
+        }
+        ran = { notice: n, url: page.url() };
+      }
+      const reportUrl = ran ? new URL(ran.url).pathname : '';
+      check('[fr] the finance member reconciles today (a recent sign-in asked first when the last one is older): the report of the new run is shown',
+        !!ran && /^\/fr\/workspace\/reconciliation\/[0-9a-f-]{36}$/.test(reportUrl) && await visible(page, '[data-testid=ws-reconciliation-report]'),
+        `${JSON.stringify(ran)} stepUp=${stepUp}`);
+      const open = Number(await attr(page, '[data-testid=ws-reconciliation-report]', 'data-open'));
+      const paid = people.filter((p) => p.paymentId).length;
+      const found = Number(await attr(page, '[data-testid=recon-totals-payments]', 'data-found'));
+      const expected = Number(await attr(page, '[data-testid=recon-totals-payments]', 'data-expected'));
+      const refunds = Number(await attr(page, '[data-testid=recon-totals-refunds]', 'data-found'));
+      check(`[fr] the settlement file and CIVORA's record agree: no difference, the run is the current one (${found} payments, ${refunds} refunds in the file)`,
+        ran?.notice === 'reconMatched' && (await attr(page, '[data-testid=ws-reconciliation-report]', 'data-state')) === 'matched' && open === 0
+        && (await attr(page, '[data-testid=ws-reconciliation-report]', 'data-current')) === 'true' && await visible(page, '[data-testid=recon-none]'),
+        `${JSON.stringify(ran)} open=${open}`);
+      check(`[fr] the file holds every fee the journey's citizens paid today (at least ${paid}), as many as CIVORA expected, and the refund made (week 4)`,
+        found >= paid && found === expected && refunds >= (sup2 ? 1 : 0), `found=${found} expected=${expected} paid=${paid} refunds=${refunds}`);
+      check('[fr] the report says the provider is simulated', await visible(page, '[data-testid=recon-simulated]'));
+
+      for (const l of LOCALES) {
+        const listed = await staffOpen(fin, `/${l}/workspace/reconciliation`, '[data-testid=recon-batches]');
+        const row = page.locator(`[data-testid=recon-batch][data-day="${today}"][data-current=true]`);
+        check(`[${l}] the list of the last 31 days shows today's run as the current one, matching, in ${l}`, listed && (await row.count()) === 1
+          && (await row.getAttribute('data-state').catch(() => null)) === 'matched' && LANG[l].script.test(await page.locator('h1').innerText().catch(() => '')));
+        a11y.push(...await audit(page, `workspace ${l} reconciliation list`));
+        check(`[${l}] the report of today opens from the list`, await staffOpen(fin, reportUrl.replace(/^\/fr\//, `/${l}/`), '[data-testid=ws-reconciliation-report]'));
+        a11y.push(...await audit(page, `workspace ${l} reconciliation report`));
+      }
+      check('[en] a range of more than 92 days, or in the wrong order, is refused on the page (nothing asked of the core)',
+        await staffOpen(fin, `/en/workspace/reconciliation?${new URLSearchParams({ from: today, to: '2000-01-01' })}`, '[data-testid=recon-range-invalid]')
+        && !(await visible(page, '[data-testid=recon-batches]')));
+      check('[en] a reconciliation that does not exist is not found', await staffOpen(fin, '/en/workspace/reconciliation/00000000-0000-4000-8000-000000000000', '[data-testid=ws-unavailable]'));
+    }
+
     stamp('J4 on the synthetic institution: a consular transcription request in French and an appointment at the consulate (P6-F7)');
     {
       const yassine = people.find((p) => p.lang === 'fr') ?? people[0];
@@ -854,7 +922,7 @@ async function chooseSlot(page, not) {
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
     if (process.env.DOC_MARKER_OUT) fs.writeFileSync(process.env.DOC_MARKER_OUT, MARKER);
     info(`office ${unitId}; ${people.length} citizens, ${people.length + 1} requests (synthetic)`);
-    for (const x of [adm.x, off.x, sup.x, ...(sup2 ? [sup2.x] : []), ...people.map((p) => p.x)]) await x.context.close();
+    for (const x of [adm.x, off.x, sup.x, ...(sup2 ? [sup2.x] : []), ...(fin ? [fin.x] : []), ...people.map((p) => p.x)]) await x.context.close();
   } finally {
     await browser.close();
   }
