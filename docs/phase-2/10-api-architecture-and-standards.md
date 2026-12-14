@@ -54,6 +54,7 @@
 | 5 | `/v1/catalogue/services`, `/v1/catalogue/procedures` |
 | 6 | `/v1/cases`, `/v1/cases/{id}/events`, `/v1/cases/{id}/decision`, `/v1/reports/regulatory/{packId}`, `/v1/webhooks` |
 | 8 | `/v1/payment-intents`, `/v1/webhooks/payments/{provider}`, `/v1/receipts/{id}`, `/v1/admin/reconciliation` (aligned with Phase 0 §19 on 11 Dec 2026; this row said `/v1/payments/intents`, see Phase 8 start record §1.1) |
+| 9 | `GET /v1/benefits/claims`, `POST /v1/issuers/{id}/credentials:batch`, `GET /v1/verify/{credentialId}` (added from Phase 0 §19 on 14 Dec 2026: this table had no row for Phase 9; see the Phase 9 start record §1.1) |
 | 10 | `/v1/guide/answers` |
 | 12 | `/v1/integrations/*` (operator-only) |
 
