@@ -11,6 +11,7 @@ import { Client } from 'pg';
 import { buildSite, coreFetcher, loadSnapshot } from '@civora/directory';
 import { type Catalogue, verifyContent } from './catalogue.service';
 import { CATALOGUE } from './tokens';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 // The cell's own time zone (UTC+1): dates must reach pages unshifted (catalogueTypes in catalogue.module.ts).
 // Test files run in their own process, so this changes nothing elsewhere.
@@ -45,8 +46,7 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     const a = new Client({ connectionString: adminUrl });
     await a.connect();
     await a.query(`create database ${name}`);
-    try { await a.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await a.query("alter role civora_core_app login nobypassrls password 'test-only-civora-core-app'");
+    await ensureAppRole(a);
     await a.end();
     dbs.push(name);
     const u = new URL(adminUrl as string);

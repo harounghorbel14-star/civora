@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 6 week 5: the appointments schema (P6-DB5..DB7) as the least-privilege application role. Calendars, slots in
@@ -82,8 +83,7 @@ describe('appointments schema (Phase 6 week 5, P6-DB5..DB7)', { skip: !adminUrl 
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

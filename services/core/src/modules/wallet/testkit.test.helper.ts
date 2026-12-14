@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Test kit for the wallet's end-to-end tests (not a test itself); named *.test.helper.ts so it is left out of the image (package "files") and is not run as a test: a fresh database migrated as the owner and used by
@@ -51,8 +52,7 @@ export async function startWalletCell(adminUrl: string, register: (admin: Client
   await root.query(`create database ${dbName}`);
   // One fixed test-only password for every test file (they run in parallel and share this role).
   const appPw = 'test-only-civora-core-app';
-  try { await root.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-  await root.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+  await ensureAppRole(root, appPw);
   await root.end();
   const u = new URL(adminUrl);
   u.pathname = `/${dbName}`;

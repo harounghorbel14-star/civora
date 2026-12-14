@@ -90,8 +90,17 @@ kc() { docker exec -i "$name" kubectl "$@"; }
 k3s_up() { for _ in $(seq 1 90); do eval "$1" >/dev/null 2>&1 && return 0; sleep 2; done
   echo "  FAIL k3s did not become ready within 180 s ($2)"; docker logs --tail 40 "$name" 2>&1 | sed 's/^/       /'; exit 1; }
 k3s_up 'kc get --raw /readyz' "API server"
-# Streamed into the node's containerd (no tarball on disk): the node pulls nothing.
-docker save "${system_images[@]}" "${app_images[@]}" | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
+# Streamed into the node's containerd (no tarball on disk): the node pulls nothing. The API server can answer before
+# containerd settles: wait for containerd, and stream again if the import is cut (seen on a GitHub runner:
+# "ctr: rpc error: code = Unavailable desc = error reading from server: EOF"). Importing an image twice is harmless.
+k3s_up 'docker exec "$name" ctr -n k8s.io version' "containerd"
+for attempt in 1 2 3; do
+  docker save "${system_images[@]}" "${app_images[@]}" | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null && break
+  if [[ $attempt == 3 ]]; then echo "  FAIL the images were not imported into the node's containerd (3 attempts)"; exit 1; fi
+  echo "  ...  image import cut (attempt $attempt of 3); waiting for containerd and streaming again"
+  sleep 10
+  k3s_up 'docker exec "$name" ctr -n k8s.io version' "containerd"
+done
 k3s_up 'kc get nodes -o name | grep -q node' "node registration"
 kc wait --for=condition=Ready node --all --timeout=180s >/dev/null
 docker exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://127.0.0.1:$port#" > "$work/kubeconfig"
