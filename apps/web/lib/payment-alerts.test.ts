@@ -71,6 +71,8 @@ describe('payment alerts in the Workspace (Phase 8 week 6)', () => {
     const keys = [
       ...FRAUD_RULES.map(ruleKey), subjectKey('person'), subjectKey('institution'), ...INTENT_STATES.map((s) => `pay.state.${s}`),
       'nav.paymentAlerts', 'payAlerts.title', 'payAlerts.proposed', 'payAlerts.simulated', 'payAlerts.notAllowed',
+      // What the provider knows an attempt by (doc 01 §7.3): finance staff send it to the provider's fraud team.
+      'payAlerts.payments.col.order', 'payAlerts.howTo.person', 'payAlerts.howTo.institution',
     ];
     for (const lang of ['ar', 'fr', 'en'] as const) for (const k of keys) assert.ok(CATALOGUES[lang][k], `${lang} ${k}`);
   });

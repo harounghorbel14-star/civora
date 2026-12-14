@@ -57,11 +57,11 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-SEC1 | Never store card data (PCI scope stays with the PSP) | The citizen pays on the provider's page; CIVORA sees a provider reference and a status |
 | P8-SEC2 | Webhook signing | |
 | P8-SEC3 | Amount integrity checks | |
-| P8-SEC4 | Fraud alerts | |
+| P8-SEC4 | Fraud alerts | *Week 6: payment attempts and declines counted per person at an institution and per institution, with PROPOSED thresholds pending Q8-8; an alert blocks nothing; the institution's finance staff read the alerts in the Workspace (Cedar WP5/FWP3), never the person; alert rules with a runbook. Per card reference is not built (it needs a provider's card reference: F-01 to F-03); doc 01 §7* |
 | P8-T1 | Sandbox E2E | **Needs a provider sandbox** (F-01 to F-03). Until then, E2E against the simulated provider, which is not the same test (§2.2) |
-| P8-T2 | Failure, timeout and duplicate webhook tests | |
+| P8-T2 | Failure, timeout and duplicate webhook tests | *Week 2: webhook ingestion tests (doc 01 §4.1). Week 6: the chaos tests add provider timeouts and webhooks lost, repeated, late, altered or stale, under concurrent payments of one fee (doc 01 §5.1)* |
 | P8-T3 | Reconciliation tests | *Week 5: database, API and web tests and a Chromium journey; doc 01 §6.4* |
-| P8-AC1 | Zero double-charges in chaos tests | |
+| P8-AC1 | Zero double-charges in chaos tests | *Week 6: zero double charges in seeded chaos tests on the simulated provider (seeds 1 to 30 pass; with the step that closes an earlier page removed, seeds 1 to 12, 23 and 37 fail with a second charge); doc 01 §5.1. Evidence only: accepted with the provider's sandbox (P8-T1)* |
 | P8-AC2 | Reconciliation matches 100 % on test datasets | *Week 5: on synthetic datasets with injected differences (6 seeds), every injected difference is found and nothing else (doc 01 §6.4). Evidence only: accepted on the provider's sandbox files (P8-T1)* |
 
 ## 2. Dependency check
@@ -125,7 +125,7 @@ Under either option this desk work is possible now, because it moves no money an
 | Q8-5 | Refund rules: who in the institution may refund, up to what amount, with a second approver above a threshold? | Founder, institutions | The refund workflow's defaults. *Week 4: built with PROPOSED DEFAULTS (doc 01 §2.6), configurable; not a decision. Week 5 adds one PROPOSED DEFAULT: the schedule reconciles a day 6 hours after it ends at the provider (`PAYMENTS_RECONCILIATION_READY_AFTER_SECONDS`, doc 01 §6.1); a real provider's settlement time is in its contract. Open* |
 | Q8-6 | Does e-Dinar/D17 offer a sandbox? Phase 0 marks it [U] | Founder (contact with La Poste) | F-02 |
 | Q8-7 | How long must payment records be kept, and who keeps them (the institution's accounts, CIVORA's records)? | Counsel | Retention settings |
-| Q8-8 | Fraud alert thresholds (attempts per person, per card reference, per institution) | Founder with the first institution | Alert defaults (proposed values are labelled as such) |
+| Q8-8 | Fraud alert thresholds (attempts per person, per card reference, per institution) | Founder with the first institution | Alert defaults (proposed values are labelled as such). *Week 6: built with PROPOSED DEFAULTS, configurable (doc 01 §7.2): a 1-hour window; 10 attempts and 5 declines per person, 300 attempts and 30 declines per institution; the same for every institution of a cell. Engineering placeholders, not chosen from data. Per card reference is not built: it needs a provider's card reference (F-01 to F-03). Open* |
 
 ## 5. Plan (6 weeks)
 

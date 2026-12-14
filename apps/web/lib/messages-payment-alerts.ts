@@ -34,9 +34,10 @@ const en: Catalogue = {
   'payAlerts.payments.col.reference': 'Payment',
   'payAlerts.payments.col.started': 'Started',
   'payAlerts.payments.col.state': 'State when recorded',
+  'payAlerts.payments.col.order': 'Order reference at the provider',
   'payAlerts.howTo.title': 'What to do',
-  'payAlerts.howTo.person': 'One payer: look at the payments. A few attempts for the same fee usually mean a person having difficulty paying. Many attempts or declines across fees may mean someone is testing cards: tell the payments team.',
-  'payAlerts.howTo.institution': 'Your whole institution: tell the payments team now. They check with the provider whether cards are being tested, or whether the provider is declining most payments.',
+  'payAlerts.howTo.person': 'One payer: look at the payments. A few attempts for the same fee usually mean a person having difficulty paying. Many attempts or declines may mean someone is testing cards: send the order references to the provider’s fraud team.',
+  'payAlerts.howTo.institution': 'Your whole institution: send the order references to the provider’s fraud team now, and ask whether cards are being tested or whether the provider is declining most payments. CIVORA’s operators are alerted too.',
 };
 
 const fr: Catalogue = {
@@ -67,9 +68,10 @@ const fr: Catalogue = {
   'payAlerts.payments.col.reference': 'Paiement',
   'payAlerts.payments.col.started': 'Commencé',
   'payAlerts.payments.col.state': 'État à l’enregistrement',
+  'payAlerts.payments.col.order': 'Référence de commande chez le prestataire',
   'payAlerts.howTo.title': 'Que faire',
-  'payAlerts.howTo.person': 'Un payeur : examinez les paiements. Quelques tentatives pour les mêmes frais indiquent le plus souvent une personne qui a du mal à payer. De nombreuses tentatives ou de nombreux refus sur des frais différents peuvent indiquer que quelqu’un teste des cartes : prévenez l’équipe des paiements.',
-  'payAlerts.howTo.institution': 'Toute votre institution : prévenez l’équipe des paiements dès maintenant. Elle vérifie avec le prestataire si des cartes sont testées, ou si le prestataire refuse la plupart des paiements.',
+  'payAlerts.howTo.person': 'Un payeur : examinez les paiements. Quelques tentatives pour les mêmes frais indiquent le plus souvent une personne qui a du mal à payer. De nombreuses tentatives ou de nombreux refus peuvent indiquer que quelqu’un teste des cartes : envoyez les références de commande à l’équipe anti-fraude du prestataire.',
+  'payAlerts.howTo.institution': 'Toute votre institution : envoyez dès maintenant les références de commande à l’équipe anti-fraude du prestataire, et demandez si des cartes sont testées ou si le prestataire refuse la plupart des paiements. Les opérateurs de CIVORA sont alertés eux aussi.',
 };
 
 const ar: Catalogue = {
@@ -100,9 +102,10 @@ const ar: Catalogue = {
   'payAlerts.payments.col.reference': 'الدفعة',
   'payAlerts.payments.col.started': 'بدأت في',
   'payAlerts.payments.col.state': 'الحالة عند التسجيل',
+  'payAlerts.payments.col.order': 'مرجع الطلب لدى المزوّد',
   'payAlerts.howTo.title': 'ما العمل',
-  'payAlerts.howTo.person': 'دافع واحد: افحص المدفوعات. بضع محاولات لنفس الرسوم تعني في الغالب شخصاً يجد صعوبة في الدفع. أما المحاولات أو حالات الرفض الكثيرة على رسوم مختلفة فقد تعني أن أحداً يختبر بطاقات: أبلغ فريق المدفوعات.',
-  'payAlerts.howTo.institution': 'مؤسستك بأكملها: أبلغ فريق المدفوعات الآن. يتحقّق مع المزوّد ممّا إذا كانت بطاقات تُختبر، أو ممّا إذا كان المزوّد يرفض معظم المدفوعات.',
+  'payAlerts.howTo.person': 'دافع واحد: افحص المدفوعات. بضع محاولات لنفس الرسوم تعني في الغالب شخصاً يجد صعوبة في الدفع. أما المحاولات أو حالات الرفض الكثيرة فقد تعني أن أحداً يختبر بطاقات: أرسل مراجع الطلب إلى فريق مكافحة الاحتيال لدى المزوّد.',
+  'payAlerts.howTo.institution': 'مؤسستك بأكملها: أرسل مراجع الطلب الآن إلى فريق مكافحة الاحتيال لدى المزوّد، واسأله إن كانت بطاقات تُختبر أو إن كان المزوّد يرفض معظم المدفوعات. ويتلقّى مشغّلو CIVORA تنبيهاً كذلك.',
 };
 
 export const PAYMENT_ALERT_CATALOGUES = { en, fr, ar };

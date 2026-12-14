@@ -76,14 +76,16 @@ export default async function PaymentAlerts({ params, searchParams }: {
                           <caption className="visually-hidden">{t.t('payAlerts.payments.caption')}</caption>
                           <thead><tr>
                             <th scope="col">{t.t('payAlerts.payments.col.reference')}</th><th scope="col">{t.t('payAlerts.payments.col.started')}</th>
-                            <th scope="col">{t.t('payAlerts.payments.col.state')}</th>
+                            <th scope="col">{t.t('payAlerts.payments.col.state')}</th><th scope="col">{t.t('payAlerts.payments.col.order')}</th>
                           </tr></thead>
                           <tbody>
                             {a.payments.map((p) => (
-                              <tr key={p.intentId} data-testid="pay-alert-payment" data-reference={p.reference} data-state={p.state}>
+                              <tr key={p.intentId} data-testid="pay-alert-payment" data-reference={p.reference} data-intent={p.intentId} data-state={p.state}>
                                 <th scope="row"><span dir="ltr">{p.reference}</span></th>
                                 <td><time dateTime={p.startedAt}>{dateOf(p.startedAt, lang, true)}</time></td>
                                 <td>{t.t(`pay.state.${p.state}`)}</td>
+                                {/* What the provider knows the attempt by: CIVORA's intent id, its order reference (doc 01 §6.1, §7.3). */}
+                                <td dir="ltr"><code>{p.intentId}</code></td>
                               </tr>
                             ))}
                           </tbody>

@@ -91,7 +91,7 @@ export function fraudCheckSeconds(value: string | undefined, environment: AppCon
 
 /**
  * Week 6 (P8-SEC4): the fraud check's window and thresholds. A count above a threshold in the window is a signal.
- * PROPOSED DEFAULTS until the founder answers Q8-8 with the first institution (docs/phase-8/00 §8):
+ * PROPOSED DEFAULTS until the founder answers Q8-8 with the first institution (docs/phase-8/00 §4; 01 §7.2):
  *   PAYMENTS_FRAUD_WINDOW_SECONDS                3600   (300 to 86400)
  *   PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON         10   (each from 1 to 100000)
  *   PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON          5

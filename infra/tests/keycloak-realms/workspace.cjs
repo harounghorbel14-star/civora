@@ -796,6 +796,10 @@ async function chooseSlot(page, not) {
           && shown === Math.min(observed, 50), `alerted=${alerted} observed=${observed} shown=${shown} paid=${attempts}`);
         const refs = await page.locator(`${alertRow} [data-testid=pay-alert-payment]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-reference')));
         check('[fr] its payments are listed by their reference (PAY-…) only', refs.length === shown && refs.every((r) => /^PAY-[0-9A-Z-]+$/.test(r ?? '')), JSON.stringify(refs));
+        // What the provider knows each attempt by (its order reference, CIVORA's intent id), for the provider's fraud team.
+        const orders = await page.locator(`${alertRow} [data-testid=pay-alert-payment]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-intent')));
+        check('[fr] each payment shows its order reference at the provider, one per attempt',
+          orders.length === shown && new Set(orders).size === shown && orders.every((o) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(o ?? '')), JSON.stringify(orders));
         check('[fr] the page says the thresholds are proposed defaults and the provider simulated',
           await visible(page, '[data-testid=pay-alerts-proposed]') && await visible(page, '[data-testid=pay-alerts-simulated]')
           && (await page.locator(`${alertRow} [data-testid=pay-alert-proposed]`).count()) === 1);
