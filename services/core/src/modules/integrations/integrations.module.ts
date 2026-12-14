@@ -9,7 +9,7 @@ import { loadSimulatedSmtpConfig, SimulatedSmtpChannel } from './adapters/messag
 import type { MessagingChannel } from './ports/messaging';
 import type { NationalEid } from './ports/national-eid';
 import { MESSAGING, NATIONAL_EID, PAYMENT_PROVIDER, SIM_CARD_GATEWAY } from './tokens';
-import { readSecret } from '../../config/app-config';
+import { APP_CONFIG, type AppConfig, readSecret } from '../../config/app-config';
 import { SimulatedCardProvider } from './adapters/payment-provider/simulated-card/simulated-card.adapter';
 import { SimulatedCardGateway } from './adapters/payment-provider/simulated-card/simulated-card-gateway';
 import { SimulatedCardPageController } from './adapters/payment-provider/simulated-card/simulated-card-page.controller';
@@ -21,6 +21,23 @@ import type { PaymentProvider } from './ports/payment-provider';
  * Phase 8: the PaymentProvider port, with the SIMULATED card gateway only (decision P8-DEC1 (a); register F-01 NOT STARTED).
  * Rules (ADR-001): own schema only; other modules use ./public-api.ts or domain events; no cross-module database access.
  */
+
+/**
+ * Card payments' mode (register F-01, class 3; decision P8-DEC1 (a)): `off` (the default) or `simulated`; any other mode
+ * stops the start-up. The simulated provider takes no money: in a pilot or production cell it would mark fees paid that
+ * nobody paid, so it stops the start-up there too, as a synthetic country pack does (ADR-025; self-review finding S8-2,
+ * docs/phase-8/03 §1).
+ */
+export function paymentsMode(value: string | undefined, environment: AppConfig['environment']): 'off' | 'simulated' {
+  const mode = value === undefined || value === '' ? 'off' : value;
+  if (mode === 'off') return 'off';
+  if (mode !== 'simulated') throw new AdapterModeError(`PAYMENTS_MODE=${mode}: card payments (register entry F-01, class 3) may run in simulated mode only`);
+  if (environment === 'pilot' || environment === 'prod') {
+    throw new AdapterModeError(`PAYMENTS_MODE=simulated cannot run in ${environment}: the simulated provider takes no money, so fees would be marked paid that nobody paid (ADR-025)`);
+  }
+  return mode;
+}
+
 @Module({
   controllers: [SimulatedCardPageController],
   providers: [
@@ -49,14 +66,13 @@ import type { PaymentProvider } from './ports/payment-provider';
       },
     },
     {
-      // Card payments (register F-01, class 3): off unless PAYMENTS_MODE=simulated; any other mode stops the start-up.
-      // The simulated gateway runs in this process: no provider, no money (P8-DEC1 (a)). Its page is served by
-      // SimulatedCardPageController (week 3), at PAYMENTS_SIM_PAGE_URL.
+      // Card payments (register F-01, class 3): off unless PAYMENTS_MODE=simulated, and never in a pilot or production
+      // cell (paymentsMode); any other mode stops the start-up. The simulated gateway runs in this process: no provider,
+      // no money (P8-DEC1 (a)). Its page is served by SimulatedCardPageController (week 3), at PAYMENTS_SIM_PAGE_URL.
       provide: SIM_CARD_GATEWAY,
-      useFactory: (): SimulatedCardGateway | null => {
-        const mode = process.env.PAYMENTS_MODE ?? 'off';
-        if (mode === 'off') return null;
-        if (mode !== 'simulated') throw new AdapterModeError(`PAYMENTS_MODE=${mode}: card payments (register entry F-01, class 3) may run in simulated mode only`);
+      inject: [APP_CONFIG],
+      useFactory: (cfg: AppConfig): SimulatedCardGateway | null => {
+        if (paymentsMode(process.env.PAYMENTS_MODE, cfg.environment) === 'off') return null;
         const secret = readSecret(process.env, 'PAYMENTS_SIM_WEBHOOK_SECRET');
         if (!secret || Buffer.byteLength(secret) < 32) throw new Error('PAYMENTS_MODE=simulated needs PAYMENTS_SIM_WEBHOOK_SECRET of at least 32 bytes');
         const pageBase = process.env.PAYMENTS_SIM_PAGE_URL ?? 'https://sim-psp.example.invalid';

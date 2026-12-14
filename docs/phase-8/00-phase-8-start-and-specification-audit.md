@@ -7,7 +7,7 @@
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order (the re-sequencing of Phase 0 §19.1 is superseded). Phase 8 keeps its full original scope, deliverables and acceptance criteria (P1-D4) |
 | Data and money | **Synthetic only** (ADR-025). No real money moves, no card number or card data is ever seen or stored, no real provider is connected, and no merchant account exists. Every provider in Phase 8 is **SIMULATED** (class 4) until an agreement exists (ADR-028) |
 | Labelling | Every payment screen and receipt says it is a prototype with a simulated provider and that no money was taken |
-| Records | [01](01-payments-design.md) payments data model, API and provider contract: a design. [02](02-provider-sandbox-requests.md) draft requests to the providers for sandbox access, not sent. Both were desk work that either option of P8-DEC1 allowed |
+| Records | [01](01-payments-design.md) payments data model, API and provider contract: a design. [02](02-provider-sandbox-requests.md) draft requests to the providers for sandbox access, not sent. Both were desk work that either option of P8-DEC1 allowed. [03](03-security-review-readiness-and-acceptance.md) (week 6, 14 Dec 2026): the security self-review, the traceability of every item below, readiness and the acceptance checklist. **Phase 8 is NOT accepted** |
 
 ## 1. Original Phase 8 specification (Phase 0 §19, word for word)
 
@@ -45,7 +45,7 @@ Every item gets an identifier for traceability. Nothing is removed or renamed.
 | P8-D3 | Receipts as credentials | Through the wallet's credential issuer (Phase 4). *Week 4: SD-JWT VC `urn:civora:tn:synthetic:payment-receipt:1` from the demo issuer `demo-payments`; doc 01 §2.5* |
 | P8-D4 | Reconciliation reports | *Week 5: batches and their differences, in the Workspace for the institution's finance staff (realm role `finance`, Cedar WP4/FWP3); doc 01 §6.1, §6.3* |
 | P8-A1 | `payments` module | Already a placeholder bounded context in `civora-core` (ADR-001) |
-| P8-A2 | Provider adapters | Adapter registry with the mode check of ADR-028 |
+| P8-A2 | Provider adapters | Adapter registry with the mode check of ADR-028. *Week 6: `PAYMENTS_MODE` is `off` or `simulated`; `simulated` stops the start-up in a pilot or production cell (self-review finding S8-2, doc 03 §1)* |
 | P8-A3 | Webhook ingestion with signature verification | |
 | P8-A4 | Idempotency | On intent creation (an `Idempotency-Key`) and on webhooks (the provider's event id) |
 | P8-F1 | Pay a case fee | Needs fees on case types (Q8-2) |

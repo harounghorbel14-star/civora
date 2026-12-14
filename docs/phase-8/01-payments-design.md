@@ -4,7 +4,7 @@
 |---|---|
 | Date | 11 Dec 2026, on the branch `claude/phase-8-payments` |
 | What this is | Desk work that both options of decision P8-DEC1 allow ([00](00-phase-8-start-and-specification-audit.md) §2.2): the design of the `payments` module, its API and the `PaymentProvider` contract. **No code moves money; no provider is contacted** |
-| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); weeks 3 and 4 (§2.4 to §2.6, §3.3, §3.4) and week 5's reconciliation (§6.1 to §6.4, §3.5) are built; week 6's chaos tests (§5.1) and fraud alerts (§7, §3.6) are built, with PROPOSED thresholds pending Q8-8; the rest of this document is still the design. Built is not accepted: acceptance waits on the gates of [00](00-phase-8-start-and-specification-audit.md) |
+| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); weeks 3 and 4 (§2.4 to §2.6, §3.3, §3.4) and week 5's reconciliation (§6.1 to §6.4, §3.5) are built; week 6's chaos tests (§5.1) and fraud alerts (§7, §3.6) are built, with PROPOSED thresholds pending Q8-8, and the security self-review, traceability and acceptance checklist are in [03](03-security-review-readiness-and-acceptance.md); the rest of this document is still the design. Built is not accepted: acceptance waits on the gates of [00](00-phase-8-start-and-specification-audit.md) |
 
 ## 1. Principles
 
@@ -519,7 +519,10 @@ interface PaymentProvider {
   - a refund;
   - a settlement file matching the payments.
 - **Modes.** Production is refused unless the register entry is AUTHORIZED with an agreement reference, the cell flag
-  `integrations.production-adapters` is on and the tenant's activation is recorded (ADR-028).
+  `integrations.production-adapters` is on and the tenant's activation is recorded (ADR-028). As built (decision
+  P8-DEC1 (a)), `PAYMENTS_MODE` is `off` (the default) or `simulated`, and any other value stops the start-up. Since
+  week 6 `simulated` also stops it in a pilot or production cell (`paymentsMode` in the integrations module; self-review
+  finding S8-2, doc 03 §1): the simulated provider takes no money, so there it would mark fees paid that nobody paid.
 
 ### 4.1 Webhook ingestion as built (week 2; P8-A3, P8-SEC2, P8-SEC3, P8-T2)
 
