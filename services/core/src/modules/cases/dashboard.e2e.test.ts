@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 6 weeks 7-8 (P6-F9, P6-D6): the officers' and supervisors' figures, end to end on the real application and
@@ -41,8 +42,7 @@ describe('office figures and queue flags, end to end (Phase 6 weeks 7-8)', { ski
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

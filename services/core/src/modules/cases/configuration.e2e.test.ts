@@ -9,6 +9,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { buildManifest, type CaseTransition, type CaseType, loadCountryPack } from '@civora/country-packs';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 6 acceptance AC1 (doc phase-6/08 §3): case types are configuration, not code. The core is started on a temporary
@@ -113,8 +114,7 @@ describe('AC1: case types are configuration, not code (Phase 6 week 9)', { skip:
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

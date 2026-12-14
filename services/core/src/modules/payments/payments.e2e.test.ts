@@ -9,6 +9,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 8 week 1, end to end: paying a case fee through the API (P8-API1, P8-API2) on the real application, as the
@@ -42,8 +43,7 @@ describe('payments API, end to end (Phase 8 weeks 1 to 4)', { skip: !adminUrl &&
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
