@@ -727,6 +727,7 @@ export class Payments {
 
   /** A range of days at the provider (YYYY-MM-DD, at most 92 days apart); by default the last 31 days, today included. */
   private days(q: { from?: unknown; to?: unknown }, now: Date): { from: string; to: string } {
+    // Each day is checked before it is used: an impossible one (2026-13-01) would otherwise throw on the way (500).
     const to = q.to === undefined ? dayIn(this.provider.settlementTimeZone, now) : q.to;
     if (!isDay(to)) invalid('from and to: days as YYYY-MM-DD');
     const from = q.from === undefined ? addDays(to as string, -30) : q.from;
