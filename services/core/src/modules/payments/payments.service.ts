@@ -147,6 +147,8 @@ const REFUND_SEND_BATCH = 20;
 export const RECONCILE_STAFF_DAYS = 90;
 export const RECONCILE_SCHEDULE_DAYS = 7;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists, as YYYY-MM-DD (not 2026-13-01, nor 2026-02-30, which Date.parse takes for 2026-03-02). */
+const isDay = (d: unknown): d is string => typeof d === 'string' && DAY.test(d) && !Number.isNaN(Date.parse(d)) && addDays(d, 0) === d;
 
 /** The day (YYYY-MM-DD) a time falls on in a time zone. */
 export function dayIn(timeZone: string, at: Date): string {
@@ -773,12 +775,11 @@ export class Payments {
   /** P8-API4. The institution's reconciliation batches of a range of days (at most 92), newest day first (finance staff). */
   async reconciliationBatches(staff: StaffCaller, q: { from?: unknown; to?: unknown }, now = new Date()): Promise<ReconciliationBatchView[]> {
     this.finance(staff, 'reconciliation:view');
-    const today = dayIn(this.provider.settlementTimeZone, now);
-    const to = q.to === undefined ? today : q.to;
-    const from = q.from === undefined ? addDays(typeof to === 'string' && DAY.test(to) ? to : today, -30) : q.from;
-    if (typeof from !== 'string' || !DAY.test(from) || Number.isNaN(Date.parse(from)) || typeof to !== 'string' || !DAY.test(to) || Number.isNaN(Date.parse(to))) {
-      invalid('from and to: days as YYYY-MM-DD');
-    }
+    // Each day is checked before it is used: an impossible one (2026-13-01) would otherwise throw on the way (500).
+    const to = q.to === undefined ? dayIn(this.provider.settlementTimeZone, now) : q.to;
+    if (!isDay(to)) invalid('from and to: days as YYYY-MM-DD');
+    const from = q.from === undefined ? addDays(to as string, -30) : q.from;
+    if (!isDay(from)) invalid('from and to: days as YYYY-MM-DD');
     const span = (Date.parse(to as string) - Date.parse(from as string)) / 86_400_000;
     if (span < 0 || span > 92) invalid('from is on or before to, at most 92 days apart');
     return (await this.repo.batches(staff, staff.tenantId, from as string, to as string, 1000)).map((b) => this.batchView(b));
@@ -802,7 +803,7 @@ export class Payments {
     this.finance(staff, 'reconciliation:run');
     const { day } = body;
     const today = dayIn(this.provider.settlementTimeZone, now);
-    if (typeof day !== 'string' || !DAY.test(day) || Number.isNaN(Date.parse(day)) || addDays(day, 0) !== day) invalid('day: a day as YYYY-MM-DD');
+    if (!isDay(day)) invalid('day: a day as YYYY-MM-DD');
     if ((day as string) > today || (day as string) < addDays(today, -RECONCILE_STAFF_DAYS)) {
       invalid(`day: today or one of the last ${RECONCILE_STAFF_DAYS} days at the provider`);
     }

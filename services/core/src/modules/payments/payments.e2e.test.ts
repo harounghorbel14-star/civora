@@ -914,6 +914,10 @@ describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl &&
     }
     assert.equal((await call('/v1/admin/reconciliation?from=2026-01-01&to=2026-12-31', t.finance)).status, 400, 'more than 92 days');
     assert.equal((await call('/v1/admin/reconciliation?from=x', t.finance)).status, 400);
+    // Days that do not exist: refused, never taken for others (2026-02-30 is not 2026-03-02) nor a server error.
+    for (const q of ['to=2026-13-01', 'from=2026-12-32&to=2027-01-05', 'from=2026-02-30&to=2026-03-05', 'to=2026-00-10']) {
+      assert.equal((await call(`/v1/admin/reconciliation?${q}`, t.finance)).status, 400, q);
+    }
     const empty = await run(t.finance, ago(90));
     assert.deepEqual([empty.status, (empty.body.batch as Batch).state], [200, 'matched']);
     // The provider gives no file: nothing is written, try later.
