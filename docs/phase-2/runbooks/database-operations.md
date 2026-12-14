@@ -13,7 +13,7 @@ Contents:
 2. Health check
 3. Planned switchover (maintenance)
 4. Leader lost and no synchronous standby: the manual decision (2-server sites)
-5. A standby that does not rejoin
+5. A standby that does not rejoin, or a former leader that comes back as leader
 6. Backups
 7. Restore drills (monthly)
 8. Disaster recovery: rebuild the cluster from a repository (8.1 live second site: promote the standby cluster)
@@ -114,7 +114,7 @@ Measured with `sync-safety-experiment.sh` on 20 Nov 2026 ([17 §17.2.1](../17-te
 | Old leader rejoined through `pg_rewind` | 4 s after the server returned |
 | Synchronous standby designated again | 4 s after re-enabling |
 
-## 5. A standby that does not rejoin
+## 5. A standby that does not rejoin, or a former leader that comes back as leader
 
 Patroni repairs a former leader with `pg_rewind` automatically (tested after a crash). If a member stays `stopped` or `start failed`, rebuild it from the leader:
 
@@ -123,6 +123,12 @@ patronictl -c /etc/patroni/config.yml reinit civora-<cell> <member> --force --wa
 ```
 
 This erases that member's data directory and copies the leader again, so **never run it against the leader**. On large databases it takes as long as a full copy over the network.
+
+**If the former leader comes back as the leader.** After a crash failover, the server that returns must become a standby. If §2 shows it as `leader` again on the timeline it had before the crash (`patronictl -c /etc/patroni/config.yml history` lists the timelines), with the server that took over now following it, or if `reinit` refuses with `No replica among provided members`, do **not** run `reinit`, a switchover or a failover. The transactions the other server acknowledged after it took over may have been discarded when it was rewound. Instead:
+
+1. Keep the evidence: every member's Patroni, PostgreSQL and etcd logs since the crash, the `history` output, the DCS keys `leader`, `sync` and `status` under `/civora/civora-<cell>/`, and both data directories. Do not expire backups or archived WAL until the investigation is closed: the WAL the other server archived while it was primary is the only copy of those transactions.
+2. Treat it as a possible loss of acknowledged writes: record the window from the takeover to the old leader's return, and inform the tenant's agreed contact, as in §4.
+3. Escalate to the database owner. The cause is not known yet (risk R45 in [17 §17.2](../17-technical-validation-strategy.md)). Seen in the 2-server test on 14 Dec 2026, and very probably on 21 Nov 2026 (the same `reinit` refusal, without diagnostics then); not seen with 3 servers.
 
 ## 6. Backups
 
@@ -262,6 +268,7 @@ Measured through `pg-router`, with a client writing every 100 ms as the applicat
 | Leader crash (frozen, no clean shutdown) | Leader lease (30 s) + up to one Patroni loop (10 s) + two router checks (2 × 2 s). Measured: longest gap 26.7 s (2 servers), 39.0 s (3 servers) | **0** |
 | Planned failover or switchover | Measured: leadership moved in 2 s | **0** |
 
+- On 2 servers the crash row has not always held: in the nightly test of 14 Dec 2026 (and very probably of 21 Nov) the frozen leader came back as leader, and the writes accepted after the takeover were very probably lost (risk R45, open; §5).
 - The application must retry transactions that fail with a connection error. That is a Phase 3 coding standard for every module.
 - The core service keeps running through failovers. Earlier, an unhandled pool error stopped the process; this was fixed on 19 Nov 2026 and is covered by a test.
 
