@@ -80,6 +80,15 @@ export class SimulatedCardGateway {
     this.statusFaults += 1;
   }
 
+  /**
+   * Week 6 (chaos tests, docs/phase-8/01 §5): forgets the faults set and not met yet. Faults are met by whichever call
+   * comes next, so a round of concurrent clients can end with some left; the next round starts without them.
+   */
+  clearFaults(): void {
+    this.faults.length = 0;
+    this.statusFaults = 0;
+  }
+
   /** One payment per intent: a retry (after a timeout) returns the payment already recorded. */
   create(p: CreatePayment): CreatedPayment {
     const fault = this.faults.shift();

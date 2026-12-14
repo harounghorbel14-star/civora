@@ -4,8 +4,8 @@ import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProperty, ApiQuery,
 import type { Response } from 'express';
 import { IdentityGuard, type IdentifiedRequest, RequireStepUp, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, PaymentsError } from './payments.repository';
-import { type CasePaymentsView, type IntentView, type Payments, type ReceiptView, type ReconciliationBatchView, type ReconciliationReportView,
-  type ReconciliationRunView, REFUND_REASONS, type RefundView, type StaffCaller, staffActors } from './payments.service';
+import { type CasePaymentsView, type IntentView, type PaymentAlertView, type Payments, type ReceiptView, type ReconciliationBatchView,
+  type ReconciliationReportView, type ReconciliationRunView, REFUND_REASONS, type RefundView, type StaffCaller, staffActors } from './payments.service';
 import { PAYMENTS } from './tokens';
 
 class StartPaymentDto {
@@ -234,5 +234,19 @@ export class PaymentsController {
   @ApiBody({ type: ReconcileDayDto })
   async reconcile(@Req() req: IdentifiedRequest, @Body() body: ReconcileDayDto, @Res({ passthrough: true }) res: Response): Promise<ReconciliationRunView> {
     try { return await this.p().runReconciliation(await this.staffOnly(req), body ?? {}); } catch (e) { rethrow(e, res); }
+  }
+
+  @Get('v1/admin/payment-alerts')
+  @UseGuards(IdentityGuard)
+  @ApiOperation({
+    summary: 'The institution\'s payment alerts (finance staff, Cedar payment-alerts:view; P8-SEC4): payment attempts or declines above a '
+      + 'threshold in a window, per person or per institution, newest first, each with its count, its threshold (PROPOSED pending Q8-8: '
+      + 'thresholdProposed) and the attempts it counted (the latest 50) by reference and case, never the person. Recorded on days from..to '
+      + '(YYYY-MM-DD, at most 92 apart; default the last 31 days). An alert blocks nothing. 403 for anyone else. SIMULATED provider only',
+  })
+  @ApiQuery({ name: 'from', required: false, example: '2026-11-13' })
+  @ApiQuery({ name: 'to', required: false, example: '2026-12-13' })
+  async paymentAlerts(@Req() req: IdentifiedRequest, @Query('from') from?: string, @Query('to') to?: string): Promise<PaymentAlertView[]> {
+    try { return await this.p().paymentAlerts(await this.staffOnly(req), { from, to }); } catch (e) { rethrow(e); }
   }
 }

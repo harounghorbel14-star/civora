@@ -28,7 +28,7 @@ const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: 
 const FEE = 'SYNTHETIC-FEE';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments API, end to end (Phase 8 weeks 1 to 6)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -67,6 +67,8 @@ describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl &&
         .setIssuedAt().setExpirationTime('10m').sign(privateKey);
     Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS,
       OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'), SLA_SWEEP_SECONDS: 'off', PAYMENTS_MODE: 'simulated',
+      // Week 6: the fraud check runs only when a test asks for it (its timer would check at its own moment).
+      PAYMENTS_FRAUD_CHECK_SECONDS: '0',
       PAYMENTS_SIM_WEBHOOK_SECRET: randomBytes(32).toString('base64url'), PAYMENTS_RETURN_URL: 'https://app.civora.example.invalid/payments',
       // As in the nightly harness: the simulated page served by the core itself, on plain http to this machine (the
       // port here is never called: the tests reach the page through \`base\`). Migration 1767096000000.
@@ -189,6 +191,37 @@ describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl &&
       await owner.end();
     }
   };
+
+  it('week 6 (self-review S8-1): each count a payment alert reads is there at 0 from the start, so that the alert sees the first event', async () => {
+    // The first test of the file: nothing has been paid, refunded or reconciled by a person yet. The schedule's first
+    // round (five seconds after the start) may have reconciled a day already: its runs are only required to be there.
+    const metrics = await (await fetch(`${base}/metrics`)).text();
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const series = (name: string, labels: Record<string, string>, value = '0') => assert.match(metrics,
+      new RegExp(`^${esc(`${name}{${Object.entries({ provider: 'simulated-card', ...labels }).map(([k, v]) => `${k}="${v}"`).join(',')}}`)} ${value}$`, 'm'),
+      `${name} ${JSON.stringify(labels)}`);
+    for (const outcome of ['applied', 'duplicate-payment', 'no-change', 'amount-mismatch', 'duplicate-event', 'unknown-intent']) {
+      series('civora_payment_webhooks_total', { outcome });
+    }
+    for (const reason of ['signature', 'stale', 'malformed', 'unsupported']) series('civora_payment_webhooks_rejected_total', { reason });
+    for (const outcome of ['applied', 'duplicate-payment', 'no-change', 'amount-mismatch', 'unknown-intent', 'unavailable']) {
+      series('civora_payment_attempt_checks_total', { outcome });
+    }
+    for (const outcome of ['applied', 'no-change', 'amount-mismatch', 'duplicate-event', 'unknown-refund']) {
+      series('civora_payment_refund_webhooks_total', { outcome });
+    }
+    for (const outcome of ['sent', 'refused', 'unavailable']) series('civora_payment_refunds_sent_total', { outcome });
+    for (const outcome of ['matched', 'differences', 'already-done', 'failed', 'unavailable']) {
+      series('civora_payment_reconciliation_runs_total', { source: 'staff', outcome });
+      series('civora_payment_reconciliation_runs_total', { source: 'schedule', outcome }, '\\d+');
+    }
+    for (const kind of ['charge-without-intent', 'charge-not-recorded', 'charge-amount-differs', 'charge-without-line', 'refund-without-record',
+      'refund-not-recorded', 'refund-amount-differs', 'refund-without-line', 'line-repeated']) {
+      for (const resolution of ['open', 'applied']) series('civora_payment_reconciliation_differences_total', { kind, resolution });
+    }
+    // Only the configured provider's: nothing for a provider that is not configured.
+    assert.doesNotMatch(metrics, /civora_payment_webhooks_total\{provider="unknown"/);
+  });
 
   it('a citizen pays a fee of their open case: the amount is the pack\'s fee, never the client\'s; the provider\'s page is returned', async () => {
     const caseId = await newCase();
@@ -943,5 +976,68 @@ describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl &&
     assert.equal(await payments.reconcileDue(0, new Date()), 0);
     const scheduled = ((await call('/v1/admin/reconciliation', t.finance)).body as Batch[]).filter((x) => x.source === 'schedule');
     assert.deepEqual(scheduled.map((x) => [x.settlementDate, x.current, x.requestedBy]), [[today(), true, null]]);
+  });
+
+  // --- Week 6 (P8-SEC4): payment alerts; the thresholds are PROPOSED pending Q8-8 ---
+  interface Alert {
+    id: string; rule: string; subject: string; provider: string; window: { start: string; end: string }; observed: number; threshold: number;
+    thresholdProposed: boolean; createdAt: string; payments: { intentId: string; reference: string; caseId: string; state: string; startedAt: string }[];
+  }
+  const quiet = { window: 3600, 'attempts-per-person': 100_000, 'declines-per-person': 100_000, 'attempts-per-institution': 100_000,
+    'declines-per-institution': 100_000 };
+  const dayFrom = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+  it('week 6 (P8-SEC4): above a threshold the check records an alert, once a window; the institution\'s finance staff read it with the attempts counted, never the person', async () => {
+    const payments = app.get<Payments>(PAYMENTS, { strict: false });
+    payments.fraudCheckStarted();
+    let metrics = await (await fetch(`${base}/metrics`)).text();
+    for (const rule of ['attempts-per-person', 'declines-per-person', 'attempts-per-institution', 'declines-per-institution']) {
+      assert.match(metrics, new RegExp(`civora_payment_fraud_signals_total\\{provider="simulated-card",rule="${rule}"\\} 0\n`), rule);
+    }
+    assert.equal(await payments.fraudCheck(quiet), 0, 'nothing above thresholds this high');
+    // This run's attempts at the institution in the last hour: more than one.
+    assert.ok(await payments.fraudCheck({ ...quiet, 'attempts-per-institution': 1 }) >= 1);
+    assert.equal(await payments.fraudCheck({ ...quiet, 'attempts-per-institution': 1 }), 0, 'one alert per rule and institution per window');
+    metrics = await (await fetch(`${base}/metrics`)).text();
+    assert.match(metrics, /civora_payment_fraud_signals_total\{provider="simulated-card",rule="attempts-per-institution"\} [1-9]/);
+    assert.match(metrics, /civora_payment_fraud_last_check_timestamp_seconds\{provider="simulated-card"\} \d{10}\n/);
+    const list = await call('/v1/admin/payment-alerts', t.finance);
+    assert.equal(list.status, 200);
+    const alerts = list.body as Alert[];
+    assert.equal(alerts.length, 1);
+    const a = alerts[0]!;
+    assert.deepEqual([a.rule, a.subject, a.provider, a.threshold, a.thresholdProposed], ['attempts-per-institution', 'institution', 'simulated-card', 1, true]);
+    assert.ok(a.observed > 1);
+    assert.equal(a.payments.length, Math.min(a.observed, 50));
+    assert.equal(Date.parse(a.window.end) - Date.parse(a.window.start), 3_600_000);
+    for (const x of a.payments) {
+      assert.match(x.reference, /^PAY-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+      assert.ok(Date.parse(x.startedAt) > Date.parse(a.window.start) && Date.parse(x.startedAt) <= Date.parse(a.window.end));
+    }
+    // Per person: whoever started more than one attempt in the hour. An alert shows their attempts, never who they are.
+    assert.ok(await payments.fraudCheck({ ...quiet, 'attempts-per-person': 1 }) >= 1);
+    const all = (await call('/v1/admin/payment-alerts', t.finance)).body as Alert[];
+    assert.ok(all.some((x) => x.subject === 'person' && x.rule === 'attempts-per-person' && x.observed > 1 && x.payments.length > 1));
+    const text = JSON.stringify(all);
+    for (const k of Object.keys(person)) assert.ok(!text.includes(person[k]!), `the alerts do not name ${k}`);
+    assert.ok(!/payer/i.test(text));
+  });
+
+  it('week 6 (P8-SEC4): only the institution\'s finance staff read its payment alerts (Cedar payment-alerts:view); days checked', async () => {
+    for (const k of ['officer', 'supervisor', 'admin', 'citizen', 'payer']) assert.equal((await call('/v1/admin/payment-alerts', t[k])).status, 403, k);
+    assert.equal((await call('/v1/admin/payment-alerts')).status, 401);
+    const mine = (await call('/v1/admin/payment-alerts', t.finance)).body as Alert[];
+    assert.ok(mine.length >= 2);
+    // Another institution's finance staff: their own alerts, none of this one's.
+    const theirs = await call('/v1/admin/payment-alerts', t.financeB);
+    assert.equal(theirs.status, 200);
+    assert.ok(!(theirs.body as Alert[]).some((x) => mine.some((y) => y.id === x.id)));
+    for (const q of ['from=2026-01-01&to=2026-12-31', 'from=x', 'to=2026-13-01', 'from=2026-02-30&to=2026-03-05', `from=${dayFrom(0)}&to=2000-01-01`]) {
+      assert.equal((await call(`/v1/admin/payment-alerts?${q}`, t.finance)).status, 400, q);
+    }
+    // The days recorded on: none days ago, all of them around today.
+    assert.deepEqual((await call(`/v1/admin/payment-alerts?from=${dayFrom(-6)}&to=${dayFrom(-4)}`, t.finance)).body, []);
+    const around = (await call(`/v1/admin/payment-alerts?from=${dayFrom(-1)}&to=${dayFrom(1)}`, t.finance)).body as Alert[];
+    assert.deepEqual(around.map((x) => x.id), mine.map((x) => x.id));
   });
 });

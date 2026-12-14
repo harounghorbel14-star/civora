@@ -296,7 +296,8 @@ describe('Cedar policies (ADR-006)', () => {
       none: { id: 'p-none', tenant: T, memberOf: [], supervises: [], actors: [] },
       otherTenant: { id: 'p-fin-b', tenant: 'tenant-b', memberOf: [], supervises: [], actors: ['finance'] },
     };
-    for (const action of ['reconciliation:view', 'reconciliation:run'] as const) {
+    // Week 6 (P8-SEC4): the institution's payment alerts follow the same rule (WP5, FWP3).
+    for (const action of ['reconciliation:view', 'reconciliation:run', 'payment-alerts:view'] as const) {
       const ask = (who: keyof typeof staff, tenant = T) => engine.reconciliationDecision({ action, staff: staff[who], tenant });
       assert.equal(ask('finance').allowed, true, `${action}: finance`);
       assert.deepEqual(ask('finance').errors, []);
@@ -314,6 +315,14 @@ describe('Cedar policies (ADR-006)', () => {
     const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP3-reconciliation-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
     assert.equal(weak.reconciliationDecision({ action: 'reconciliation:view', staff: staff.otherTenant, tenant: T }).allowed, true,
       'the control flips without FWP3');
+    // The same for payment alerts: a mistaken broad permit is held back by FWP3, and WP5 alone grants them.
+    const mistakenAlerts = '\npermit (principal is Officer, action == Action::"payment-alerts:view", resource is PaymentLedger);';
+    assert.equal(PolicyEngine.load(undefined, { policies: all + mistakenAlerts })
+      .reconciliationDecision({ action: 'payment-alerts:view', staff: staff.otherTenant, tenant: T }).allowed, false, 'FWP3 holds for alerts');
+    const noWp5 = PolicyEngine.load(undefined, { policies: all.replace(/@id\("WP5-finance-payment-alerts"\)[\s\S]*?\};/, '') });
+    assert.equal(noWp5.reconciliationDecision({ action: 'payment-alerts:view', staff: staff.finance, tenant: T }).allowed, false, 'without WP5, no alerts');
+    assert.equal(noWp5.reconciliationDecision({ action: 'reconciliation:view', staff: staff.finance, tenant: T }).allowed, true,
+      'WP5 grants alerts only: reconciliation is WP4');
     // The case-level payment rules do not reach the ledger, nor the ledger rule a case's payments.
     const kase = { id: 'c1', tenant: T, office: 'office-north', officeTenant: T };
     assert.equal(engine.paymentDecision({ action: 'payment:view', staff: staff.finance, case: kase }).allowed, false, 'finance alone sees no case');

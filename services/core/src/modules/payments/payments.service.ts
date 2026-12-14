@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
-import type { PolicyEngine } from '@civora/policies';
+import type { LedgerAction, PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
 import { type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
-import { reconciliationMetrics, refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
-import { type BatchRow, type Caller, type CheckOutcome, type DifferenceRow, type IntentEventRow, type IntentRow, type NewIntent, PaymentsError,
-  type PaymentsRepository, type ReceiptRow, type ReconcileResult, type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
+import { fraudMetrics, paymentMetrics, reconciliationMetrics, refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
+import { type BatchRow, type Caller, type CheckOutcome, type DifferenceRow, type FraudLimits, type FraudRule, type FraudSignalRow, type IntentEventRow,
+  type IntentRow, type NewIntent, PaymentsError, type PaymentsRepository, type ReceiptRow, type ReconcileResult, type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEE_CODE = /^[A-Z][A-Z0-9-]{1,31}$/;
@@ -204,6 +204,17 @@ export interface ReconciliationDifferenceView {
 export interface ReconciliationReportView extends ReconciliationBatchView { differenceList: ReconciliationDifferenceView[] }
 /** What a run did: the batch, and whether it was new (`reconciled`) or the schedule's earlier one (`already-done`). */
 export interface ReconciliationRunView { outcome: 'reconciled' | 'already-done'; batch: ReconciliationReportView }
+
+/**
+ * P8-SEC4 (week 6; docs/phase-8/01 §7). A payment alert (a fraud signal) as the institution's finance staff read it: the
+ * rule, its window, the count and the threshold it went above (PROPOSED pending Q8-8: `thresholdProposed`), and the
+ * attempts counted (the latest 50) by reference and case. Never the person: a per-person alert shows their attempts.
+ */
+export interface PaymentAlertView {
+  id: string; rule: FraudRule; subject: 'person' | 'institution'; provider: string; window: { start: string; end: string };
+  observed: number; threshold: number; thresholdProposed: true; createdAt: string;
+  payments: { intentId: string; reference: string; caseId: string; state: string; startedAt: string }[];
+}
 
 /** What the webhook endpoint answers the provider. */
 export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome | RefundWebhookOutcome } | { accepted: false; reason: WebhookRejection };
@@ -703,14 +714,27 @@ export class Payments {
   }
 
   /**
-   * Week 5: the institution's finance staff, by Cedar (reconciliation:view or :run) on their own institution's ledger.
-   * Anyone else is refused (403): the ledger's existence is no secret, its content is.
+   * Week 5: the institution's finance staff, by Cedar (reconciliation:view or :run) on their own institution's ledger;
+   * week 6: its payment alerts (payment-alerts:view). Anyone else is refused (403): the ledger's existence is no secret,
+   * its content is.
    */
-  private finance(staff: StaffCaller, action: 'reconciliation:view' | 'reconciliation:run'): void {
+  private finance(staff: StaffCaller, action: LedgerAction): void {
     const facts = { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors };
     if (!this.policy.reconciliationDecision({ action, staff: facts, tenant: staff.tenantId }).allowed) {
-      throw new PaymentsError('forbidden', 'the institution\'s reconciliation is for its finance staff');
+      throw new PaymentsError('forbidden', 'the institution\'s finance records are for its finance staff');
     }
+  }
+
+  /** A range of days at the provider (YYYY-MM-DD, at most 92 days apart); by default the last 31 days, today included. */
+  private days(q: { from?: unknown; to?: unknown }, now: Date): { from: string; to: string } {
+    // Each day is checked before it is used: an impossible one (2026-13-01) would otherwise throw on the way (500).
+    const to = q.to === undefined ? dayIn(this.provider.settlementTimeZone, now) : q.to;
+    if (!isDay(to)) invalid('from and to: days as YYYY-MM-DD');
+    const from = q.from === undefined ? addDays(to as string, -30) : q.from;
+    if (!isDay(from)) invalid('from and to: days as YYYY-MM-DD');
+    const span = (Date.parse(to as string) - Date.parse(from as string)) / 86_400_000;
+    if (span < 0 || span > 92) invalid('from is on or before to, at most 92 days apart');
+    return { from: from as string, to: to as string };
   }
 
   /**
@@ -775,14 +799,8 @@ export class Payments {
   /** P8-API4. The institution's reconciliation batches of a range of days (at most 92), newest day first (finance staff). */
   async reconciliationBatches(staff: StaffCaller, q: { from?: unknown; to?: unknown }, now = new Date()): Promise<ReconciliationBatchView[]> {
     this.finance(staff, 'reconciliation:view');
-    // Each day is checked before it is used: an impossible one (2026-13-01) would otherwise throw on the way (500).
-    const to = q.to === undefined ? dayIn(this.provider.settlementTimeZone, now) : q.to;
-    if (!isDay(to)) invalid('from and to: days as YYYY-MM-DD');
-    const from = q.from === undefined ? addDays(to as string, -30) : q.from;
-    if (!isDay(from)) invalid('from and to: days as YYYY-MM-DD');
-    const span = (Date.parse(to as string) - Date.parse(from as string)) / 86_400_000;
-    if (span < 0 || span > 92) invalid('from is on or before to, at most 92 days apart');
-    return (await this.repo.batches(staff, staff.tenantId, from as string, to as string, 1000)).map((b) => this.batchView(b));
+    const { from, to } = this.days(q, now);
+    return (await this.repo.batches(staff, staff.tenantId, from, to, 1000)).map((b) => this.batchView(b));
   }
 
   /** P8-API4. One batch and its report of differences (finance staff); another institution's → not found. */
@@ -811,6 +829,58 @@ export class Payments {
     const report = await this.repo.batch(staff, staff.tenantId, r.batchId);
     if (!report) throw new PaymentsError('not-found', 'reconciliation not found');
     return { outcome: r.outcome, batch: this.reportView(report.batch, report.differences) };
+  }
+
+  /**
+   * Week 6 (self-review finding S8-1): payments are on in this instance. Each count an alert reads starts at 0 for the
+   * provider, so that the alerts see the first event after a start (docs/phase-8/03 §1).
+   */
+  started(): void {
+    paymentMetrics.start(this.provider.id);
+  }
+
+  /** P8-SEC4 (week 6). The fraud check is on: each rule's count starts at 0, so that the alerts see the first signal. */
+  fraudCheckStarted(): void {
+    fraudMetrics.start(this.provider.id);
+  }
+
+  /**
+   * P8-SEC4 (week 6; docs/phase-8/01 §7). The fraud check (the module's timer; PAYMENTS_FRAUD_CHECK_SECONDS): records
+   * the signals of the window that ends now (migration 1767571200000), counts them by rule and logs each one by its id,
+   * rule, count and threshold, never the person. The thresholds are PROPOSED pending Q8-8. A signal blocks nothing:
+   * finance staff read it (payment-alerts:view) and follow the runbook. Returns how many signals it recorded.
+   */
+  async fraudCheck(limits: FraudLimits, now = new Date()): Promise<number> {
+    const provider = this.provider.id;
+    const hits = await this.repo.fraudCheck(provider, now, limits);
+    for (const h of hits) {
+      fraudMetrics.signal(provider, h.rule);
+      this.log.warn(`fraud signal ${h.signal}: ${h.rule} ${h.observed} above ${h.threshold} (PROPOSED) in ${limits.window} s, institution ${h.tenantId}`);
+    }
+    fraudMetrics.checked(provider, now);
+    return hits.length;
+  }
+
+  /**
+   * P8-SEC4. The institution's payment alerts recorded in a range of days at the provider (at most 92; by default the
+   * last 31), newest first, at most 1000 (finance staff, Cedar payment-alerts:view).
+   */
+  async paymentAlerts(staff: StaffCaller, q: { from?: unknown; to?: unknown }, now = new Date()): Promise<PaymentAlertView[]> {
+    this.finance(staff, 'payment-alerts:view');
+    const { from, to } = this.days(q, now);
+    const tz = this.provider.settlementTimeZone;
+    const rows = await this.repo.fraudSignals(staff, staff.tenantId, dayEnd(tz, addDays(from, -1)), dayEnd(tz, to), 1000);
+    return rows.map((r) => this.alertView(r));
+  }
+
+  private alertView(r: FraudSignalRow): PaymentAlertView {
+    return {
+      id: r.id, rule: r.rule, subject: r.rule.endsWith('-per-person') ? 'person' : 'institution', provider: r.provider,
+      window: { start: r.windowStart.toISOString(), end: r.windowEnd.toISOString() }, observed: r.observed, threshold: r.threshold,
+      thresholdProposed: true, createdAt: r.createdAt.toISOString(),
+      payments: r.payments.map((p) => ({ intentId: p.intentId, reference: p.reference, caseId: p.caseId, state: p.state,
+        startedAt: new Date(p.startedAt).toISOString() })),
+    };
   }
 
   /** The caller's payments, newest first. */

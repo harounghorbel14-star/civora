@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { paymentsReturnBase, reconciliationCheckSeconds, reconciliationReadyAfterSeconds, refundApprovalAbove, refundRetrySeconds } from './payments.module';
+import { fraudCheckSeconds, fraudLimits, paymentsReturnBase, PROPOSED_FRAUD_LIMITS, reconciliationCheckSeconds, reconciliationReadyAfterSeconds,
+  refundApprovalAbove, refundRetrySeconds } from './payments.module';
 import { addDays, dayEnd, dayIn, settlementDigest, staffActors } from './payments.service';
 
 describe('payments configuration (Phase 8)', () => {
@@ -54,6 +55,33 @@ describe('payments configuration (Phase 8)', () => {
     assert.equal(settlementDigest([l]), settlementDigest([{ ...l }]));
     assert.notEqual(settlementDigest([l]), settlementDigest([{ ...l, amount: 2501 }]));
     assert.notEqual(settlementDigest([l, l]), settlementDigest([l]));
+  });
+
+  it('week 6: the fraud check runs every 300 s by default (0 turns it off in dev and test only), and its window and thresholds are PROPOSED defaults (Q8-8)', () => {
+    for (const env of ['dev', 'test', 'staging', 'pilot', 'prod'] as const) {
+      assert.equal(fraudCheckSeconds(undefined, env), 300);
+      assert.equal(fraudCheckSeconds('', env), 300);
+      assert.equal(fraudCheckSeconds('60', env), 60);
+      assert.equal(fraudCheckSeconds('3600', env), 3600);
+      for (const v of ['59', '3601', '-1', '1.5', 'x']) assert.throws(() => fraudCheckSeconds(v, env), /PAYMENTS_FRAUD_CHECK_SECONDS/, `${env} ${v}`);
+    }
+    assert.equal(fraudCheckSeconds('0', 'dev'), 0);
+    assert.equal(fraudCheckSeconds('0', 'test'), 0);
+    for (const env of ['staging', 'pilot', 'prod'] as const) {
+      assert.throws(() => fraudCheckSeconds('0', env), new RegExp(`PAYMENTS_FRAUD_CHECK_SECONDS=0 \\(off\\) is for dev and test only \\(here ${env}\\)`), env);
+    }
+    assert.deepEqual(fraudLimits({}), { window: 3600, 'attempts-per-person': 10, 'declines-per-person': 5, 'attempts-per-institution': 300,
+      'declines-per-institution': 30 });
+    assert.deepEqual(fraudLimits({}), { ...PROPOSED_FRAUD_LIMITS });
+    assert.ok(Object.isFrozen(PROPOSED_FRAUD_LIMITS));
+    assert.deepEqual(fraudLimits({ PAYMENTS_FRAUD_WINDOW_SECONDS: '900', PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON: '4', PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON: '',
+      PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION: '100000', PAYMENTS_FRAUD_MAX_DECLINES_PER_INSTITUTION: '1' }),
+    { window: 900, 'attempts-per-person': 4, 'declines-per-person': 5, 'attempts-per-institution': 100_000, 'declines-per-institution': 1 });
+    for (const [name, v] of [['PAYMENTS_FRAUD_WINDOW_SECONDS', '299'], ['PAYMENTS_FRAUD_WINDOW_SECONDS', '86401'], ['PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON', '0'],
+      ['PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON', '100001'], ['PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION', '1.5'],
+      ['PAYMENTS_FRAUD_MAX_DECLINES_PER_INSTITUTION', '-3'], ['PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON', 'ten']] as const) {
+      assert.throws(() => fraudLimits({ [name]: v }), new RegExp(name), `${name}=${v}`);
+    }
   });
 
   it('week 5: the finance realm role is an actor of its own; it adds no case role', () => {

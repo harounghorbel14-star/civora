@@ -290,3 +290,31 @@ spec:
           annotations:
             summary: "The reconciliation schedule for {{ $labels.provider }} in {{ $labels.namespace }} has not finished a round for more than 3 hours: days are not being reconciled with the provider's settlement."
             runbook: "docs/phase-8/01-payments-design.md §6"
+        # Week 6 (P8-SEC4, Q8-8, docs/phase-8/01 §7): fraud signals from the fraud check. The thresholds are PROPOSED defaults
+        # until the founder decides Q8-8, and a signal blocks nothing. The counters start at 0 for every rule when the check
+        # starts, so increase() sees the first signal of a new replica.
+        - alert: CivoraPaymentFraudSignalPerson
+          # One payer made more payment attempts, or had more declined, than the threshold in the window: card testing
+          # through one account, or a person in difficulty. The institution's finance staff look at the alert's payments.
+          expr: sum by (namespace, provider, rule) (increase(civora_payment_fraud_signals_total{rule=~"attempts-per-person|declines-per-person"}[15m])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "A payer at {{ $labels.provider }} in {{ $labels.namespace }} went above the {{ $labels.rule }} threshold (a PROPOSED default, Q8-8): the institution's finance staff review the payment alert and its payments."
+            runbook: "docs/phase-8/01-payments-design.md §7"
+        - alert: CivoraPaymentFraudSignalInstitution
+          # An institution received more payment attempts, or more declines, than the threshold in the window: card testing
+          # at scale, or the provider declining most payments. Someone looks now.
+          expr: sum by (namespace, provider, rule) (increase(civora_payment_fraud_signals_total{rule=~"attempts-per-institution|declines-per-institution"}[15m])) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "Payments to an institution at {{ $labels.provider }} in {{ $labels.namespace }} went above the {{ $labels.rule }} threshold (a PROPOSED default, Q8-8): card testing at scale, or the provider declining most payments."
+            runbook: "docs/phase-8/01-payments-design.md §7"
+        - alert: CivoraPaymentFraudCheckStale
+          # The check finishes every PAYMENTS_FRAUD_CHECK_SECONDS (default 300 s) on each replica. The series is absent while
+          # the check is turned off (0), which this alert cannot see: the core refuses 0 at start-up outside dev and test.
+          expr: time() - max by (namespace, provider) (civora_payment_fraud_last_check_timestamp_seconds) > 1800
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The fraud check for {{ $labels.provider }} in {{ $labels.namespace }} has not finished for more than 30 minutes: payment attempts and declines are not being compared with the thresholds."
+            runbook: "docs/phase-8/01-payments-design.md §7"

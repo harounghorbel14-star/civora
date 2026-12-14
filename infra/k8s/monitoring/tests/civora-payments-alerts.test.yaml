@@ -166,3 +166,72 @@ tests:
         exp_alerts:
           - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
             exp_annotations: { summary: "The reconciliation schedule for simulated-card in civora-tn has not finished a round for more than 3 hours: days are not being reconciled with the provider's settlement.", runbook: "docs/phase-8/01-payments-design.md §6" }
+  - name: fraud signals (week 6, P8-SEC4) - a payer above a PROPOSED threshold opens a ticket, an institution above one pages; a check that stopped opens a ticket
+    interval: 1m
+    input_series:
+      # Every rule's counter starts at 0 on each replica (the core does so when the check starts), so the first signal counts.
+      # core-a records a signal for one payer's attempts at 11m and another at 42m; core-b one for an institution's declines at 21m.
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-a",provider="simulated-card",rule="attempts-per-person"}', values: '0x10 1x30 2x60' }
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-b",provider="simulated-card",rule="attempts-per-person"}', values: '0x100' }
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-a",provider="simulated-card",rule="declines-per-person"}', values: '0x100' }
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-a",provider="simulated-card",rule="attempts-per-institution"}', values: '0x100' }
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-a",provider="simulated-card",rule="declines-per-institution"}', values: '0x100' }
+      - { series: 'civora_payment_fraud_signals_total{namespace="civora-tn",pod="core-b",provider="simulated-card",rule="declines-per-institution"}', values: '0x20 1x80' }
+      # Both replicas finish a check each minute (the gauge is the time, in seconds); core-b stops at 30m, core-a at 60m.
+      - { series: 'civora_payment_fraud_last_check_timestamp_seconds{namespace="civora-tn",pod="core-a",provider="simulated-card"}', values: '0+60x60 3600x100' }
+      - { series: 'civora_payment_fraud_last_check_timestamp_seconds{namespace="civora-tn",pod="core-b",provider="simulated-card"}', values: '0+60x30 1800x130' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraPaymentFraudSignalPerson, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraPaymentFraudSignalPerson
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card, rule: attempts-per-person }
+            exp_annotations: { summary: "A payer at simulated-card in civora-tn went above the attempts-per-person threshold (a PROPOSED default, Q8-8): the institution's finance staff review the payment alert and its payments.", runbook: "docs/phase-8/01-payments-design.md §7" }
+      - { eval_time: 30m, alertname: CivoraPaymentFraudSignalPerson, exp_alerts: [] }
+      - eval_time: 43m
+        alertname: CivoraPaymentFraudSignalPerson
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card, rule: attempts-per-person }
+            exp_annotations: { summary: "A payer at simulated-card in civora-tn went above the attempts-per-person threshold (a PROPOSED default, Q8-8): the institution's finance staff review the payment alert and its payments.", runbook: "docs/phase-8/01-payments-design.md §7" }
+      - { eval_time: 70m, alertname: CivoraPaymentFraudSignalPerson, exp_alerts: [] }
+      # An institution's signal pages; a payer's never does, and an institution's never opens a mere ticket.
+      - { eval_time: 12m, alertname: CivoraPaymentFraudSignalInstitution, exp_alerts: [] }
+      - { eval_time: 20m, alertname: CivoraPaymentFraudSignalInstitution, exp_alerts: [] }
+      - eval_time: 22m
+        alertname: CivoraPaymentFraudSignalInstitution
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card, rule: declines-per-institution }
+            exp_annotations: { summary: "Payments to an institution at simulated-card in civora-tn went above the declines-per-institution threshold (a PROPOSED default, Q8-8): card testing at scale, or the provider declining most payments.", runbook: "docs/phase-8/01-payments-design.md §7" }
+      # At 34m only the institution's signal (21m) is in the window: it still pages, and opens no ticket for a payer.
+      - eval_time: 34m
+        alertname: CivoraPaymentFraudSignalInstitution
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-card, rule: declines-per-institution }
+            exp_annotations: { summary: "Payments to an institution at simulated-card in civora-tn went above the declines-per-institution threshold (a PROPOSED default, Q8-8): card testing at scale, or the provider declining most payments.", runbook: "docs/phase-8/01-payments-design.md §7" }
+      - { eval_time: 34m, alertname: CivoraPaymentFraudSignalPerson, exp_alerts: [] }
+      - { eval_time: 40m, alertname: CivoraPaymentFraudSignalInstitution, exp_alerts: [] }
+      # core-b stopped at 30m but core-a still checks: no alert. Both stopped at 60m: 30 minutes later, then 10 minutes.
+      - { eval_time: 45m, alertname: CivoraPaymentFraudCheckStale, exp_alerts: [] }
+      - { eval_time: 75m, alertname: CivoraPaymentFraudCheckStale, exp_alerts: [] }
+      - { eval_time: 100m, alertname: CivoraPaymentFraudCheckStale, exp_alerts: [] }
+      - eval_time: 101m
+        alertname: CivoraPaymentFraudCheckStale
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
+            exp_annotations: { summary: "The fraud check for simulated-card in civora-tn has not finished for more than 30 minutes: payment attempts and declines are not being compared with the thresholds.", runbook: "docs/phase-8/01-payments-design.md §7" }
+
+  # Week 6 (self-review finding S8-1; docs/phase-8/03 §1): why the core starts each count an alert reads at 0
+  # (paymentMetrics.start). In civora-a the count first appears at 1, as it did before the fix when the first mismatch
+  # after a start was the series' first sample: increase() sees no rise and nothing pages. In civora-b it was there at
+  # 0 from the start: the same event pages.
+  - name: a count that first appears at 1 raises nothing; the same count started at 0 pages (S8-1)
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_webhooks_total{namespace="civora-a",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '_x10 1x40' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-b",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '0x10 1x40' }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CivoraPaymentAmountMismatch
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-b, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-b reported an amount or currency other than the payment's (P8-SEC3): the payment was not marked paid. Investigate as possible fraud or a provider fault.", runbook: "docs/phase-8/01-payments-design.md §4.1" }

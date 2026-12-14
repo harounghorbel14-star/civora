@@ -102,6 +102,21 @@ export interface DifferenceRow {
   foundAmount: number | null; foundCurrency: string | null; outcome: 'applied' | 'duplicate-payment' | null;
 }
 
+/** Week 6 (P8-SEC4, migration 1767571200000): the rules of the fraud check. Their thresholds are PROPOSED pending Q8-8. */
+export const FRAUD_RULES = ['attempts-per-person', 'declines-per-person', 'attempts-per-institution', 'declines-per-institution'] as const;
+export type FraudRule = typeof FRAUD_RULES[number];
+/** The check's window (seconds) and each rule's threshold: a count above it in the window is a signal. */
+export type FraudLimits = { window: number } & Record<FraudRule, number>;
+/** A signal the check recorded (for the system's metrics and log: no person). */
+export interface FraudCheckHit { signal: string; rule: FraudRule; tenantId: string; observed: number; threshold: number }
+/** One attempt a signal counted, as it was then. */
+export interface FraudSignalPaymentRow { intentId: string; reference: string; caseId: string; state: string; startedAt: string }
+/** A fraud signal as the institution's finance staff read it, with the attempts it counted (the latest 50). */
+export interface FraudSignalRow {
+  id: string; provider: string; rule: FraudRule; windowStart: Date; windowEnd: Date; observed: number; threshold: number; createdAt: Date;
+  payments: FraudSignalPaymentRow[];
+}
+
 /** What applying a provider's event did (migration 1766793600000). */
 export type WebhookOutcome = 'applied' | 'duplicate-payment' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-intent';
 /** What applying the provider's answer about an attempt did (migration 1766880000000, apply_provider_status). */
@@ -409,6 +424,33 @@ export class PaymentsRepository {
         `select ${DIFFERENCE_COLUMNS} from payments.reconciliation_difference d where d.batch_id = $1 order by d.seq limit 5000`, [id])).rows;
       return { batch, differences };
     }, '', authorisedLedger);
+  }
+
+  /**
+   * P8-SEC4 (week 6). Records the fraud signals of the window that ends at `now` (for the system: the function refuses a
+   * person or an institution). Replicas that check at once are serialised by the database.
+   */
+  fraudCheck(provider: string, now: Date, limits: FraudLimits): Promise<FraudCheckHit[]> {
+    return this.system(async (c) => (await c.query<FraudCheckHit>(
+      'select signal, rule, tenant_id as "tenantId", observed, threshold from payments.fraud_check($1, $2, $3)',
+      [provider, now, JSON.stringify(limits)])).rows);
+  }
+
+  /**
+   * The institution's fraud signals recorded from `from` (included) to `to` (excluded), newest first, with the attempts
+   * each counted, as its finance staff read them once the API has authorised them (Cedar payment-alerts:view; row-level
+   * security). Never the person: a per-person signal shows their attempts, not who they are.
+   */
+  fraudSignals(caller: Caller, authorisedLedger: string, from: Date, to: Date, limit: number): Promise<FraudSignalRow[]> {
+    return this.as(caller, async (c) => (await c.query<FraudSignalRow>(
+      `select s.id, s.provider, s.rule, s.window_start as "windowStart", s.window_end as "windowEnd", s.observed, s.threshold,
+              s.created_at as "createdAt",
+              coalesce((select json_agg(json_build_object('intentId', p.intent_id, 'reference', p.reference, 'caseId', p.case_id, 'state', p.state,
+                          'startedAt', p.started_at) order by p.started_at desc, p.intent_id)
+                          from payments.fraud_signal_payment p where p.signal_id = s.id), '[]'::json) as payments
+         from payments.fraud_signal s
+        where s.created_at >= $1 and s.created_at < $2
+        order by s.created_at desc, s.id desc limit $3`, [from, to, limit])).rows, '', authorisedLedger);
   }
 
   /** One transaction with no person and no tenant: the provider, or the system. */

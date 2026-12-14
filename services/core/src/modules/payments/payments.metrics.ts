@@ -1,5 +1,5 @@
 import { Counter, Gauge } from '@prometheus-io/client';
-import type { CheckOutcome, DifferenceKind, RefundWebhookOutcome, WebhookOutcome } from './payments.repository';
+import { type CheckOutcome, DIFFERENCE_KINDS, type DifferenceKind, FRAUD_RULES, type FraudRule, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
 /**
  * Payment webhook and attempt-check metrics (Phase 8 week 2; docs/phase-8/01 §4.1; alerts in infra/k8s/monitoring/civora-infrastructure-alerts.yaml,
@@ -86,4 +86,60 @@ export const reconciliationMetrics = {
     }
   },
   round(provider: string, at: Date): void { reconciliationRound.set({ provider }, Math.floor(at.getTime() / 1000)); },
+};
+
+/**
+ * Week 6 (self-review finding S8-1; docs/phase-8/03 §1): every label set these counters can take for the configured
+ * provider, so that each series is there at 0 from the start. Prometheus' increase() needs a series to exist before its
+ * first event: without this, the first amount mismatch, duplicate charge, refused refund or failed reconciliation after
+ * each start of an instance would raise no alert. Each list is a Record over its type, so that a new outcome without
+ * its line here does not compile. (A rejection for a path of no configured provider is counted as `unknown` and has no
+ * alert.)
+ */
+const each = <T extends string>(r: Record<T, true>): T[] => Object.keys(r) as T[];
+const WEBHOOK_OUTCOMES = each<WebhookOutcome>({ applied: true, 'duplicate-payment': true, 'no-change': true, 'amount-mismatch': true,
+  'duplicate-event': true, 'unknown-intent': true });
+const REJECTIONS = each<Exclude<WebhookRejection, 'unknown-provider'>>({ signature: true, stale: true, malformed: true, unsupported: true });
+const CHECK_OUTCOMES = each<CheckOutcome | 'unavailable'>({ applied: true, 'duplicate-payment': true, 'no-change': true, 'amount-mismatch': true,
+  'unknown-intent': true, unavailable: true });
+const REFUND_WEBHOOK_OUTCOMES = each<RefundWebhookOutcome>({ applied: true, 'no-change': true, 'amount-mismatch': true, 'duplicate-event': true,
+  'unknown-refund': true });
+const REFUND_SENT_OUTCOMES = each<Parameters<typeof refundMetrics.sent>[1]>({ sent: true, refused: true, unavailable: true });
+const RUN_SOURCES = each<Parameters<typeof reconciliationMetrics.run>[1]>({ schedule: true, staff: true });
+const RUN_OUTCOMES = each<ReconciliationRunOutcome>({ matched: true, differences: true, 'already-done': true, failed: true, unavailable: true });
+const RESOLUTIONS = each<'open' | 'applied'>({ open: true, applied: true });
+
+export const paymentMetrics = {
+  start(provider: string): void {
+    for (const outcome of WEBHOOK_OUTCOMES) webhooks.inc({ provider, outcome }, 0);
+    for (const reason of REJECTIONS) rejected.inc({ provider, reason }, 0);
+    for (const outcome of CHECK_OUTCOMES) checks.inc({ provider, outcome }, 0);
+    for (const outcome of REFUND_WEBHOOK_OUTCOMES) refundWebhooks.inc({ provider, outcome }, 0);
+    for (const outcome of REFUND_SENT_OUTCOMES) refundsSent.inc({ provider, outcome }, 0);
+    for (const source of RUN_SOURCES) for (const outcome of RUN_OUTCOMES) reconciliationRuns.inc({ provider, source, outcome }, 0);
+    for (const kind of DIFFERENCE_KINDS) for (const resolution of RESOLUTIONS) reconciliationDifferences.inc({ provider, kind, resolution }, 0);
+  },
+};
+
+/**
+ * Week 6 (P8-SEC4; docs/phase-8/01 §7): the fraud signals the check recorded, by rule (payment attempts or declines above
+ * a threshold in a window, per person at an institution or per institution; thresholds PROPOSED pending Q8-8), and when
+ * the check last finished. Every rule's series starts at 0 when the check is turned on, so that the alerts' increase()
+ * sees the first signal. No institution, person, reference or amount in a label.
+ */
+const fraudSignals = new Counter<'provider' | 'rule'>({
+  name: 'civora_payment_fraud_signals_total',
+  help: 'Fraud signals recorded: payment attempts or declines above a threshold (PROPOSED pending Q8-8) in a window, by rule',
+  labelNames: ['provider', 'rule'],
+});
+const fraudCheck = new Gauge<'provider'>({
+  name: 'civora_payment_fraud_last_check_timestamp_seconds',
+  help: 'When the fraud check last finished (Unix seconds); absent while the check is off',
+  labelNames: ['provider'],
+});
+
+export const fraudMetrics = {
+  start(provider: string): void { for (const rule of FRAUD_RULES) fraudSignals.inc({ provider, rule }, 0); },
+  signal(provider: string, rule: FraudRule): void { fraudSignals.inc({ provider, rule }); },
+  checked(provider: string, at: Date): void { fraudCheck.set({ provider }, Math.floor(at.getTime() / 1000)); },
 };

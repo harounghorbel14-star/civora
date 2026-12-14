@@ -94,3 +94,7 @@ entity PaymentLedger = { tenant: Tenant };
 
 action "reconciliation:view", "reconciliation:run"
   appliesTo { principal: [Officer], resource: [PaymentLedger], context: WorkspaceContext };
+
+// Week 6 (P8-SEC4): the institution's payment alerts (attempts and declines above the thresholds, PROPOSED pending Q8-8).
+action "payment-alerts:view"
+  appliesTo { principal: [Officer], resource: [PaymentLedger], context: WorkspaceContext };

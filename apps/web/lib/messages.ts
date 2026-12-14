@@ -5,6 +5,7 @@ import { CASES_CATALOGUES } from './messages-cases';
 import { HEALTH_CATALOGUES } from './messages-health';
 import { PAYMENT_CATALOGUES } from './messages-payments';
 import { RECONCILIATION_CATALOGUES } from './messages-reconciliation';
+import { PAYMENT_ALERT_CATALOGUES } from './messages-payment-alerts';
 
 /**
  * Interface text in the three languages of the Tunisian cell (P3-F3). Arabic is the default and right-to-left.
@@ -1097,9 +1098,9 @@ const ar: Catalogue = {
 };
 
 export const CATALOGUES: Record<Lang, Catalogue> = {
-  en: { ...en, ...CASES_CATALOGUES.en, ...APPOINTMENT_CATALOGUES.en, ...HEALTH_CATALOGUES.en, ...PAYMENT_CATALOGUES.en, ...RECONCILIATION_CATALOGUES.en },
-  fr: { ...fr, ...CASES_CATALOGUES.fr, ...APPOINTMENT_CATALOGUES.fr, ...HEALTH_CATALOGUES.fr, ...PAYMENT_CATALOGUES.fr, ...RECONCILIATION_CATALOGUES.fr },
-  ar: { ...ar, ...CASES_CATALOGUES.ar, ...APPOINTMENT_CATALOGUES.ar, ...HEALTH_CATALOGUES.ar, ...PAYMENT_CATALOGUES.ar, ...RECONCILIATION_CATALOGUES.ar },
+  en: { ...en, ...CASES_CATALOGUES.en, ...APPOINTMENT_CATALOGUES.en, ...HEALTH_CATALOGUES.en, ...PAYMENT_CATALOGUES.en, ...RECONCILIATION_CATALOGUES.en, ...PAYMENT_ALERT_CATALOGUES.en },
+  fr: { ...fr, ...CASES_CATALOGUES.fr, ...APPOINTMENT_CATALOGUES.fr, ...HEALTH_CATALOGUES.fr, ...PAYMENT_CATALOGUES.fr, ...RECONCILIATION_CATALOGUES.fr, ...PAYMENT_ALERT_CATALOGUES.fr },
+  ar: { ...ar, ...CASES_CATALOGUES.ar, ...APPOINTMENT_CATALOGUES.ar, ...HEALTH_CATALOGUES.ar, ...PAYMENT_CATALOGUES.ar, ...RECONCILIATION_CATALOGUES.ar, ...PAYMENT_ALERT_CATALOGUES.ar },
 };
 
 export function translator(lang: Lang): Translator {

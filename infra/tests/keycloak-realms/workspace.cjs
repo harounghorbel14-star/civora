@@ -773,6 +773,49 @@ async function chooseSlot(page, not) {
           await staffOpen(fin, `/en/workspace/reconciliation?${new URLSearchParams({ from: today, to: '2000-01-01' })}`, '[data-testid=recon-range-invalid]')
           && !(await visible(page, '[data-testid=recon-batches]')));
         check('[en] a reconciliation that does not exist is not found', await staffOpen(fin, '/en/workspace/reconciliation/00000000-0000-4000-8000-000000000000', '[data-testid=ws-unavailable]'));
+
+        // Week 6 (P8-SEC4; doc phase-8/01 §7): the fraud check. Here it runs every 60 s and the institution's attempts
+        // threshold is 1 (run.sh; the defaults are PROPOSED, Q8-8), so the attempts of this run make a signal.
+        stamp('Phase 8 week 6: the institution\'s finance staff see the fraud check\'s payment alerts (PROPOSED thresholds, simulated provider)');
+        check('[en] an officer without the finance role is told payment alerts are for finance staff (Cedar payment-alerts:view, 403)',
+          await staffOpen(off, '/en/workspace/payment-alerts', '[data-testid=ws-unavailable]') && !(await visible(off.x.page, '[data-testid=pay-alerts]')));
+        a11y.push(...await audit(off.x.page, 'workspace en payment alerts refused'));
+        const alertRow = '[data-testid=pay-alert][data-rule=attempts-per-institution][data-subject=institution]';
+        // The check runs every 60 s: the page is opened again until the signal is there (at most 3 minutes).
+        const until = Date.now() + 180000;
+        let alerted = false;
+        while (!alerted && Date.now() < until) {
+          if (await staffOpen(fin, '/fr/workspace/payment-alerts', '[data-testid=pay-alerts], [data-testid=pay-alerts-empty]')) alerted = (await page.locator(alertRow).count()) > 0;
+          if (!alerted) await sleep(10000);
+        }
+        const attempts = people.filter((p) => p.paymentId).length;
+        const observed = Number(await attr(page, alertRow, 'data-observed'));
+        const shown = Number(await attr(page, alertRow, 'data-payments'));
+        check(`[fr] the institution's payment attempts above its threshold (1 here) made one alert, with its count and its payments (${observed} attempts, ${shown} shown)`,
+          alerted && (await page.locator(alertRow).count()) === 1 && Number(await attr(page, alertRow, 'data-threshold')) === 1 && observed >= 2
+          && shown === Math.min(observed, 50), `alerted=${alerted} observed=${observed} shown=${shown} paid=${attempts}`);
+        const refs = await page.locator(`${alertRow} [data-testid=pay-alert-payment]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-reference')));
+        check('[fr] its payments are listed by their reference (PAY-…) only', refs.length === shown && refs.every((r) => /^PAY-[0-9A-Z-]+$/.test(r ?? '')), JSON.stringify(refs));
+        // What the provider knows each attempt by (its order reference, CIVORA's intent id), for the provider's fraud team.
+        const orders = await page.locator(`${alertRow} [data-testid=pay-alert-payment]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-intent')));
+        check('[fr] each payment shows its order reference at the provider, one per attempt',
+          orders.length === shown && new Set(orders).size === shown && orders.every((o) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(o ?? '')), JSON.stringify(orders));
+        check('[fr] the page says the thresholds are proposed defaults and the provider simulated',
+          await visible(page, '[data-testid=pay-alerts-proposed]') && await visible(page, '[data-testid=pay-alerts-simulated]')
+          && (await page.locator(`${alertRow} [data-testid=pay-alert-proposed]`).count()) === 1);
+        const html = await page.content();
+        check('[fr] the alert names no payer (none of the journey\'s citizens appears on the page)', !people.some((p) => html.includes(p.email)));
+        for (const l of LOCALES) {
+          const ok = await staffOpen(fin, `/${l}/workspace/payment-alerts`, '[data-testid=pay-alerts]');
+          check(`[${l}] the payment alerts in ${l}`, ok && (await page.locator(alertRow).count()) === 1 && LANG[l].script.test(await page.locator('h1').innerText().catch(() => '')));
+          // The payments of an alert are in a closed details element: opened, so that axe-core checks them too.
+          await page.locator(`${alertRow} details summary`).first().click().catch(() => undefined);
+          a11y.push(...await audit(page, `workspace ${l} payment alerts`));
+        }
+        check('[en] a range of more than 92 days, or in the wrong order, is refused on the page (nothing asked of the core)',
+          await staffOpen(fin, `/en/workspace/payment-alerts?${new URLSearchParams({ from: today, to: '2000-01-01' })}`, '[data-testid=pay-alerts-range-invalid]')
+          && !(await visible(page, '[data-testid=pay-alerts]')));
+        check('[en] days before this run show no alert', await staffOpen(fin, `/en/workspace/payment-alerts?${new URLSearchParams({ from: '2020-01-01', to: '2020-01-31' })}`, '[data-testid=pay-alerts-empty]'));
       }
     }
 

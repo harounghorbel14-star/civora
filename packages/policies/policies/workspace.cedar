@@ -136,7 +136,13 @@ when { context.requestedBy == principal };
 permit (principal is Officer, action in [Action::"reconciliation:view", Action::"reconciliation:run"], resource is PaymentLedger)
 when { principal.actors.contains("finance") };
 
-// FWP3: nothing crosses institutions.
+// WP5 (week 6, P8-SEC4; docs/phase-8/01 §7): finance staff read their institution's payment alerts. The database checks
+// the institution again (policy fraud_signal_visible_to_finance, migration 1767571200000).
+@id("WP5-finance-payment-alerts")
+permit (principal is Officer, action == Action::"payment-alerts:view", resource is PaymentLedger)
+when { principal.actors.contains("finance") };
+
+// FWP3: nothing crosses institutions (every action on an institution's ledger: reconciliation and payment alerts).
 @id("FWP3-reconciliation-tenant-isolation")
 forbid (principal is Officer, action, resource is PaymentLedger)
 when { principal.tenant != resource.tenant };

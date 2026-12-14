@@ -267,7 +267,10 @@ core_port=$(free_port)
 pay_env=()
 if part workspace; then
   pay_env=(PAYMENTS_MODE=simulated PAYMENTS_SIM_WEBHOOK_SECRET="$(rnd 48)" PAYMENTS_SIM_PAGE_URL="http://127.0.0.1:$core_port/sim-psp"
-    PAYMENTS_SIM_WEBHOOK_URL="http://127.0.0.1:$core_port/v1/webhooks/payments/simulated-card" PAYMENTS_RETURN_URL="$web/payments")
+    PAYMENTS_SIM_WEBHOOK_URL="http://127.0.0.1:$core_port/v1/webhooks/payments/simulated-card" PAYMENTS_RETURN_URL="$web/payments"
+    # Week 6 (P8-SEC4): the fraud check every 60 s, and the institution's attempts threshold at 1, so that this run's own
+    # attempts make a payment alert for the finance staff to see. The defaults (300 s, 300 attempts) are PROPOSED (Q8-8).
+    PAYMENTS_FRAUD_CHECK_SECONDS=60 PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION=1)
 fi
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \

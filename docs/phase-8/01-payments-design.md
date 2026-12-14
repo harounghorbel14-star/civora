@@ -4,7 +4,7 @@
 |---|---|
 | Date | 11 Dec 2026, on the branch `claude/phase-8-payments` |
 | What this is | Desk work that both options of decision P8-DEC1 allow ([00](00-phase-8-start-and-specification-audit.md) §2.2): the design of the `payments` module, its API and the `PaymentProvider` contract. **No code moves money; no provider is contacted** |
-| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); weeks 3 and 4 (§2.4 to §2.6, §3.3, §3.4) and week 5's reconciliation (§6.1 to §6.4, §3.5) are built; the rest of this document is still the design. Built is not accepted: acceptance waits on the gates of [00](00-phase-8-start-and-specification-audit.md) |
+| Status | Design for review. P8-DEC1 was decided on 12 Dec 2026, option (a): it is built against a SIMULATED provider until a sandbox agreement exists. Week 1 is built (§2.1, §3.1); week 2's webhooks, state machine and attempt check are built (§2.2, §2.3, §3.2, §4.1); weeks 3 and 4 (§2.4 to §2.6, §3.3, §3.4) and week 5's reconciliation (§6.1 to §6.4, §3.5) are built; week 6's chaos tests (§5.1) and fraud alerts (§7, §3.6) are built, with PROPOSED thresholds pending Q8-8, and the security self-review, traceability and acceptance checklist are in [03](03-security-review-readiness-and-acceptance.md); the rest of this document is still the design. Built is not accepted: acceptance waits on the gates of [00](00-phase-8-start-and-specification-audit.md) |
 
 ## 1. Principles
 
@@ -481,6 +481,12 @@ All three need the institution's finance staff (realm role `finance`; Cedar `rec
 | `GET /v1/admin/reconciliation/{id}` | 200 the batch and `differenceList[]`: `seq, kind, resolution (open, applied), line, intentId, intentReference, refundId, refundReference, providerRef, expected{amount, currency}, found{…}, outcome (applied, duplicate-payment)`. Never a card number. 404 another institution's batch, an unknown one, or an id that is not a UUID; 403 not finance staff |
 | `POST /v1/admin/reconciliation` | Recent sign-in. Body `{day}`: today or one of the last 90 days at the provider. 200 `{outcome: reconciled, batch}` (the report of the new batch). 400 a bad day; 401 step-up; 403 not finance staff; 502 the provider's file was refused (nothing written); 503 the provider gave no file (try later) |
 
+### 3.6 As built in week 6: payment alerts (P8-SEC4; §7.1)
+
+| Endpoint | Answers |
+|---|---|
+| `GET /v1/admin/payment-alerts?from=&to=` | The institution's finance staff (Cedar `payment-alerts:view`). 200 the alerts recorded on those days (YYYY-MM-DD; at most 92 days apart; default the last 31 days at the provider), newest first, at most 1000. Each: `id, rule, subject (person, institution), provider, window{start, end}, observed, threshold, thresholdProposed (true: PROPOSED pending Q8-8), createdAt, payments[]` (the latest 50 counted: `intentId, reference, caseId, state, startedAt`). Never the person. 400 bad days; 401 no token; 403 not finance staff (an officer, a supervisor, the institution's administrator, a citizen) |
+
 ## 4. The `PaymentProvider` port and its contract (P8-D2, A2, A3)
 
 ```ts
@@ -513,7 +519,10 @@ interface PaymentProvider {
   - a refund;
   - a settlement file matching the payments.
 - **Modes.** Production is refused unless the register entry is AUTHORIZED with an agreement reference, the cell flag
-  `integrations.production-adapters` is on and the tenant's activation is recorded (ADR-028).
+  `integrations.production-adapters` is on and the tenant's activation is recorded (ADR-028). As built (decision
+  P8-DEC1 (a)), `PAYMENTS_MODE` is `off` (the default) or `simulated`, and any other value stops the start-up. Since
+  week 6 `simulated` also stops it in a pilot or production cell (`paymentsMode` in the integrations module; self-review
+  finding S8-2, doc 03 §1): the simulated provider takes no money, so there it would mark fees paid that nobody paid.
 
 ### 4.1 Webhook ingestion as built (week 2; P8-A3, P8-SEC2, P8-SEC3, P8-T2)
 
@@ -522,7 +531,11 @@ interface PaymentProvider {
   refused at any step is counted (`civora_payment_webhooks_rejected_total{provider, reason}`) and nothing of it is kept.
 - **Metrics.** `civora_payment_webhooks_total{provider, outcome}` and `civora_payment_webhooks_rejected_total{provider, reason}`
   (`services/core/src/modules/payments/payments.metrics.ts`). The labels are fixed lists: the provider label is the
-  configured adapter's id, or `unknown` for any other path, never a value read from the request.
+  configured adapter's id, or `unknown` for any other path, never a value read from the request. Since week 6
+  (self-review finding S8-1, doc 03 §1), every label set of every payment count an alert reads (webhooks, rejections,
+  attempt checks, refund webhooks, refunds sent, reconciliation runs and differences) is there at 0 from the start of
+  an instance (`paymentMetrics.start`): `increase()` sees no rise in a series whose first sample is already 1, so before
+  the fix the first such event after each start raised no alert. A promtool case shows both.
 - **Alerts** (`infra/k8s/monitoring/civora-infrastructure-alerts.yaml`, group `civora-payments`; promtool tests in
   `tests/civora-payments-alerts.test.yaml`):
 
@@ -588,6 +601,43 @@ runs many payments of the same fees with concurrent clients and checks four thin
 - the provider's simulated ledger has charged each fee at most once;
 - every charge has an intent;
 - reconciliation finds no difference, or only the differences the test injected, each one named.
+
+### 5.1 As built in week 6 (P8-AC1, P8-T2; `services/core/src/modules/payments/payments.chaos.test.ts`)
+
+SIMULATED provider only (P8-DEC1 (a)), synthetic data. The test runs the real application as the least-privilege
+database role; no money moves and no provider is contacted.
+
+- **A run.** Each seed opens 24 cases (8 for each of 3 citizens) at a new institution, then runs 16 rounds. In a round
+  every case does one thing, chosen at random, at the same moment as the others:
+  - two to four payment requests at once, with a shared new `Idempotency-Key`, keys used before, or new keys;
+    sometimes after a provider timeout was set up (before or after the provider records the payment), or with a status
+    check or cancellation that times out;
+  - the same request again, with the last key;
+  - paying or being declined on the provider's page (sometimes with a webhook that reports another amount);
+  - paying on an earlier attempt's page left open in another tab, or in every tab the case ever had, at once;
+  - CIVORA's clock passing an attempt's expiry while its page is open; the citizen coming back, starting again in a new
+    tab and paying in every tab, racing the new attempt;
+  - the provider delivering the webhooks it held back, in any order; reading the payment and the case's fees.
+
+  Each webhook is delivered at once, twice at once, later (out of order), never, altered (refused, then delivered), or
+  signed outside the time window (refused, then delivered). A 503 from a busy database is delivered again. One more
+  case has its webhook lost for good.
+- **What must hold at the end**, once the provider has delivered what it held back:
+  1. the provider's ledger charged each case's fee at most once, and only for intents of these cases;
+  2. CIVORA holds at most one success per case and fee, no second charge, and every success it holds was charged;
+  3. reconciliation (§6.1) of the days concerned lists exactly the charges whose webhook was lost or refused, each as
+     `charge-not-recorded`, applies them, and matches when run again;
+  4. every charge is then a success with one receipt for the fee's amount;
+  5. every answer of the API is one it documents; a 500 fails the run.
+- **It finds a double charge when one can happen.** With the step of §2.3 that closes the earlier page at the provider
+  before a new attempt starts removed from the built service, seeds 1 to 12, 23 and 37 all fail with a second charge.
+  With it, seeds 1 to 30 pass (58 s).
+- **In CI** seeds 11, 23 and 37 run (about 7 s) with the core's suite against PostgreSQL; `PAYMENTS_CHAOS_SEEDS` and
+  `PAYMENTS_CHAOS_ROUNDS` change the runs. A seed fixes each case's choices, but the interleaving of concurrent requests
+  depends on timing: a failure names the seed and prints what was done to the case concerned. The simulated gateway
+  gained `clearFaults()`, so that a fault no call met in one round does not carry into the next.
+- **Evidence, not acceptance.** Zero double charges is shown on the simulated provider only. Phase 8's acceptance waits
+  for the provider sandbox (P8-T1, F-01 to F-03) and the founder (P8-DEC1).
 
 ## 6. Reconciliation (P8-D4, AC2)
 
@@ -687,3 +737,128 @@ French and English; not yet read by native speakers (§2.4).
 - Chromium journey (`workspace.cjs`, nightly): a member given the finance role reconciles today after the citizens'
   payments and the week-4 refund. The file matches, and the list and report show it in the three languages, with
   axe-core on each page. An officer is refused, and a range of days in the wrong order is refused on the page.
+
+## 7. Fraud alerts (P8-SEC4, Q8-8)
+
+SIMULATED provider only (P8-DEC1 (a)), synthetic data. The thresholds are **PROPOSED DEFAULTS pending Q8-8**: they are
+not decided, and every alert says so. A fraud alert says that something may be wrong; it **blocks nothing** (§7.2).
+
+### 7.1 As built in week 6 (migration `1767571200000_payments-fraud-signals.sql`)
+
+- **Four rules.** For each provider, a check counts over a window that ends when it runs:
+
+  | Rule | What is counted | Per | Threshold (setting) | PROPOSED default |
+  |---|---|---|---|---|
+  | `attempts-per-person` | Payment attempts started | A person at one institution | `PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON` | 10 |
+  | `declines-per-person` | Attempts the provider declined in the window | A person at one institution | `PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON` | 5 |
+  | `attempts-per-institution` | Payment attempts started | An institution | `PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION` | 300 |
+  | `declines-per-institution` | Attempts the provider declined in the window | An institution | `PAYMENTS_FRAUD_MAX_DECLINES_PER_INSTITUTION` | 30 |
+
+  The window is `PAYMENTS_FRAUD_WINDOW_SECONDS` (PROPOSED default 3600, from 300 to 86400); each threshold is from 1 to
+  100000. A count *above* its threshold is a signal; a count equal to it is not. A person is counted at each
+  institution apart: a signal never tells one institution what the person did at another.
+- **The check.** A timer in every instance of the core (`PAYMENTS_FRAUD_CHECK_SECONDS`, default 300, from 60 to 3600)
+  calls `payments.fraud_check` for the system; a person's or an institution's transaction is refused (42501). An
+  advisory lock per provider makes two instances that check at once record a signal once: the second waits, then
+  finds it.
+- **One signal per rule and subject per window.** While a count stays above its threshold, the next signal comes once
+  the last one's window has passed: with the default window, at most one an hour for a person or an institution.
+- **What a signal keeps.** `payments.fraud_signal` holds the rule, the institution, the person (for a per-person rule),
+  the window, the count, the threshold it went above and when it was recorded. `payments.fraud_signal_payment` holds
+  the attempts it counted, the latest 50, each with its reference, case, state at that moment and start. Both are
+  append-only, for their owner too (a trigger refuses UPDATE, DELETE and TRUNCATE), and the down migration refuses while
+  signals exist.
+- **Who reads it.** The institution's finance staff (realm role `finance`), through Cedar `WP5-finance-payment-alerts`
+  (action `payment-alerts:view` on the institution's `PaymentLedger`) and the forbid `FWP3` (never another
+  institution's ledger, for reconciliation and payment alerts alike). Row-level security shows a signal only once the
+  API has authorised the caller for that ledger (`app.payments_ledger`), as for reconciliation (§6.1). Officers,
+  supervisors and the institution's administrator are refused (403).
+- **The API.** `GET /v1/admin/payment-alerts?from=YYYY-MM-DD&to=YYYY-MM-DD` returns the alerts recorded on those days in
+  the provider's time zone (at most 92 days apart; by default the last 31), newest first, at most 1000. Each gives its
+  rule, its subject (`person` or `institution`), the provider, the window, the count and the threshold,
+  `thresholdProposed: true`, when it was recorded, and its attempts by intent id, reference, case, state and start.
+  **Never the person**: no identifier, name or e-mail address of the payer is in the answer. A day that does not
+  exist, or a range in the wrong order or too long, is refused (400).
+- **Metrics and logs.** `civora_payment_fraud_signals_total{provider, rule}` counts the signals. Each rule starts at 0
+  when the check starts, so that `increase()` sees the first signal.
+  `civora_payment_fraud_last_check_timestamp_seconds{provider}` is when the instance last finished a check; it is
+  absent while the check is off. No person, reference or amount is a label. Each signal is logged as a warning with its
+  id, rule, count, threshold (PROPOSED), window and institution, never the person. A failed check is logged as
+  `fraud check failed`, with the error's name only.
+
+### 7.2 The thresholds: PROPOSED defaults (Q8-8)
+
+- **Placeholders, not chosen from data.** The window and the four thresholds are engineering placeholders: no
+  institution's payment volumes exist yet. They are set far above what one citizen paying a few fees does in an hour
+  (10 attempts, 5 declines), and to catch card testing at a pilot-sized institution (300 attempts, 30 declines). The
+  founder decides them with the first institution (Q8-8). Until then each is labelled PROPOSED in the code, the API
+  (`thresholdProposed`), the alert rules and the Workspace.
+- **One set per cell.** The thresholds are settings of the core, so every institution of a cell has the same ones.
+  Institutions of different sizes may need different thresholds. Per-institution settings are not built; Q8-8's
+  answer decides whether they are needed.
+- **Per card reference is not built.** Q8-8 names three kinds of threshold. This one needs a reference to the card (a
+  fingerprint or token from the provider) with each attempt. CIVORA never sees card data (P8-SEC1), and only a real
+  provider's interface can give such a reference (F-01 to F-03). Until then, screening per card is the provider's own.
+- **No blocking.** A signal holds or refuses no payment. Blocking a citizen's payment on an undecided threshold could
+  refuse a public service to someone who did nothing wrong. Blocking would need decided thresholds (Q8-8) and the
+  provider's own screening (F-01 to F-03), and it is not built.
+
+### 7.3 Runbook: a fraud alert (alerts `civora-payments`, `infra/k8s/monitoring/civora-infrastructure-alerts.yaml`)
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| `CivoraPaymentFraudSignalPerson` (ticket) | A payer went above `attempts-per-person` or `declines-per-person` in the window | Tell the institution's finance staff: they see the alert and its payments in the Workspace (Payment alerts). A few attempts at one fee with few declines: a citizen retrying after errors, so check the provider's status and the webhook alerts (`CivoraPaymentWebhook…`). Many attempts or declines: possibly someone testing cards through the account. The page shows each attempt's order reference at the provider (CIVORA's intent id, by which the provider knows it: §6.1), and finance staff send those to the provider's fraud team. Neither the alert nor the page names the payer |
+| `CivoraPaymentFraudSignalInstitution` (page) | Payments to one institution went above `attempts-per-institution` or `declines-per-institution` | Card testing at scale, or the provider declining most payments. Tell the institution's finance staff at once. Declines of many payments at the usual pace point at the provider: check its status and the webhook alerts. A burst of attempts or declines in a few minutes (the page shows when each started) points at card testing: finance staff send the order references to the provider's fraud team at once. Abuse through CIVORA is a security incident: notify as in [Phase 2 doc 07 §7.8](../phase-2/07-security-and-privacy-architecture.md) |
+| `CivoraPaymentFraudCheckStale` (ticket) | No instance of the core has finished a fraud check for 30 minutes | Attempts and declines are not being compared with the thresholds. Look for `fraud check failed` in the core's logs (the database, the lock), and check `PAYMENTS_FRAUD_CHECK_SECONDS` (0 is refused outside dev and test: §7.4) |
+
+All three alerts say that the thresholds are PROPOSED (Q8-8). The alerts are per provider and rule only. They say what
+to look at; who is concerned is only in the Workspace, for those allowed to see it.
+
+### 7.4 Checked at start-up
+
+When payments are on, the core refuses to start with:
+- a window or a threshold out of range, or not a whole number;
+- `PAYMENTS_FRAUD_CHECK_SECONDS` other than 0 or 60 to 3600;
+- `PAYMENTS_FRAUD_CHECK_SECONDS=0` (the check off) outside dev and test (`CIVORA_ENV` staging, pilot or prod). Wherever
+  payments are taken the check runs, because `CivoraPaymentFraudCheckStale` can only see a check that has started.
+
+### 7.5 The Workspace's payment alerts page (week 6)
+
+`/{lang}/workspace/payment-alerts` lists the institution's alerts recorded in a range of days (the last 31 by
+default), newest first. Each row shows when the alert was recorded, the rule and whether it concerns a person or the
+institution, the window, and the count with the threshold it went above (labelled PROPOSED). A closed section lists
+the payments counted, by reference, start, state and order reference at the provider. The page says that the provider
+is simulated and the thresholds proposed, and what to do for each kind of alert (send the order references to the
+provider's fraud team). Staff who are not finance staff are told that the alerts are for
+finance staff. A range in the wrong order or longer than 92 days is refused on the page. Arabic (right to left),
+French and English; not yet read by native speakers (§2.4).
+
+### 7.6 Tests (P8-SEC4)
+
+- `fraud.db.test.ts` (10 tests, against PostgreSQL):
+  - attempts per person above the threshold give one signal with the attempts counted, and at the threshold none;
+  - a signal keeps the latest 50;
+  - a person is counted at each institution apart;
+  - declines per person and per institution count the attempts the provider declined in the window, and nothing else;
+  - one signal per rule and subject per window, and the next once the window has passed;
+  - two instances checking at once record a signal once;
+  - the check is for the system, and its input is checked;
+  - the row-level security matrix: finance staff after authorisation, nobody else, and nobody writes;
+  - signals are append-only for their owner;
+  - the down migration refuses while signals exist.
+- `payments.e2e.test.ts` (2 tests). The check records an alert once a window, and the metrics count it from 0; finance
+  staff read it with its attempts, never the person. Only the institution's finance staff read its alerts: an officer,
+  a supervisor, the administrator, a citizen and the payer are refused, and another institution's finance staff see none
+  of them. Days and ranges are checked.
+- `payments.config.test.ts`: the defaults and ranges, and 0 refused outside dev and test.
+- Cedar (`packages/policies`): WP5 grants payment alerts and nothing else. FWP3 holds back a mistaken broad permit, and
+  without WP5 nobody sees alerts.
+- Alert rules (`infra/k8s/monitoring/tests/civora-payments-alerts.test.yaml`, promtool). Each alert fires and stops as
+  signals enter and leave the 15-minute window. A payer's signal opens a ticket and never pages; an institution's pages.
+  One instance's stopped check does not alert while another instance still checks.
+- Web: `lib/payment-alerts.test.ts` (6 tests). It reads the core's answers defensively, refuses a card-number shape as
+  a reference, keeps the PROPOSED label unless the core says otherwise, and checks the three catalogues.
+- Chromium journey (`workspace.cjs`, nightly). For the run, the check runs every 60 s and the institution's attempts
+  threshold is 1, so the journey's own payments make one alert. The finance member sees it with its payments by
+  reference and order reference, and the PROPOSED and simulated notices, in the three languages, with axe-core on each
+  page. An officer is refused, no citizen's e-mail address is on the page, and a bad range is refused on the page.
