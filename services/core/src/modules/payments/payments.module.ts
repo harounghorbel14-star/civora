@@ -76,12 +76,16 @@ export function reconciliationReadyAfterSeconds(value: string | undefined): numb
 }
 
 /**
- * Week 6 (P8-SEC4; docs/phase-8/01 §7): how often the fraud check runs (PAYMENTS_FRAUD_CHECK_SECONDS, 60 to 3600; 0 turns
- * it off; default 300).
+ * Week 6 (P8-SEC4; docs/phase-8/01 §7): how often the fraud check runs (PAYMENTS_FRAUD_CHECK_SECONDS, 60 to 3600; default
+ * 300). 0 turns it off, in dev and test only: wherever payments are taken the check runs, and its staleness alert can only
+ * see a check that has started.
  */
-export function fraudCheckSeconds(value: string | undefined): number {
+export function fraudCheckSeconds(value: string | undefined, environment: AppConfig['environment']): number {
   const n = value === undefined || value === '' ? 300 : Number(value);
   if (!Number.isInteger(n) || (n !== 0 && (n < 60 || n > 3600))) throw new Error('PAYMENTS_FRAUD_CHECK_SECONDS must be 0 (off) or a whole number from 60 to 3600');
+  if (n === 0 && environment !== 'dev' && environment !== 'test') {
+    throw new Error(`PAYMENTS_FRAUD_CHECK_SECONDS=0 (off) is for dev and test only (here ${environment}): the fraud check runs wherever payments are taken`);
+  }
   return n;
 }
 
@@ -162,7 +166,8 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
   private fraudTimer: NodeJS.Timeout | null = null;
   private checkingFraud = false;
 
-  constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
+  constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig) {}
 
   /**
    * Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id.
@@ -190,7 +195,7 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
       this.reconciliationTimer.unref();
       setTimeout(round, 5000).unref();
     }
-    const fraudEvery = fraudCheckSeconds(process.env.PAYMENTS_FRAUD_CHECK_SECONDS);
+    const fraudEvery = fraudCheckSeconds(process.env.PAYMENTS_FRAUD_CHECK_SECONDS, this.cfg.environment);
     const limits = fraudLimits(process.env);
     if (fraudEvery > 0) {
       payments.fraudCheckStarted();

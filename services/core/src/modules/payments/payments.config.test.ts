@@ -57,13 +57,19 @@ describe('payments configuration (Phase 8)', () => {
     assert.notEqual(settlementDigest([l, l]), settlementDigest([l]));
   });
 
-  it('week 6: the fraud check runs every 300 s by default (0 turns it off), and its window and thresholds are PROPOSED defaults (Q8-8)', () => {
-    assert.equal(fraudCheckSeconds(undefined), 300);
-    assert.equal(fraudCheckSeconds(''), 300);
-    assert.equal(fraudCheckSeconds('0'), 0);
-    assert.equal(fraudCheckSeconds('60'), 60);
-    assert.equal(fraudCheckSeconds('3600'), 3600);
-    for (const v of ['59', '3601', '-1', '1.5', 'x']) assert.throws(() => fraudCheckSeconds(v), /PAYMENTS_FRAUD_CHECK_SECONDS/, v);
+  it('week 6: the fraud check runs every 300 s by default (0 turns it off in dev and test only), and its window and thresholds are PROPOSED defaults (Q8-8)', () => {
+    for (const env of ['dev', 'test', 'staging', 'pilot', 'prod'] as const) {
+      assert.equal(fraudCheckSeconds(undefined, env), 300);
+      assert.equal(fraudCheckSeconds('', env), 300);
+      assert.equal(fraudCheckSeconds('60', env), 60);
+      assert.equal(fraudCheckSeconds('3600', env), 3600);
+      for (const v of ['59', '3601', '-1', '1.5', 'x']) assert.throws(() => fraudCheckSeconds(v, env), /PAYMENTS_FRAUD_CHECK_SECONDS/, `${env} ${v}`);
+    }
+    assert.equal(fraudCheckSeconds('0', 'dev'), 0);
+    assert.equal(fraudCheckSeconds('0', 'test'), 0);
+    for (const env of ['staging', 'pilot', 'prod'] as const) {
+      assert.throws(() => fraudCheckSeconds('0', env), new RegExp(`PAYMENTS_FRAUD_CHECK_SECONDS=0 \\(off\\) is for dev and test only \\(here ${env}\\)`), env);
+    }
     assert.deepEqual(fraudLimits({}), { window: 3600, 'attempts-per-person': 10, 'declines-per-person': 5, 'attempts-per-institution': 300,
       'declines-per-institution': 30 });
     assert.deepEqual(fraudLimits({}), { ...PROPOSED_FRAUD_LIMITS });
