@@ -127,6 +127,44 @@ app_alive() {
   return 1
 }
 wait_steady() { for _ in $(seq 1 60); do l=$(current_leader); [ -n "$l" ] && [ -n "$(sync_on "$l")" ] && return 0; sleep 2; done; return 1; }
+timeline_of() { cluster_on "$1" | q "print(next((str(x.get('timeline','')) for x in m if x['name']=='$2'),''))" || true; }
+# Every id the client saw acknowledged (file 1, the client's log) is stored (file 2, the ids on a node).
+acked_all_stored() { python3 - "$1" "$2" <<'PY'
+import sys
+acked = {l.split()[2] for l in open(sys.argv[1]) if l.startswith('ok ') and len(l.split()) == 3}
+stored = {l.strip() for l in open(sys.argv[2]) if l.strip()}
+missing = acked - stored
+print(f'acknowledged={len(acked)} stored={len(stored)} missing={len(missing)}'
+      + (f'; first missing: {sorted(missing, key=int)[:5]}' if missing else ''))
+sys.exit(1 if missing or not acked else 0)
+PY
+}
+# Explains a crash test that did not end as expected (R45): the cluster view, the timeline history, the DCS keys,
+# and the Patroni and etcd logs of every node since the leader was frozen, without PostgreSQL's connection lines.
+crash_diagnostics() {
+  local since="$1" n k
+  echo "       diagnostics: cluster as seen from $S2"
+  cluster_on "$S2" 2>&1 | sed 's/^/         /'
+  echo "       diagnostics: timeline history"
+  docker exec "$S2" timeout 20 patronictl -c /etc/patroni/config.yml history civora-test 2>&1 | sed 's/^/         /'
+  for k in leader sync status; do
+    echo "       diagnostics: DCS key $k"
+    docker exec -e ETCDCTL_API=3 "$S2" timeout 10 etcdctl --endpoints="https://${ip[$S2]}:2379" \
+      --cacert=/etc/civora/tls/ca.crt --cert=/etc/civora/tls/node.crt --key=/etc/civora/tls/node.key \
+      get -w fields "/civora/civora-test/$k" 2>&1 | grep -E '"(Key|Value|Lease|CreateRevision|ModRevision)"' \
+      | sed 's/^/         /'
+  done
+  for n in $dbs; do
+    echo "       diagnostics: Patroni and PostgreSQL log on $n since the freeze (connection lines left out)"
+    docker exec "$n" journalctl -u patroni --since "@$since" --no-pager -o short-precise 2>&1 \
+      | grep -vE 'connection (received|authenticated|authorized)|disconnection: ' | tail -120 | sed 's/^/         /'
+  done
+  for n in $dbs tn-t-bk1; do
+    docker exec "$n" systemctl is-active --quiet etcd 2>/dev/null || continue
+    echo "       diagnostics: etcd log on $n since the freeze"
+    docker exec "$n" journalctl -u etcd --since "@$since" --no-pager -o short-precise 2>&1 | tail -60 | sed 's/^/         /'
+  done
+}
 
 echo "Checks:"
 expect_roles=$([[ "$db_nodes" == 3 ]] && echo '["leader","replica","sync_standby"]' || echo '["leader","sync_standby"]')
@@ -236,6 +274,7 @@ LOOP
   sleep 5
 fi
 psql_on "$L2" "insert into drill_marker select g, 'before-crash' from generate_series(1201,1300) g" >/dev/null
+tl_before=$(timeline_of "$S2" "$L2")
 t1=$(date +%s)
 docker pause "$L2" >/dev/null
 check "crash: synchronous standby ($S2) takes over from the frozen leader ($L2)" \
@@ -250,34 +289,41 @@ if [[ "$app_path" == 1 ]]; then
   docker exec tn-t-bk1 cat /tmp/avail.log > "$work/avail.log"
   psql_on "$S2" "select id from public.avail" civora_core > "$work/avail-ids.txt"
   check "no acknowledged write lost through the crash (every id the client saw committed is on the new primary)" \
-    "python3 - $work/avail.log $work/avail-ids.txt <<'PY'
-import sys
-acked = {l.split()[2] for l in open(sys.argv[1]) if l.startswith('ok ') and len(l.split()) == 3}
-stored = {l.strip() for l in open(sys.argv[2]) if l.strip()}
-missing = acked - stored
-print(f'acknowledged={len(acked)} stored={len(stored)} missing={len(missing)}')
-sys.exit(1 if missing or not acked else 0)
-PY"
+    "acked_all_stored $work/avail.log $work/avail-ids.txt"
   gap_s=$(python3 -c "import sys
 t=[float(l.split()[1]) for l in open('$work/avail.log') if l.startswith('ok ')]
 print(f'{max(b-a for a,b in zip(t,t[1:])):.1f}')")
   fails=$(grep -c '^fail ' "$work/avail.log" || true)
 fi
+tl_takeover=$(timeline_of "$S2" "$S2")
 docker unpause "$L2" >/dev/null
+fail_before=$fail; fail=0
 check "crash: frozen node rejoins as streaming standby (pg_rewind)" \
   "for i in \$(seq 1 90); do [ \"\$(state_of $S2 $L2)\" = streaming ] && exit 0; sleep 2; done; exit 1"
-# On failure, say why (nightly run 18 saw this step fail once with no detail): cluster view and the node's Patroni log.
-if [ "$(state_of "$S2" "$L2")" != streaming ]; then
-  echo "       diagnostics: cluster as seen from $S2"
-  cluster_on "$S2" 2>&1 | sed 's/^/         /'
-  echo "       diagnostics: last Patroni log lines on $L2"
-  docker exec "$L2" journalctl -u patroni -n 60 --no-pager 2>&1 | sed 's/^/         /'
+# R45: the frozen former leader must not take the leadership back on its old timeline. If it did, the node that
+# took over would be rewound onto that timeline and the writes it acknowledged meanwhile would be gone.
+check "crash: after $L2 returns, $S2 is still the leader, on the new timeline (before the crash ${tl_before:-?}, after the takeover ${tl_takeover:-?})" \
+  "test \"\$(current_leader)\" = $S2 && test -n \"$tl_before\" && test \"\$(timeline_of $S2 $S2)\" -gt \"$tl_before\""
+echo "       timeline history (patronictl history, runbook §5): $(docker exec "$S2" timeout 20 patronictl -c /etc/patroni/config.yml history -f json civora-test 2>/dev/null | tr -d '\n' | cut -c1-600)"
+if [[ "$app_path" == 1 ]]; then
+  now_leader=$(current_leader)
+  psql_on "${now_leader:-$S2}" "select id from public.avail" civora_core > "$work/avail-ids-after.txt" 2>/dev/null || true
+  check "no acknowledged write lost after $L2 returns (every id the client saw committed is on the leader now, ${now_leader:-none})" \
+    "acked_all_stored $work/avail.log $work/avail-ids-after.txt"
 fi
+# On failure, say why (the rejoin failed in nightly run 18 and on 14 Dec 2026, R45).
+[[ "$fail" == 1 ]] && crash_diagnostics "$t1"
+fail=$(( fail_before | fail ))
 [[ "$app_path" == 1 ]] && check "civora-core survived the crash failover (same process; database up through pg-router)" "app_alive"
 
-# Rebuild a standby from the leader (runbook §5, when pg_rewind cannot repair a node).
-check "reinit (patronictl): $L2 rebuilt from the leader and streaming again" \
-  "docker exec $S2 timeout 120 patronictl -c /etc/patroni/config.yml reinit civora-test $L2 --force --wait >/dev/null && for i in \$(seq 1 60); do [ \"\$(state_of $S2 $L2)\" = streaming ] && exit 0; sleep 2; done; exit 1"
+# Rebuild a standby from the leader (runbook §5, when pg_rewind cannot repair a node). Not when the former leader is the
+# leader again (R45): the runbook says not to reinit then, and that state is itself a failure.
+if [[ "$(current_leader)" == "$L2" ]]; then
+  echo "  FAIL reinit (patronictl) not run: $L2 is the leader again, and runbook §5 says not to reinit then (R45)"; fail=1
+else
+  check "reinit (patronictl): $L2 rebuilt from the leader and streaming again" \
+    "docker exec $S2 timeout 120 patronictl -c /etc/patroni/config.yml reinit civora-test $L2 --force --wait >/dev/null && for i in \$(seq 1 60); do [ \"\$(state_of $S2 $L2)\" = streaming ] && exit 0; sleep 2; done; exit 1"
+fi
 
 # 3-node topology: with one standby down, automatic failover must remain available (the other standby is designated).
 if [[ "$db_nodes" == 3 ]]; then
