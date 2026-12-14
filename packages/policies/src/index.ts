@@ -138,6 +138,23 @@ export class PolicyEngine {
       input.requestedBy);
   }
 
+  /**
+   * May this staff member read their institution's reconciliation with the provider, or run it again for a day (Phase 8
+   * week 5, P8-D4)? The facts as the token and iam hold them now: the staff member's institution and actor kinds (finance
+   * is a realm role); the institution whose ledger it is.
+   */
+  reconciliationDecision(input: { action: ReconciliationAction; staff: StaffFacts; tenant: string }): Decision {
+    if (!RECONCILIATION_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const s = input.staff;
+    const entities: EntityJson[] = [...new Set([s.tenant, input.tenant])].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
+      tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
+    }, parents: [] });
+    const id = `ledger-${input.tenant}`;
+    entities.push({ uid: { type: 'PaymentLedger', id }, attrs: { tenant: ref('Tenant', input.tenant) }, parents: [] });
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type: 'PaymentLedger', id }, context: { assigneeIsMember: false }, entities });
+  }
+
   /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
   private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures' | 'CasePayment', r: { id: string; tenant: string; office: string; officeTenant: string },
     requestedBy?: string): Decision {
@@ -171,6 +188,9 @@ export const FIGURES_ACTIONS = ['figures:view', 'figures:workload'] as const;
 export type FiguresAction = typeof FIGURES_ACTIONS[number];
 export const PAYMENT_ACTIONS = ['payment:view', 'payment:refund', 'payment:refund-approve'] as const;
 export type PaymentAction = typeof PAYMENT_ACTIONS[number];
+/** Week 5 (P8-D4): the institution's reconciliation with the provider. */
+export const RECONCILIATION_ACTIONS = ['reconciliation:view', 'reconciliation:run'] as const;
+export type ReconciliationAction = typeof RECONCILIATION_ACTIONS[number];
 
 // ---- Health (Phase 7, Tier T0). Loaded only by the health-bridge: PolicyEngine.loadHealth(). ----
 

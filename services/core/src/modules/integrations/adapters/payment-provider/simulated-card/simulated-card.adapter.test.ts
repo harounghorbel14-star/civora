@@ -73,7 +73,7 @@ describe('PaymentProvider contract: SIMULATED card gateway (register F-01, class
       payableUntil: new Date(Date.now() + 1_500_000) };
     gateway.failNextCreate('timeout-before-record');
     await assert.rejects(provider.createPayment(o));
-    assert.equal(gateway.settlement(new Date().toISOString().slice(0, 10)).length, 0);
+    assert.equal(gateway.settlement(new Date().toISOString().slice(0, 10), 'SIMULATED-MERCHANT').length, 0);
     assert.ok((await provider.createPayment(o)).providerRef);
   });
 

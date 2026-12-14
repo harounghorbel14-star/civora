@@ -8,7 +8,9 @@ import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
-import { PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
+import { PAYMENT_PROVIDER, type PaymentProvider, type SettlementLine } from '../integrations/public-api';
+import type { Payments } from './payments.service';
+import { PAYMENTS } from './tokens';
 
 /**
  * Phase 8 week 1, end to end: paying a case fee through the API (P8-API1, P8-API2) on the real application, as the
@@ -26,7 +28,7 @@ const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: 
 const FEE = 'SYNTHETIC-FEE';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-describe('payments API, end to end (Phase 8 weeks 1 to 4)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -89,8 +91,13 @@ describe('payments API, end to end (Phase 8 weeks 1 to 4)', { skip: !adminUrl &&
     t.supervisor2 = await sign('pay-supervisor-2', { staff: { tenant, roles: ['supervisor'] } });
     t.south = await sign('pay-south-officer', { staff: { tenant, roles: ['case-handler'] } });
     t.officerB = await sign('pay-officer-b', { staff: { tenant: tenantB, roles: ['case-handler'] } });
+    // Week 5 (P8-D4): the institution's finance staff (a realm role), another institution's, and a citizen of their own.
+    t.finance = await sign('pay-finance', { staff: { tenant, roles: ['finance'] } });
+    t.financeStale = await sign('pay-finance', { staff: { tenant, roles: ['finance'] }, authTime: now() - 3600 });
+    t.financeB = await sign('pay-finance-b', { staff: { tenant: tenantB, roles: ['finance'] } });
+    t.recon = await sign('pay-citizen-6');
     // People exist in iam once they have called /v1/me (as in the cases and appointments tests).
-    for (const k of ['citizen', 'other', 'payer', 'buyer', 'buyer2', 'officer', 'admin', 'supervisor', 'supervisor2', 'south', 'officerB']) {
+    for (const k of ['citizen', 'other', 'payer', 'buyer', 'buyer2', 'officer', 'admin', 'supervisor', 'supervisor2', 'south', 'officerB', 'finance', 'financeB', 'recon']) {
       const me = await fetch(`${base}/v1/me`, { headers: { authorization: `Bearer ${t[k]}` } });
       assert.equal(me.status, 200);
       person[k] = ((await me.json()) as { id: string }).id;
@@ -823,5 +830,118 @@ describe('payments API, end to end (Phase 8 weeks 1 to 4)', { skip: !adminUrl &&
     assert.match(told.text, /TND\s1\.000/);
     const events = (await inbox(t.payer!, 'fr')).items.filter((i) => i.about.id === p.id).map((i) => i.event).sort();
     assert.deepEqual(events, ['payment.refund-succeeded', 'payment.succeeded']);
+  });
+
+  // --- Week 5 (P8-D4, P8-API4, P8-T3): reconciliation with the provider's settlement ---
+  type Batch = { id: string; settlementDate: string; state: string; source: string; current: boolean; differences: number; openDifferences: number;
+    lineCount: number; simulated: boolean; requestedBy: string | null; payments: { expected: number; found: number }; refunds: { expected: number; found: number };
+    differenceList?: { kind: string; resolution: string; intentId: string | null; intentReference: string | null; outcome: string | null;
+      expected: { amount: number } | null; found: { amount: number } | null }[] };
+  const today = () => new Date().toISOString().slice(0, 10);
+  const run = (token: string | undefined, day: unknown) => call('/v1/admin/reconciliation', token, { method: 'POST', body: { day } });
+  const settlementEdit = (edit: ((lines: SettlementLine[]) => SettlementLine[]) | null) => {
+    (gateway() as unknown as { settlementEdit: typeof edit }).settlementEdit = edit;
+  };
+
+  it('week 5 (P8-D4): finance staff reconcile a day: what the provider charged without telling CIVORA is applied; what is wrong is listed for a person', async () => {
+    // Paid on the provider's page; its webhook never reaches CIVORA.
+    const caseId = await newCase(t.recon);
+    const lost = await pay(t.recon!, { caseId, feeCode: FEE }, randomUUID());
+    gateway().complete(refOf(lost.body.id), 'approve');
+    assert.equal(await stateOf(lost.body.id, t.recon), 'pending');
+    const first = await run(t.finance, today());
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.outcome, 'reconciled');
+    const b1 = first.body.batch as Batch;
+    assert.deepEqual([b1.settlementDate, b1.source, b1.current, b1.simulated, b1.requestedBy], [today(), 'staff', true, true, person.finance]);
+    const applied = b1.differenceList!.find((d) => d.intentId === lost.body.id)!;
+    assert.deepEqual([applied.kind, applied.resolution, applied.outcome, applied.intentReference], ['charge-not-recorded', 'applied', 'applied', lost.body.reference]);
+    assert.equal(b1.payments.found, b1.lineCount - b1.refunds.found);
+    // CIVORA's record holds the provider's word: paid, with its receipt; the payer sees it paid.
+    const got = await call(`/v1/payment-intents/${lost.body.id}`, t.recon);
+    assert.equal(got.body.state, 'succeeded');
+    assert.ok(got.body.receiptId);
+    assert.ok((got.body.events as { kind: string; source: string }[]).some((e) => e.kind === 'succeeded' && e.source === 'reconciliation'));
+
+    // A wrong file (the provider's mistake, injected): a charge missing, another for a different amount. Listed open; nothing moves.
+    const p = await paidCase('recon');
+    const q = await paidCase('recon');
+    settlementEdit((lines) => lines.filter((l) => l.intentId !== p.id).map((l) => (l.intentId === q.id && l.kind === 'payment' ? { ...l, amount: l.amount + 500 } : l)));
+    try {
+      const second = await run(t.finance, today());
+      assert.equal(second.status, 200, JSON.stringify(second.body));
+      const b2 = second.body.batch as Batch;
+      const mine = b2.differenceList!.filter((d) => d.intentId === p.id || d.intentId === q.id).map((d) => [d.intentId, d.kind, d.resolution, d.expected?.amount ?? null,
+        d.found?.amount ?? null]);
+      assert.deepEqual(mine, [[q.id, 'charge-amount-differs', 'open', 2500, 3000], [p.id, 'charge-without-line', 'open', 2500, null]]);
+      assert.ok(b2.openDifferences >= 2);
+      assert.equal(await stateOf(p.id, t.recon), 'succeeded');
+      assert.equal(await stateOf(q.id, t.recon), 'succeeded');
+      // The list: both batches of the day, the newer one current.
+      const list = await call('/v1/admin/reconciliation', t.finance);
+      assert.equal(list.status, 200);
+      const day = (list.body as Batch[]).filter((x) => x.settlementDate === today());
+      assert.deepEqual(day.slice(0, 2).map((x) => [x.id, x.current]), [[b2.id, true], [b1.id, false]]);
+      const report = await call(`/v1/admin/reconciliation/${b1.id}`, t.finance);
+      assert.deepEqual([report.status, report.body.current, report.body.id], [200, false, b1.id]);
+    } finally {
+      settlementEdit(null);
+    }
+    // The provider's true file: the day matches again.
+    const third = await run(t.finance, today());
+    assert.equal((third.body.batch as Batch).state, 'matched', JSON.stringify((third.body.batch as Batch).differenceList));
+  });
+
+  it('week 5 (P8-API4): only the institution\'s finance staff (Cedar), with a recent sign-in to run; days checked; a provider without a file → 503, a refused file → 502', async () => {
+    const mineId = ((await call('/v1/admin/reconciliation', t.finance)).body as Batch[])[0]!.id;
+    for (const k of ['officer', 'supervisor', 'admin', 'citizen']) {
+      assert.equal((await call('/v1/admin/reconciliation', t[k])).status, 403, k);
+      assert.equal((await call(`/v1/admin/reconciliation/${mineId}`, t[k])).status, 403, k);
+      assert.equal((await run(t[k], today())).status, 403, k);
+    }
+    assert.equal((await call('/v1/admin/reconciliation')).status, 401);
+    // Another institution's finance staff: their own (empty) ledger; this one's batch is not found.
+    assert.deepEqual((await call('/v1/admin/reconciliation', t.financeB)).body, []);
+    assert.equal((await call(`/v1/admin/reconciliation/${mineId}`, t.financeB)).status, 404);
+    assert.equal((await call('/v1/admin/reconciliation/not-a-uuid', t.finance)).status, 404);
+    // Running needs a recent sign-in.
+    const stale = await run(t.financeStale, today());
+    assert.equal(stale.status, 401);
+    assert.match(stale.headers.get('www-authenticate') ?? '', /insufficient_user_authentication/);
+    const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    for (const d of ['2026-13-01', '2026-02-30', 'yesterday', 20261212, null, new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10), ago(91)]) {
+      assert.equal((await run(t.finance, d)).status, 400, String(d));
+    }
+    assert.equal((await call('/v1/admin/reconciliation?from=2026-01-01&to=2026-12-31', t.finance)).status, 400, 'more than 92 days');
+    assert.equal((await call('/v1/admin/reconciliation?from=x', t.finance)).status, 400);
+    // Days that do not exist: refused, never taken for others (2026-02-30 is not 2026-03-02) nor a server error.
+    for (const q of ['to=2026-13-01', 'from=2026-12-32&to=2027-01-05', 'from=2026-02-30&to=2026-03-05', 'to=2026-00-10']) {
+      assert.equal((await call(`/v1/admin/reconciliation?${q}`, t.finance)).status, 400, q);
+    }
+    const empty = await run(t.finance, ago(90));
+    assert.deepEqual([empty.status, (empty.body.batch as Batch).state], [200, 'matched']);
+    // The provider gives no file: nothing is written, try later.
+    settlementEdit(() => { throw new Error('the provider is down'); });
+    try {
+      const down = await run(t.finance, today());
+      assert.equal(down.status, 503);
+      assert.ok(down.headers.get('retry-after'));
+      // A file the database refuses (a card number's shape where a reference goes): 502, nothing reconciled.
+      settlementEdit((lines) => lines.map((l, i) => (i === 0 ? { ...l, providerRef: '4111111111111111' } : l)));
+      assert.equal((await run(t.finance, today())).status, 502);
+    } finally {
+      settlementEdit(null);
+    }
+  });
+
+  it('week 5 (P8-D4): the schedule reconciles each ended day of an institution once', async () => {
+    const payments = app.get<Payments>(PAYMENTS, { strict: false });
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    assert.equal(await payments.reconcileDue(0, tomorrow), 1);
+    assert.equal(await payments.reconcileDue(0, tomorrow), 0);
+    // Not before the day has ended (and its file is complete): today is not reconciled by the schedule today.
+    assert.equal(await payments.reconcileDue(0, new Date()), 0);
+    const scheduled = ((await call('/v1/admin/reconciliation', t.finance)).body as Batch[]).filter((x) => x.source === 'schedule');
+    assert.deepEqual(scheduled.map((x) => [x.settlementDate, x.current, x.requestedBy]), [[today(), true, null]]);
   });
 });

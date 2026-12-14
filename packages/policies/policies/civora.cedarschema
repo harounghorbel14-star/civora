@@ -87,3 +87,10 @@ action "payment:refund"
   appliesTo { principal: [Officer], resource: [CasePayment], context: WorkspaceContext };
 action "payment:refund-approve"
   appliesTo { principal: [Officer], resource: [CasePayment], context: RefundContext };
+
+// Week 5 (P8-D4, P8-API4): the institution's reconciliation with the provider (its settlement files, the differences).
+// A PaymentLedger stands for one institution's payments as a whole, not a case's: its finance staff read it.
+entity PaymentLedger = { tenant: Tenant };
+
+action "reconciliation:view", "reconciliation:run"
+  appliesTo { principal: [Officer], resource: [PaymentLedger], context: WorkspaceContext };

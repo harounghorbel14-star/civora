@@ -125,3 +125,18 @@ when { principal.actors.contains("supervisor") && principal.supervises.contains(
 @id("FWP2-refund-four-eyes")
 forbid (principal is Officer, action == Action::"payment:refund-approve", resource is CasePayment)
 when { context.requestedBy == principal };
+
+// ---- Reconciliation (Phase 8 week 5, P8-D4, P8-API4; docs/phase-8/01 §6): the institution's payments as a whole,
+// matched with the provider's settlement. For the institution's finance staff (realm role `finance`), whatever office
+// they belong to: the ledger is the institution's, not an office's. The database checks the institution again (policy
+// batch_visible_to_finance, migration 1767398400000). ----
+
+// WP4: finance staff read their institution's reconciliation, and run it again for a day.
+@id("WP4-finance-reconciliation")
+permit (principal is Officer, action in [Action::"reconciliation:view", Action::"reconciliation:run"], resource is PaymentLedger)
+when { principal.actors.contains("finance") };
+
+// FWP3: nothing crosses institutions.
+@id("FWP3-reconciliation-tenant-isolation")
+forbid (principal is Officer, action, resource is PaymentLedger)
+when { principal.tenant != resource.tenant };

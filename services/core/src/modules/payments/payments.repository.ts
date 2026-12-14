@@ -73,6 +73,35 @@ export interface ProviderRefundEvent {
 /** An approved refund the system has to send to the provider. */
 export interface RefundToSend { refundId: string; intentId: string; provider: string; providerRef: string; amount: number; currency: string }
 
+/** Week 5 (P8-D4, migration 1767398400000): the kinds of difference between a settlement file and CIVORA's record. */
+export const DIFFERENCE_KINDS = ['charge-without-intent', 'charge-not-recorded', 'charge-amount-differs', 'charge-without-line', 'refund-without-record',
+  'refund-not-recorded', 'refund-amount-differs', 'refund-without-line', 'line-repeated'] as const;
+export type DifferenceKind = typeof DIFFERENCE_KINDS[number];
+/** One settlement file of one institution and one day, as the adapter gave it, to reconcile (for the system). */
+export interface ReconcileInput {
+  tenantId: string; provider: string; mode: string; day: string; timeZone: string; currency: string; lines: unknown[]; digest: string;
+  source: 'schedule' | 'staff'; requestedBy: string | null;
+}
+/** What reconciling a file did. `kinds`: how many differences of each kind, by resolution (`<kind>:<open|applied>`). */
+export interface ReconcileResult {
+  batchId: string; outcome: 'reconciled' | 'already-done'; state: 'matched' | 'differences'; differences: number; openDifferences: number;
+  kinds: Record<string, number>; cancelled: string[];
+}
+/** A reconciliation batch as the institution's finance staff read it. `current`: the latest batch of its day. */
+export interface BatchRow {
+  id: string; provider: string; mode: string; settlementDate: string; timeZone: string; currency: string; fileDigest: string; lineCount: number;
+  paymentsExpected: number; paymentsExpectedAmount: number; paymentsFound: number; paymentsFoundAmount: number;
+  refundsExpected: number; refundsExpectedAmount: number; refundsFound: number; refundsFoundAmount: number;
+  differenceCount: number; openCount: number; state: 'matched' | 'differences'; source: 'schedule' | 'staff'; requestedBy: string | null;
+  createdAt: Date; current: boolean;
+}
+/** A difference, by intent, refund and provider reference (never by card). */
+export interface DifferenceRow {
+  seq: number; kind: DifferenceKind; resolution: 'open' | 'applied'; lineSeq: number | null; intentId: string | null; intentReference: string | null;
+  refundId: string | null; refundReference: string | null; providerRef: string | null; expectedAmount: number | null; expectedCurrency: string | null;
+  foundAmount: number | null; foundCurrency: string | null; outcome: 'applied' | 'duplicate-payment' | null;
+}
+
 /** What applying a provider's event did (migration 1766793600000). */
 export type WebhookOutcome = 'applied' | 'duplicate-payment' | 'no-change' | 'amount-mismatch' | 'duplicate-event' | 'unknown-intent';
 /** What applying the provider's answer about an attempt did (migration 1766880000000, apply_provider_status). */
@@ -110,6 +139,19 @@ const RECEIPT_COLUMNS = `r.id, r.tenant_id as "tenantId", r.number::integer as n
   r.case_id as "caseId", r.case_type as "caseType", r.fee_code as "feeCode", r.amount::integer as amount, r.currency, r.provider, r.mode,
   r.second_charge as "secondCharge", r.moved_at as "movedAt", r.issued_at as "issuedAt"`;
 
+const BATCH_COLUMNS = `b.id, b.provider, b.mode, b.settlement_date::text as "settlementDate", b.time_zone as "timeZone", b.currency,
+  b.file_digest as "fileDigest", b.line_count as "lineCount", b.payments_expected as "paymentsExpected",
+  b.payments_expected_amount::integer as "paymentsExpectedAmount", b.payments_found as "paymentsFound",
+  b.payments_found_amount::integer as "paymentsFoundAmount", b.refunds_expected as "refundsExpected", b.refunds_expected_amount::integer as "refundsExpectedAmount",
+  b.refunds_found as "refundsFound", b.refunds_found_amount::integer as "refundsFoundAmount", b.difference_count as "differenceCount",
+  b.open_count as "openCount", b.state, b.source, b.requested_by as "requestedBy", b.created_at as "createdAt"`;
+/** Is a batch the latest of its day (the current one)? The same order as payments.listed_on_another_day. */
+const BATCH_CURRENT = `not exists (select 1 from payments.reconciliation_batch c where c.tenant_id = b.tenant_id and c.provider = b.provider
+  and c.settlement_date = b.settlement_date and (c.created_at, c.id) > (b.created_at, b.id)) as current`;
+const DIFFERENCE_COLUMNS = `d.seq, d.kind, d.resolution, d.line_seq as "lineSeq", d.intent_id as "intentId", d.intent_reference as "intentReference",
+  d.refund_id as "refundId", d.refund_reference as "refundReference", d.provider_ref as "providerRef", d.expected_amount::integer as "expectedAmount",
+  d.expected_currency as "expectedCurrency", d.found_amount::integer as "foundAmount", d.found_currency as "foundCurrency", d.outcome`;
+
 /**
  * The payments schema, as the least-privilege application role. Every call runs in one transaction with the caller's
  * person and tenant set for that transaction only; row-level security and the SECURITY DEFINER functions decide with
@@ -118,13 +160,16 @@ const RECEIPT_COLUMNS = `r.id, r.tenant_id as "tenantId", r.number::integer as n
 export class PaymentsRepository {
   constructor(private readonly pool: Pool) {}
 
-  /** `authorisedCase`: for staff, the one case whose payments the API has authorised (Cedar) for this transaction. */
-  private async as<T>(caller: Caller, fn: (c: PoolClient) => Promise<T>, authorisedCase = ''): Promise<T> {
+  /**
+   * `authorisedCase`: for staff, the one case whose payments the API has authorised (Cedar) for this transaction.
+   * `authorisedLedger` (week 5): the institution whose reconciliation the API has authorised its finance staff to read.
+   */
+  private async as<T>(caller: Caller, fn: (c: PoolClient) => Promise<T>, authorisedCase = '', authorisedLedger = ''): Promise<T> {
     const c = await this.pool.connect();
     try {
       await c.query('begin');
-      await c.query("select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.payments_case', $3, true)",
-        [caller.personId, caller.tenantId ?? '', authorisedCase]);
+      await c.query(`select set_config('app.person_id', $1, true), set_config('app.tenant_id', $2, true), set_config('app.payments_case', $3, true),
+        set_config('app.payments_ledger', $4, true)`, [caller.personId, caller.tenantId ?? '', authorisedCase, authorisedLedger]);
       const out = await fn(c);
       await c.query('commit');
       return out;
@@ -323,12 +368,56 @@ export class PaymentsRepository {
     }
   }
 
+  /**
+   * P8-D4 (week 5). Reconciles one settlement file with CIVORA's record, for the system (migration 1767398400000). What
+   * the provider's word settles is applied in the same transaction; the rest is listed for a person.
+   */
+  reconcile(r: ReconcileInput): Promise<ReconcileResult> {
+    return this.system(async (c) => {
+      const x = (await c.query<{ batch: string; outcome: ReconcileResult['outcome']; state: ReconcileResult['state']; differences: number;
+        open_differences: number; kinds: Record<string, number> | null; cancelled: string[] | null }>(
+        'select batch, outcome, state, differences, open_differences, kinds, cancelled from payments.reconcile($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [r.tenantId, r.provider, r.mode, r.day, r.timeZone, r.currency, JSON.stringify(r.lines), r.digest, r.source, r.requestedBy])).rows[0]!;
+      return { batchId: x.batch, outcome: x.outcome, state: x.state, differences: x.differences, openDifferences: x.open_differences,
+        kinds: x.kinds ?? {}, cancelled: x.cancelled ?? [] };
+    });
+  }
+
+  /** The institutions whose day the schedule has not reconciled with this provider yet (for the system). */
+  reconciliationDue(provider: string, day: string, timeZone: string): Promise<string[]> {
+    return this.system(async (c) => (await c.query<{ tenant_id: string }>('select tenant_id from payments.reconciliation_due($1, $2, $3)',
+      [provider, day, timeZone])).rows.map((x) => x.tenant_id));
+  }
+
+  /**
+   * The institution's reconciliation batches of the days from `from` to `to` (YYYY-MM-DD), newest day first, as its
+   * finance staff read them once the API has authorised them (Cedar reconciliation:view; row-level security).
+   */
+  batches(caller: Caller, authorisedLedger: string, from: string, to: string, limit: number): Promise<BatchRow[]> {
+    return this.as(caller, async (c) => (await c.query<BatchRow>(
+      `select ${BATCH_COLUMNS}, ${BATCH_CURRENT} from payments.reconciliation_batch b
+        where b.settlement_date between $1::date and $2::date order by b.settlement_date desc, b.created_at desc, b.id desc limit $3`,
+      [from, to, limit])).rows, '', authorisedLedger);
+  }
+
+  /** One batch and its differences, as above; null when there is none the caller may read. */
+  batch(caller: Caller, authorisedLedger: string, id: string): Promise<{ batch: BatchRow; differences: DifferenceRow[] } | null> {
+    return this.as(caller, async (c) => {
+      const batch = (await c.query<BatchRow>(`select ${BATCH_COLUMNS}, ${BATCH_CURRENT} from payments.reconciliation_batch b where b.id = $1`, [id])).rows[0];
+      if (!batch) return null;
+      const differences = (await c.query<DifferenceRow>(
+        `select ${DIFFERENCE_COLUMNS} from payments.reconciliation_difference d where d.batch_id = $1 order by d.seq limit 5000`, [id])).rows;
+      return { batch, differences };
+    }, '', authorisedLedger);
+  }
+
   /** One transaction with no person and no tenant: the provider, or the system. */
   private async system<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
     try {
       await c.query('begin');
-      await c.query("select set_config('app.person_id', '', true), set_config('app.tenant_id', '', true), set_config('app.payments_case', '', true)");
+      await c.query(`select set_config('app.person_id', '', true), set_config('app.tenant_id', '', true), set_config('app.payments_case', '', true),
+        set_config('app.payments_ledger', '', true)`);
       const out = await fn(c);
       await c.query('commit');
       return out;

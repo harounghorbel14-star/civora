@@ -1,5 +1,5 @@
-import { Counter } from '@prometheus-io/client';
-import type { CheckOutcome, RefundWebhookOutcome, WebhookOutcome } from './payments.repository';
+import { Counter, Gauge } from '@prometheus-io/client';
+import type { CheckOutcome, DifferenceKind, RefundWebhookOutcome, WebhookOutcome } from './payments.repository';
 
 /**
  * Payment webhook and attempt-check metrics (Phase 8 week 2; docs/phase-8/01 §4.1; alerts in infra/k8s/monitoring/civora-infrastructure-alerts.yaml,
@@ -52,4 +52,38 @@ export const webhookMetrics = {
   accepted(provider: string, outcome: WebhookOutcome): void { webhooks.inc({ provider, outcome }); },
   rejected(provider: string, reason: WebhookRejection): void { rejected.inc({ provider, reason }); },
   checked(provider: string, outcome: CheckOutcome | 'unavailable'): void { checks.inc({ provider, outcome }); },
+};
+
+/**
+ * Week 5 (P8-D4, P8-O3): reconciliation with the provider's settlement. A run of one institution's day, by who started it
+ * and how it ended (matched, differences, already-done, failed: the file was refused; unavailable: the provider gave no
+ * file); the differences found, by kind and by whether reconciliation applied them or left them for a person (open);
+ * and when the schedule last finished a round. No institution, reference or amount in a label.
+ */
+export type ReconciliationRunOutcome = 'matched' | 'differences' | 'already-done' | 'failed' | 'unavailable';
+const reconciliationRuns = new Counter<'provider' | 'source' | 'outcome'>({
+  name: 'civora_payment_reconciliation_runs_total',
+  help: 'Reconciliations of one institution\'s day with the provider\'s settlement, by source (schedule, staff) and outcome (matched, differences, already-done, failed, unavailable)',
+  labelNames: ['provider', 'source', 'outcome'],
+});
+const reconciliationDifferences = new Counter<'provider' | 'kind' | 'resolution'>({
+  name: 'civora_payment_reconciliation_differences_total',
+  help: 'Differences between the provider\'s settlement and CIVORA\'s record, by kind and resolution (applied by reconciliation, or open for a person)',
+  labelNames: ['provider', 'kind', 'resolution'],
+});
+const reconciliationRound = new Gauge<'provider'>({
+  name: 'civora_payment_reconciliation_last_round_timestamp_seconds',
+  help: 'When the reconciliation schedule last finished a round (Unix seconds); absent while the schedule is off',
+  labelNames: ['provider'],
+});
+
+export const reconciliationMetrics = {
+  run(provider: string, source: 'schedule' | 'staff', outcome: ReconciliationRunOutcome, kinds: Record<string, number> = {}): void {
+    reconciliationRuns.inc({ provider, source, outcome });
+    for (const [k, n] of Object.entries(kinds)) {
+      const [kind, resolution] = k.split(':') as [DifferenceKind, 'open' | 'applied'];
+      if (n > 0) reconciliationDifferences.inc({ provider, kind, resolution }, n);
+    }
+  },
+  round(provider: string, at: Date): void { reconciliationRound.set({ provider }, Math.floor(at.getTime() / 1000)); },
 };

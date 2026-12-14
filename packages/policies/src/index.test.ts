@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, type PaymentAction, PolicyEngine, type ServiceCaseAction } from './index';
+import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, type PaymentAction, PolicyEngine, type ReconciliationAction, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -284,6 +284,39 @@ describe('Cedar policies (ADR-006)', () => {
     const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP2-refund-four-eyes"\)[\s\S]*?\};/, '') });
     assert.equal(weak.paymentDecision({ action: 'payment:refund-approve', staff: staff.supervisor, case: kase, requestedBy: 'p-sup' }).allowed, true,
       'the control flips without FWP2');
+  });
+
+  it('reconciliation (Phase 8 week 5, P8-D4): the institution\'s finance staff only; nothing across institutions', () => {
+    const T = 'tenant-a';
+    const staff = {
+      finance: { id: 'p-fin', tenant: T, memberOf: [], supervises: [], actors: ['finance'] },
+      financeOfficer: { id: 'p-fin-2', tenant: T, memberOf: ['office-north'], supervises: [], actors: ['officer', 'finance'] },
+      supervisor: { id: 'p-sup', tenant: T, memberOf: ['office-north'], supervises: ['office-north'], actors: ['officer', 'supervisor'] },
+      officer: { id: 'p-off', tenant: T, memberOf: ['office-north'], supervises: [], actors: ['officer'] },
+      none: { id: 'p-none', tenant: T, memberOf: [], supervises: [], actors: [] },
+      otherTenant: { id: 'p-fin-b', tenant: 'tenant-b', memberOf: [], supervises: [], actors: ['finance'] },
+    };
+    for (const action of ['reconciliation:view', 'reconciliation:run'] as const) {
+      const ask = (who: keyof typeof staff, tenant = T) => engine.reconciliationDecision({ action, staff: staff[who], tenant });
+      assert.equal(ask('finance').allowed, true, `${action}: finance`);
+      assert.deepEqual(ask('finance').errors, []);
+      assert.equal(ask('financeOfficer').allowed, true, `${action}: finance, whatever their office`);
+      for (const who of ['supervisor', 'officer', 'none', 'otherTenant'] as const) assert.equal(ask(who).allowed, false, `${action}: ${who}`);
+      assert.equal(ask('finance', 'tenant-b').allowed, false, `${action}: another institution's ledger`);
+    }
+    assert.equal(engine.reconciliationDecision({ action: 'reconciliation:delete' as ReconciliationAction, staff: staff.finance, tenant: T }).allowed, false,
+      'unknown action');
+    // Negative control: a mistaken broad permit is held back by FWP3; without FWP3 the control flips.
+    const all = ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const mistaken = '\npermit (principal is Officer, action == Action::"reconciliation:view", resource is PaymentLedger);';
+    const guarded = PolicyEngine.load(undefined, { policies: all + mistaken });
+    assert.equal(guarded.reconciliationDecision({ action: 'reconciliation:view', staff: staff.otherTenant, tenant: T }).allowed, false, 'FWP3 holds');
+    const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FWP3-reconciliation-tenant-isolation"\)[\s\S]*?\};/, '') + mistaken });
+    assert.equal(weak.reconciliationDecision({ action: 'reconciliation:view', staff: staff.otherTenant, tenant: T }).allowed, true,
+      'the control flips without FWP3');
+    // The case-level payment rules do not reach the ledger, nor the ledger rule a case's payments.
+    const kase = { id: 'c1', tenant: T, office: 'office-north', officeTenant: T };
+    assert.equal(engine.paymentDecision({ action: 'payment:view', staff: staff.finance, case: kase }).allowed, false, 'finance alone sees no case');
   });
 
   it('health rules (Phase 7, P7-T2, P7-C4): 32 decisions on consent, resource type, emergency dataset, licence, role, write, export and mandate', () => {

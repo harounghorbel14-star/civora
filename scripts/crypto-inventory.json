@@ -23,7 +23,7 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",

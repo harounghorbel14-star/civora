@@ -25,6 +25,8 @@ export class SimulatedCardProvider implements PaymentProvider {
   readonly mode: AdapterMode;
   readonly simulated = true;
   readonly webhookHeaders: readonly string[] = [SIM_SIGNATURE_HEADER];
+  /** The simulated gateway's days are UTC days. */
+  readonly settlementTimeZone = 'UTC';
 
   constructor(
     private readonly gateway: SimulatedCardGateway,
@@ -69,9 +71,10 @@ export class SimulatedCardProvider implements PaymentProvider {
     });
   }
 
-  async settlement(day: string): Promise<SettlementLine[]> {
+  async settlement(day: string, merchant: string): Promise<SettlementLine[]> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('a settlement day is YYYY-MM-DD');
-    return this.call(`settlement-${day}`, 'settlement', async () => this.gateway.settlement(day));
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(merchant)) throw new Error('a merchant reference');
+    return this.call(`settlement-${day}`, 'settlement', async () => this.gateway.settlement(day, merchant));
   }
 
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | undefined>, now: Date): WebhookEvent {

@@ -146,10 +146,13 @@ export function paymentProviderContract(make: () => ContractHarness): void {
     const refundId = randomUUID();
     await h.provider.refund({ providerRef: pb.providerRef, amount: 200, currency: TND, refundId, correlationId: randomUUID() });
     const today = h.now().toISOString().slice(0, 10);
-    const lines = (await h.provider.settlement(today)).filter((l) => ([a.intentId, b.intentId, c.intentId] as string[]).includes(l.intentId));
+    const lines = (await h.provider.settlement(today, 'SIMULATED-MERCHANT')).filter((l) => ([a.intentId, b.intentId, c.intentId] as string[]).includes(l.intentId));
     const key = (l: { intentId: string; kind: string; amount: number }) => `${l.intentId}:${l.kind}:${l.amount}`;
     assert.deepEqual(lines.map(key).sort(), [`${a.intentId}:payment:2500`, `${b.intentId}:payment:1200`, `${b.intentId}:refund:200`].sort());
     assert.ok(lines.every((l) => l.currency === TND && l.settledOn === today));
+    // Week 5: a merchant's file lists only its own payments.
+    assert.deepEqual((await h.provider.settlement(today, 'ANOTHER-MERCHANT')).filter((l) => ([a.intentId, b.intentId] as string[]).includes(l.intentId)), []);
+    assert.ok(typeof h.provider.settlementTimeZone === 'string' && h.provider.settlementTimeZone.length > 0, 'the provider names its settlement time zone');
   });
 
   it('the provider\'s page refuses payment after the time CIVORA gave; nothing is charged, and the payment reads as expired', async () => {

@@ -4,9 +4,9 @@ import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
 import type { PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
 import { type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
-import { refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
-import { type Caller, type CheckOutcome, type IntentEventRow, type IntentRow, type NewIntent, PaymentsError, type PaymentsRepository, type ReceiptRow,
-  type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
+import { reconciliationMetrics, refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
+import { type BatchRow, type Caller, type CheckOutcome, type DifferenceRow, type IntentEventRow, type IntentRow, type NewIntent, PaymentsError,
+  type PaymentsRepository, type ReceiptRow, type ReconcileResult, type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEE_CODE = /^[A-Z][A-Z0-9-]{1,31}$/;
@@ -72,14 +72,20 @@ export interface IntentView {
 
 /** A member of an institution's staff, from the verified token and iam at this request (as in the cases module). */
 export interface StaffCaller extends Caller {
-  tenantId: string; tenantAdmin: boolean; actors: ('officer' | 'supervisor')[]; units: string[]; supervised: string[];
+  tenantId: string; tenantAdmin: boolean; actors: StaffActor[]; units: string[]; supervised: string[];
 }
+export type StaffActor = 'officer' | 'supervisor' | 'finance';
 
-/** The case roles of a staff token (the same mapping as the cases module). */
-export function staffActors(roles: readonly string[]): ('officer' | 'supervisor')[] {
-  const out: ('officer' | 'supervisor')[] = [];
+/**
+ * The roles of a staff token as actor kinds: the case roles (the same mapping as the cases module), and, from week 5,
+ * `finance`: the institution's finance staff, who read its reconciliation with the provider (P8-D4). Finance alone
+ * gives no access to cases or their payments.
+ */
+export function staffActors(roles: readonly string[]): StaffActor[] {
+  const out: StaffActor[] = [];
   if (roles.includes('case-handler') || roles.includes('officer')) out.push('officer');
   if (roles.includes('supervisor')) out.push('supervisor');
+  if (roles.includes('finance')) out.push('finance');
   return out;
 }
 
@@ -136,6 +142,68 @@ const PAYER_REFUND_STATES = new Set(['approved', 'pending', 'succeeded', 'failed
 const OPEN_REFUND = new Set(['awaiting-approval', 'approved', 'pending']);
 /** How many approved refunds one round sends to the provider. */
 const REFUND_SEND_BATCH = 20;
+
+/** Week 5 (P8-D4): how many days back staff may reconcile a day again, and the schedule reconciles days it missed. */
+export const RECONCILE_STAFF_DAYS = 90;
+export const RECONCILE_SCHEDULE_DAYS = 7;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists, as YYYY-MM-DD (not 2026-13-01, nor 2026-02-30, which Date.parse takes for 2026-03-02). */
+const isDay = (d: unknown): d is string => typeof d === 'string' && DAY.test(d) && !Number.isNaN(Date.parse(d)) && addDays(d, 0) === d;
+
+/** The day (YYYY-MM-DD) a time falls on in a time zone. */
+export function dayIn(timeZone: string, at: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
+  const get = (t: string): string => parts.find((p) => p.type === t)!.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+/** A calendar day `n` days after `day` (negative: before). */
+export function addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+/** When a day ends in a time zone (the next day's midnight there). */
+export function dayEnd(timeZone: string, day: string): Date {
+  const next = addDays(day, 1);
+  // The zone's offset at that moment, found from the UTC midnight of the next day and corrected once (no zone moves twice in a day).
+  const guess = Date.parse(`${next}T00:00:00Z`);
+  const offset = (at: number): number => {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+      minute: '2-digit', second: '2-digit' }).formatToParts(new Date(at));
+    const g = (t: string): number => Number(p.find((x) => x.type === t)!.value);
+    return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - at;
+  };
+  const first = guess - offset(guess);
+  return new Date(guess - offset(first));
+}
+
+/** P8-D4 (week 5). The canonical form of a settlement file, whose SHA-256 is kept with the batch. */
+export function settlementDigest(lines: readonly { providerRef: string; intentId: string; kind: string; refundId?: string; amount: number; currency: string;
+  settledOn: string }[]): string {
+  const canon = lines.map((l) => [l.kind, l.providerRef, l.intentId, l.refundId ?? '', l.amount, l.currency, l.settledOn].join('\t')).join('\n');
+  return createHash('sha256').update(canon).digest('hex');
+}
+
+/**
+ * P8-D4, P8-API4 (week 5). A reconciliation batch as the institution's finance staff see it: one settlement file of one
+ * day, what CIVORA expected and what the file held, and how many differences (open: for a person). `current`: the
+ * latest batch of its day. Simulated provider only (P8-DEC1 (a)).
+ */
+export interface ReconciliationBatchView {
+  id: string; provider: string; simulated: boolean; settlementDate: string; timeZone: string; currency: string; minorUnits: number;
+  state: 'matched' | 'differences'; source: 'schedule' | 'staff'; requestedBy: string | null; current: boolean; createdAt: string;
+  fileDigest: string; lineCount: number;
+  payments: { expected: number; expectedAmount: number; found: number; foundAmount: number };
+  refunds: { expected: number; expectedAmount: number; found: number; foundAmount: number };
+  differences: number; openDifferences: number;
+}
+/** A difference, by intent, refund and provider reference (never by card). */
+export interface ReconciliationDifferenceView {
+  seq: number; kind: DifferenceRow['kind']; resolution: 'open' | 'applied'; line: number | null; intentId: string | null; intentReference: string | null;
+  refundId: string | null; refundReference: string | null; providerRef: string | null;
+  expected: { amount: number; currency: string } | null; found: { amount: number; currency: string } | null; outcome: DifferenceRow['outcome'];
+}
+export interface ReconciliationReportView extends ReconciliationBatchView { differenceList: ReconciliationDifferenceView[] }
+/** What a run did: the batch, and whether it was new (`reconciled`) or the schedule's earlier one (`already-done`). */
+export interface ReconciliationRunView { outcome: 'reconciled' | 'already-done'; batch: ReconciliationReportView }
 
 /** What the webhook endpoint answers the provider. */
 export type WebhookAnswer = { accepted: true; outcome: WebhookOutcome | RefundWebhookOutcome } | { accepted: false; reason: WebhookRejection };
@@ -474,7 +542,8 @@ export class Payments {
   private async staffCase(staff: StaffCaller, caseId: string, action: 'payment:view' | 'payment:refund' | 'payment:refund-approve', requestedBy?: string) {
     const refs = this.cases();
     if (!refs) throw new PaymentsError('unavailable', 'cases are not available in this cell');
-    const kase = await refs.staffCase(staff, caseId);
+    // The cases module knows case roles only: finance is not one.
+    const kase = await refs.staffCase({ ...staff, actors: staff.actors.filter((a): a is 'officer' | 'supervisor' => a !== 'finance') }, caseId);
     if (!kase || !kase.officeId || !kase.officeTenantId) throw new PaymentsError('not-found', 'case not found');
     const facts = { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors };
     const c = { id: caseId, tenant: kase.tenantId, office: kase.officeId, officeTenant: kase.officeTenantId };
@@ -608,6 +677,140 @@ export class Payments {
       second_charge: r.secondCharge, money_moved_at: r.movedAt.toISOString(), receipt_issued_at: r.issuedAt.toISOString(),
       simulated: r.mode === 'simulated', prototype: true,
     };
+  }
+
+  private batchView(b: BatchRow): ReconciliationBatchView {
+    return {
+      id: b.id, provider: b.provider, simulated: b.mode === 'simulated', settlementDate: b.settlementDate, timeZone: b.timeZone, currency: b.currency,
+      minorUnits: this.pack.pack.currency.minorUnits, state: b.state, source: b.source, requestedBy: b.requestedBy, current: b.current,
+      createdAt: b.createdAt.toISOString(), fileDigest: b.fileDigest, lineCount: b.lineCount,
+      payments: { expected: b.paymentsExpected, expectedAmount: Number(b.paymentsExpectedAmount), found: b.paymentsFound, foundAmount: Number(b.paymentsFoundAmount) },
+      refunds: { expected: b.refundsExpected, expectedAmount: Number(b.refundsExpectedAmount), found: b.refundsFound, foundAmount: Number(b.refundsFoundAmount) },
+      differences: b.differenceCount, openDifferences: b.openCount,
+    };
+  }
+
+  private reportView(b: BatchRow, d: DifferenceRow[]): ReconciliationReportView {
+    return {
+      ...this.batchView(b),
+      differenceList: d.map((x) => ({
+        seq: x.seq, kind: x.kind, resolution: x.resolution, line: x.lineSeq, intentId: x.intentId, intentReference: x.intentReference, refundId: x.refundId,
+        refundReference: x.refundReference, providerRef: x.providerRef,
+        expected: x.expectedAmount !== null && x.expectedCurrency ? { amount: Number(x.expectedAmount), currency: x.expectedCurrency } : null,
+        found: x.foundAmount !== null && x.foundCurrency ? { amount: Number(x.foundAmount), currency: x.foundCurrency } : null, outcome: x.outcome,
+      })),
+    };
+  }
+
+  /**
+   * Week 5: the institution's finance staff, by Cedar (reconciliation:view or :run) on their own institution's ledger.
+   * Anyone else is refused (403): the ledger's existence is no secret, its content is.
+   */
+  private finance(staff: StaffCaller, action: 'reconciliation:view' | 'reconciliation:run'): void {
+    const facts = { id: staff.personId, tenant: staff.tenantId, memberOf: staff.units, supervises: staff.supervised, actors: staff.actors };
+    if (!this.policy.reconciliationDecision({ action, staff: facts, tenant: staff.tenantId }).allowed) {
+      throw new PaymentsError('forbidden', 'the institution\'s reconciliation is for its finance staff');
+    }
+  }
+
+  /**
+   * P8-D4 (week 5). Reconciles one institution's day: the provider's settlement file for the institution's merchant
+   * account and that day, matched with CIVORA's record (migration 1767398400000). The provider's word that was missing
+   * and agrees is applied (with its receipt and notifications, as after a webhook); the rest is listed for a person. A
+   * success that closed other attempts closes their pages at the provider too. The schedule reconciles a day once.
+   */
+  async reconcileDay(tenantId: string, day: string, source: 'schedule' | 'staff', requestedBy: string | null): Promise<ReconcileResult> {
+    const provider = this.provider.id;
+    let lines;
+    try {
+      lines = await this.provider.settlement(day, this.provider.merchant(tenantId));
+    } catch (e) {
+      reconciliationMetrics.run(provider, source, 'unavailable');
+      this.log.warn(`settlement of ${day} not given by provider ${provider}: ${e instanceof Error ? e.name : 'error'}`);
+      throw new PaymentsError('unavailable', 'the provider did not give its settlement; try again later');
+    }
+    let r: ReconcileResult;
+    try {
+      r = await this.repo.reconcile({ tenantId, provider, mode: this.provider.mode, day, timeZone: this.provider.settlementTimeZone,
+        currency: this.pack.pack.currency.code, lines, digest: settlementDigest(lines), source, requestedBy });
+    } catch (e) {
+      reconciliationMetrics.run(provider, source, 'failed');
+      // The day was checked before: what the database refuses is the provider's file (a line not of that day, a card
+      // number's shape, an amount that is not one). Nothing is written; alerted on (failed runs).
+      if (e instanceof PaymentsError && e.kind === 'invalid') {
+        this.log.error(`settlement of ${day} from provider ${provider} refused: ${e.message}`);
+        throw new PaymentsError('provider-refused', 'the provider\'s settlement file was refused; nothing was reconciled');
+      }
+      throw e;
+    }
+    reconciliationMetrics.run(provider, source, r.outcome === 'already-done' ? 'already-done' : r.state, r.outcome === 'reconciled' ? r.kinds : {});
+    await this.closeAtProvider(r.cancelled);
+    return r;
+  }
+
+  /**
+   * The schedule (the module's timer; PAYMENTS_RECONCILIATION_CHECK_SECONDS): every institution with payments at the
+   * provider, each day of the last RECONCILE_SCHEDULE_DAYS that ended at least `readyAfterSeconds` ago in the provider's
+   * time zone (its file is complete by then) and that the schedule has not reconciled. Returns the batches made.
+   */
+  async reconcileDue(readyAfterSeconds: number, now = new Date()): Promise<number> {
+    const tz = this.provider.settlementTimeZone;
+    const today = dayIn(tz, now);
+    let made = 0;
+    for (let back = RECONCILE_SCHEDULE_DAYS; back >= 1; back--) {
+      const day = addDays(today, -back);
+      if (dayEnd(tz, day).getTime() + readyAfterSeconds * 1000 > now.getTime()) continue;
+      for (const tenant of await this.repo.reconciliationDue(this.provider.id, day, tz)) {
+        try {
+          if ((await this.reconcileDay(tenant, day, 'schedule', null)).outcome === 'reconciled') made += 1;
+        } catch (e) {
+          this.log.warn(`reconciliation of ${day} not done: ${e instanceof Error ? e.name : 'error'}`);
+        }
+      }
+    }
+    reconciliationMetrics.round(this.provider.id, now);
+    return made;
+  }
+
+  /** P8-API4. The institution's reconciliation batches of a range of days (at most 92), newest day first (finance staff). */
+  async reconciliationBatches(staff: StaffCaller, q: { from?: unknown; to?: unknown }, now = new Date()): Promise<ReconciliationBatchView[]> {
+    this.finance(staff, 'reconciliation:view');
+    // Each day is checked before it is used: an impossible one (2026-13-01) would otherwise throw on the way (500).
+    const to = q.to === undefined ? dayIn(this.provider.settlementTimeZone, now) : q.to;
+    if (!isDay(to)) invalid('from and to: days as YYYY-MM-DD');
+    const from = q.from === undefined ? addDays(to as string, -30) : q.from;
+    if (!isDay(from)) invalid('from and to: days as YYYY-MM-DD');
+    const span = (Date.parse(to as string) - Date.parse(from as string)) / 86_400_000;
+    if (span < 0 || span > 92) invalid('from is on or before to, at most 92 days apart');
+    return (await this.repo.batches(staff, staff.tenantId, from as string, to as string, 1000)).map((b) => this.batchView(b));
+  }
+
+  /** P8-API4. One batch and its report of differences (finance staff); another institution's → not found. */
+  async reconciliationReport(staff: StaffCaller, id: string): Promise<ReconciliationReportView> {
+    this.finance(staff, 'reconciliation:view');
+    if (!UUID.test(id)) throw new PaymentsError('not-found', 'reconciliation not found');
+    const r = await this.repo.batch(staff, staff.tenantId, id.toLowerCase());
+    if (!r) throw new PaymentsError('not-found', 'reconciliation not found');
+    return this.reportView(r.batch, r.differences);
+  }
+
+  /**
+   * P8-API4. Finance staff reconcile a day again (Cedar reconciliation:run): after settling a difference with the
+   * provider, or for a day the schedule did not reach. A day that has ended at the provider, in the last
+   * RECONCILE_STAFF_DAYS days, or today so far. A new batch; the latest of a day is the current one.
+   */
+  async runReconciliation(staff: StaffCaller, body: { day?: unknown }, now = new Date()): Promise<ReconciliationRunView> {
+    this.finance(staff, 'reconciliation:run');
+    const { day } = body;
+    const today = dayIn(this.provider.settlementTimeZone, now);
+    if (!isDay(day)) invalid('day: a day as YYYY-MM-DD');
+    if ((day as string) > today || (day as string) < addDays(today, -RECONCILE_STAFF_DAYS)) {
+      invalid(`day: today or one of the last ${RECONCILE_STAFF_DAYS} days at the provider`);
+    }
+    const r = await this.reconcileDay(staff.tenantId, day as string, 'staff', staff.personId);
+    const report = await this.repo.batch(staff, staff.tenantId, r.batchId);
+    if (!report) throw new PaymentsError('not-found', 'reconciliation not found');
+    return { outcome: r.outcome, batch: this.reportView(report.batch, report.differences) };
   }
 
   /** The caller's payments, newest first. */
