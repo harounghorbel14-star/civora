@@ -41,7 +41,7 @@ flowchart LR
 |---|---|---|
 | `IdentityProvider` | Staff SSO brokering (Keycloak) | 3 |
 | `MessagingChannel` | SMS and e-mail notifications (TN gateways) | 3 |
-| `StatusFeed` | Case status to institution systems / webhooks | 6 |
+| `StatusFeed` | Case status to institution systems / webhooks. *Phase 9 (14 Dec 2026): the original specification (Phase 0 §19) uses `StatusFeed` for claim statuses **from** social funds **into** CIVORA, the inbound direction; see the Phase 9 start record §1.1, P9-A1* | 6; inbound: 9 |
 | `RegistryQuery` | Government registries via UXP (member's security server) | 12 |
 | `PaymentProvider` | Payment intents (licensed PSPs) | 8 |
 | `CredentialIssuer` | Credentials, e-signature (TunTrust) | 4 |
