@@ -140,11 +140,11 @@ export class PolicyEngine {
 
   /**
    * May this staff member read their institution's reconciliation with the provider, or run it again for a day (Phase 8
-   * week 5, P8-D4)? The facts as the token and iam hold them now: the staff member's institution and actor kinds (finance
-   * is a realm role); the institution whose ledger it is.
+   * week 5, P8-D4), or read its payment alerts (week 6, P8-SEC4)? The facts as the token and iam hold them now: the staff
+   * member's institution and actor kinds (finance is a realm role); the institution whose ledger it is.
    */
-  reconciliationDecision(input: { action: ReconciliationAction; staff: StaffFacts; tenant: string }): Decision {
-    if (!RECONCILIATION_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+  reconciliationDecision(input: { action: LedgerAction; staff: StaffFacts; tenant: string }): Decision {
+    if (!(LEDGER_ACTIONS as readonly string[]).includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
     const s = input.staff;
     const entities: EntityJson[] = [...new Set([s.tenant, input.tenant])].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
     entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
@@ -191,6 +191,12 @@ export type PaymentAction = typeof PAYMENT_ACTIONS[number];
 /** Week 5 (P8-D4): the institution's reconciliation with the provider. */
 export const RECONCILIATION_ACTIONS = ['reconciliation:view', 'reconciliation:run'] as const;
 export type ReconciliationAction = typeof RECONCILIATION_ACTIONS[number];
+/** Week 6 (P8-SEC4): the institution's payment alerts. */
+export const PAYMENT_ALERT_ACTIONS = ['payment-alerts:view'] as const;
+export type PaymentAlertAction = typeof PAYMENT_ALERT_ACTIONS[number];
+/** Everything done with an institution's payments as a whole (a PaymentLedger). */
+export const LEDGER_ACTIONS = [...RECONCILIATION_ACTIONS, ...PAYMENT_ALERT_ACTIONS] as const;
+export type LedgerAction = typeof LEDGER_ACTIONS[number];
 
 // ---- Health (Phase 7, Tier T0). Loaded only by the health-bridge: PolicyEngine.loadHealth(). ----
 
