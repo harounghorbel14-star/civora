@@ -219,3 +219,19 @@ tests:
         exp_alerts:
           - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-card }
             exp_annotations: { summary: "The fraud check for simulated-card in civora-tn has not finished for more than 30 minutes: payment attempts and declines are not being compared with the thresholds.", runbook: "docs/phase-8/01-payments-design.md §7" }
+
+  # Week 6 (self-review finding S8-1; docs/phase-8/03 §1): why the core starts each count an alert reads at 0
+  # (paymentMetrics.start). In civora-a the count first appears at 1, as it did before the fix when the first mismatch
+  # after a start was the series' first sample: increase() sees no rise and nothing pages. In civora-b it was there at
+  # 0 from the start: the same event pages.
+  - name: a count that first appears at 1 raises nothing; the same count started at 0 pages (S8-1)
+    interval: 1m
+    input_series:
+      - { series: 'civora_payment_webhooks_total{namespace="civora-a",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '_x10 1x40' }
+      - { series: 'civora_payment_webhooks_total{namespace="civora-b",pod="core-a",provider="simulated-card",outcome="amount-mismatch"}', values: '0x10 1x40' }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CivoraPaymentAmountMismatch
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-b, provider: simulated-card }
+            exp_annotations: { summary: "The payment provider simulated-card in civora-b reported an amount or currency other than the payment's (P8-SEC3): the payment was not marked paid. Investigate as possible fraud or a provider fault.", runbook: "docs/phase-8/01-payments-design.md §4.1" }

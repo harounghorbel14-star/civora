@@ -28,7 +28,7 @@ const INTAKE = { relationship: 'self', fullName: 'Synthetic Person', birthDate: 
 const FEE = 'SYNTHETIC-FEE';
 const INST = { ar: 'بلدية اصطناعية', fr: 'Commune synthétique', en: 'Synthetic municipality' };
 
-describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
+describe('payments API, end to end (Phase 8 weeks 1 to 6)', { skip: !adminUrl && 'TEST_DATABASE_URL not set' }, () => {
   let app: INestApplication;
   let base: string;
   let dbName: string;
@@ -191,6 +191,37 @@ describe('payments API, end to end (Phase 8 weeks 1 to 5)', { skip: !adminUrl &&
       await owner.end();
     }
   };
+
+  it('week 6 (self-review S8-1): each count a payment alert reads is there at 0 from the start, so that the alert sees the first event', async () => {
+    // The first test of the file: nothing has been paid, refunded or reconciled by a person yet. The schedule's first
+    // round (five seconds after the start) may have reconciled a day already: its runs are only required to be there.
+    const metrics = await (await fetch(`${base}/metrics`)).text();
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const series = (name: string, labels: Record<string, string>, value = '0') => assert.match(metrics,
+      new RegExp(`^${esc(`${name}{${Object.entries({ provider: 'simulated-card', ...labels }).map(([k, v]) => `${k}="${v}"`).join(',')}}`)} ${value}$`, 'm'),
+      `${name} ${JSON.stringify(labels)}`);
+    for (const outcome of ['applied', 'duplicate-payment', 'no-change', 'amount-mismatch', 'duplicate-event', 'unknown-intent']) {
+      series('civora_payment_webhooks_total', { outcome });
+    }
+    for (const reason of ['signature', 'stale', 'malformed', 'unsupported']) series('civora_payment_webhooks_rejected_total', { reason });
+    for (const outcome of ['applied', 'duplicate-payment', 'no-change', 'amount-mismatch', 'unknown-intent', 'unavailable']) {
+      series('civora_payment_attempt_checks_total', { outcome });
+    }
+    for (const outcome of ['applied', 'no-change', 'amount-mismatch', 'duplicate-event', 'unknown-refund']) {
+      series('civora_payment_refund_webhooks_total', { outcome });
+    }
+    for (const outcome of ['sent', 'refused', 'unavailable']) series('civora_payment_refunds_sent_total', { outcome });
+    for (const outcome of ['matched', 'differences', 'already-done', 'failed', 'unavailable']) {
+      series('civora_payment_reconciliation_runs_total', { source: 'staff', outcome });
+      series('civora_payment_reconciliation_runs_total', { source: 'schedule', outcome }, '\\d+');
+    }
+    for (const kind of ['charge-without-intent', 'charge-not-recorded', 'charge-amount-differs', 'charge-without-line', 'refund-without-record',
+      'refund-not-recorded', 'refund-amount-differs', 'refund-without-line', 'line-repeated']) {
+      for (const resolution of ['open', 'applied']) series('civora_payment_reconciliation_differences_total', { kind, resolution });
+    }
+    // Only the configured provider's: nothing for a provider that is not configured.
+    assert.doesNotMatch(metrics, /civora_payment_webhooks_total\{provider="unknown"/);
+  });
 
   it('a citizen pays a fee of their open case: the amount is the pack\'s fee, never the client\'s; the provider\'s page is returned', async () => {
     const caseId = await newCase();

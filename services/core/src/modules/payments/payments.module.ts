@@ -172,11 +172,13 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
   /**
    * Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id.
    * Week 5: the reconciliation schedule (one round at a time; several instances reconcile a day once, by the database).
-   * Week 6: the fraud check (one at a time; instances that check at once are serialised by the database).
+   * Week 6: the fraud check (one at a time; instances that check at once are serialised by the database), and every
+   * count an alert reads starts at 0 (self-review finding S8-1).
    */
   onApplicationBootstrap(): void {
     if (!this.payments) return;
     const payments = this.payments;
+    payments.started();
     this.timer = setInterval(() => {
       void payments.sendApprovedRefunds().catch((e: unknown) => this.log.warn(`refund sending round failed: ${e instanceof Error ? e.name : 'error'}`));
     }, refundRetrySeconds(process.env.PAYMENTS_REFUND_RETRY_SECONDS) * 1000);

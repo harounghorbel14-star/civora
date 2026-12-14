@@ -528,7 +528,11 @@ interface PaymentProvider {
   refused at any step is counted (`civora_payment_webhooks_rejected_total{provider, reason}`) and nothing of it is kept.
 - **Metrics.** `civora_payment_webhooks_total{provider, outcome}` and `civora_payment_webhooks_rejected_total{provider, reason}`
   (`services/core/src/modules/payments/payments.metrics.ts`). The labels are fixed lists: the provider label is the
-  configured adapter's id, or `unknown` for any other path, never a value read from the request.
+  configured adapter's id, or `unknown` for any other path, never a value read from the request. Since week 6
+  (self-review finding S8-1, doc 03 §1), every label set of every payment count an alert reads (webhooks, rejections,
+  attempt checks, refund webhooks, refunds sent, reconciliation runs and differences) is there at 0 from the start of
+  an instance (`paymentMetrics.start`): `increase()` sees no rise in a series whose first sample is already 1, so before
+  the fix the first such event after each start raised no alert. A promtool case shows both.
 - **Alerts** (`infra/k8s/monitoring/civora-infrastructure-alerts.yaml`, group `civora-payments`; promtool tests in
   `tests/civora-payments-alerts.test.yaml`):
 

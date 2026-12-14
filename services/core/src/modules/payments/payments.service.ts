@@ -4,7 +4,7 @@ import { feeOf, type Label, type LoadedPack } from '@civora/country-packs';
 import type { LedgerAction, PolicyEngine } from '@civora/policies';
 import type { CaseReferences } from '../cases/public-api';
 import { type PaymentProvider, PaymentProviderUnavailable, type ProviderPaymentStatus, PaymentRequestRejected, WebhookRejected } from '../integrations/public-api';
-import { fraudMetrics, reconciliationMetrics, refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
+import { fraudMetrics, paymentMetrics, reconciliationMetrics, refundMetrics, webhookMetrics, type WebhookRejection } from './payments.metrics';
 import { type BatchRow, type Caller, type CheckOutcome, type DifferenceRow, type FraudLimits, type FraudRule, type FraudSignalRow, type IntentEventRow,
   type IntentRow, type NewIntent, PaymentsError, type PaymentsRepository, type ReceiptRow, type ReconcileResult, type RefundRow, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
@@ -829,6 +829,14 @@ export class Payments {
     const report = await this.repo.batch(staff, staff.tenantId, r.batchId);
     if (!report) throw new PaymentsError('not-found', 'reconciliation not found');
     return { outcome: r.outcome, batch: this.reportView(report.batch, report.differences) };
+  }
+
+  /**
+   * Week 6 (self-review finding S8-1): payments are on in this instance. Each count an alert reads starts at 0 for the
+   * provider, so that the alerts see the first event after a start (docs/phase-8/03 §1).
+   */
+  started(): void {
+    paymentMetrics.start(this.provider.id);
   }
 
   /** P8-SEC4 (week 6). The fraud check is on: each rule's count starts at 0, so that the alerts see the first signal. */
