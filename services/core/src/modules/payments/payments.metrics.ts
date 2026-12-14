@@ -1,5 +1,5 @@
 import { Counter, Gauge } from '@prometheus-io/client';
-import type { CheckOutcome, DifferenceKind, RefundWebhookOutcome, WebhookOutcome } from './payments.repository';
+import { type CheckOutcome, type DifferenceKind, FRAUD_RULES, type FraudRule, type RefundWebhookOutcome, type WebhookOutcome } from './payments.repository';
 
 /**
  * Payment webhook and attempt-check metrics (Phase 8 week 2; docs/phase-8/01 §4.1; alerts in infra/k8s/monitoring/civora-infrastructure-alerts.yaml,
@@ -86,4 +86,27 @@ export const reconciliationMetrics = {
     }
   },
   round(provider: string, at: Date): void { reconciliationRound.set({ provider }, Math.floor(at.getTime() / 1000)); },
+};
+
+/**
+ * Week 6 (P8-SEC4; docs/phase-8/01 §7): the fraud signals the check recorded, by rule (payment attempts or declines above
+ * a threshold in a window, per person at an institution or per institution; thresholds PROPOSED pending Q8-8), and when
+ * the check last finished. Every rule's series starts at 0 when the check is turned on, so that the alerts' increase()
+ * sees the first signal. No institution, person, reference or amount in a label.
+ */
+const fraudSignals = new Counter<'provider' | 'rule'>({
+  name: 'civora_payment_fraud_signals_total',
+  help: 'Fraud signals recorded: payment attempts or declines above a threshold (PROPOSED pending Q8-8) in a window, by rule',
+  labelNames: ['provider', 'rule'],
+});
+const fraudCheck = new Gauge<'provider'>({
+  name: 'civora_payment_fraud_last_check_timestamp_seconds',
+  help: 'When the fraud check last finished (Unix seconds); absent while the check is off',
+  labelNames: ['provider'],
+});
+
+export const fraudMetrics = {
+  start(provider: string): void { for (const rule of FRAUD_RULES) fraudSignals.inc({ provider, rule }, 0); },
+  signal(provider: string, rule: FraudRule): void { fraudSignals.inc({ provider, rule }); },
+  checked(provider: string, at: Date): void { fraudCheck.set({ provider }, Math.floor(at.getTime() / 1000)); },
 };

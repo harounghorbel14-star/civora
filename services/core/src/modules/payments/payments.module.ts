@@ -11,7 +11,7 @@ import { IdentityAccessModule, POLICY_ENGINE, STEP_UP_MAX_AGE } from '../identit
 import { IntegrationsModule, PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/public-api';
 import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { PaymentsController } from './payments.controller';
-import { PaymentsRepository } from './payments.repository';
+import { type FraudLimits, PaymentsRepository } from './payments.repository';
 import { Payments } from './payments.service';
 import type { ReceiptClaims } from './receipt-claims';
 import { PAYMENT_OUTBOX, PAYMENTS, RECEIPT_CLAIMS } from './tokens';
@@ -75,6 +75,46 @@ export function reconciliationReadyAfterSeconds(value: string | undefined): numb
   return n;
 }
 
+/**
+ * Week 6 (P8-SEC4; docs/phase-8/01 §7): how often the fraud check runs (PAYMENTS_FRAUD_CHECK_SECONDS, 60 to 3600; 0 turns
+ * it off; default 300).
+ */
+export function fraudCheckSeconds(value: string | undefined): number {
+  const n = value === undefined || value === '' ? 300 : Number(value);
+  if (!Number.isInteger(n) || (n !== 0 && (n < 60 || n > 3600))) throw new Error('PAYMENTS_FRAUD_CHECK_SECONDS must be 0 (off) or a whole number from 60 to 3600');
+  return n;
+}
+
+/**
+ * Week 6 (P8-SEC4): the fraud check's window and thresholds. A count above a threshold in the window is a signal.
+ * PROPOSED DEFAULTS until the founder answers Q8-8 with the first institution (docs/phase-8/00 §8):
+ *   PAYMENTS_FRAUD_WINDOW_SECONDS                3600   (300 to 86400)
+ *   PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON         10   (each from 1 to 100000)
+ *   PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON          5
+ *   PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION   300
+ *   PAYMENTS_FRAUD_MAX_DECLINES_PER_INSTITUTION    30
+ * Per card reference is not built: CIVORA never sees card data (P8-SEC1); it needs a real provider's interface.
+ */
+export const PROPOSED_FRAUD_LIMITS: Readonly<FraudLimits> = Object.freeze({
+  window: 3600, 'attempts-per-person': 10, 'declines-per-person': 5, 'attempts-per-institution': 300, 'declines-per-institution': 30,
+});
+export function fraudLimits(env: Readonly<Record<string, string | undefined>>): FraudLimits {
+  const read = (name: string, fallback: number, min: number, max: number): number => {
+    const v = env[name];
+    if (v === undefined || v === '') return fallback;
+    if (!/^\d{1,6}$/.test(v) || Number(v) < min || Number(v) > max) throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+    return Number(v);
+  };
+  const p = PROPOSED_FRAUD_LIMITS;
+  return {
+    window: read('PAYMENTS_FRAUD_WINDOW_SECONDS', p.window, 300, 86_400),
+    'attempts-per-person': read('PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_PERSON', p['attempts-per-person'], 1, 100_000),
+    'declines-per-person': read('PAYMENTS_FRAUD_MAX_DECLINES_PER_PERSON', p['declines-per-person'], 1, 100_000),
+    'attempts-per-institution': read('PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION', p['attempts-per-institution'], 1, 100_000),
+    'declines-per-institution': read('PAYMENTS_FRAUD_MAX_DECLINES_PER_INSTITUTION', p['declines-per-institution'], 1, 100_000),
+  };
+}
+
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule],
   controllers: [PaymentsController, PaymentWebhooksController],
@@ -119,12 +159,15 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
   private timer: NodeJS.Timeout | null = null;
   private reconciliationTimer: NodeJS.Timeout | null = null;
   private reconciling = false;
+  private fraudTimer: NodeJS.Timeout | null = null;
+  private checkingFraud = false;
 
   constructor(@Inject(PAYMENTS) private readonly payments: Payments | null, @Inject(PAYMENT_OUTBOX) private readonly outbox: PgOutboxSource | null) {}
 
   /**
    * Approved refunds the provider did not take (no answer) are sent again; the provider makes one refund per refund id.
    * Week 5: the reconciliation schedule (one round at a time; several instances reconcile a day once, by the database).
+   * Week 6: the fraud check (one at a time; instances that check at once are serialised by the database).
    */
   onApplicationBootstrap(): void {
     if (!this.payments) return;
@@ -147,11 +190,27 @@ export class PaymentsModule implements OnApplicationBootstrap, OnApplicationShut
       this.reconciliationTimer.unref();
       setTimeout(round, 5000).unref();
     }
+    const fraudEvery = fraudCheckSeconds(process.env.PAYMENTS_FRAUD_CHECK_SECONDS);
+    const limits = fraudLimits(process.env);
+    if (fraudEvery > 0) {
+      payments.fraudCheckStarted();
+      const check = (): void => {
+        if (this.checkingFraud) return;
+        this.checkingFraud = true;
+        void payments.fraudCheck(limits)
+          .catch((e: unknown) => this.log.warn(`fraud check failed: ${e instanceof Error ? e.name : 'error'}`))
+          .finally(() => { this.checkingFraud = false; });
+      };
+      this.fraudTimer = setInterval(check, fraudEvery * 1000);
+      this.fraudTimer.unref();
+      setTimeout(check, 7000).unref();
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     if (this.reconciliationTimer) clearInterval(this.reconciliationTimer);
+    if (this.fraudTimer) clearInterval(this.fraudTimer);
     await this.payments?.close();
     await this.outbox?.close();
   }

@@ -2314,6 +2314,45 @@
         ]
       }
     },
+    "/v1/admin/payment-alerts": {
+      "get": {
+        "operationId": "PaymentsController_paymentAlerts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "example": "2026-11-13",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "example": "2026-12-13",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The institution's payment alerts (finance staff, Cedar payment-alerts:view; P8-SEC4): payment attempts or declines above a threshold in a window, per person or per institution, newest first, each with its count, its threshold (PROPOSED pending Q8-8: thresholdProposed) and the attempts it counted (the latest 50) by reference and case, never the person. Recorded on days from..to (YYYY-MM-DD, at most 92 apart; default the last 31 days). An alert blocks nothing. 403 for anyone else. SIMULATED provider only",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/v1/admin/reconciliation": {
       "get": {
         "operationId": "PaymentsController_reconciliation",
