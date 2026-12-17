@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../../common/app-role.test.helper';
 
 /**
  * Phase 9 week 1 (P9-DB1, P9-F3; docs/phase-9/02 §3, §4): followed claims (integrations.status_subscription) and the
@@ -73,8 +74,7 @@ describe('followed claims and mandate use (Phase 9 week 1, P9-DB1, P9-F3)', { sk
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
@@ -94,8 +94,8 @@ describe('followed claims and mandate use (Phase 9 week 1, P9-DB1, P9-F3)', { sk
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    // Closed whatever happens: an open connection would keep this file's process alive and stall the runner.
+    try { await admin.query(`drop database if exists ${dbName} with (force)`); } finally { await admin.end(); }
   });
 
   it('the holder follows a claim once; following it again refreshes the same subscription; no column holds a holder check', async () => {

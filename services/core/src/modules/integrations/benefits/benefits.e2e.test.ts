@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../../common/app-role.test.helper';
 import type { SimulatedFund } from '../adapters/status-feed/simulated-fund/simulated-fund.adapter';
 import { STATUS_FEED } from './tokens';
 
@@ -55,8 +56,7 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
@@ -94,8 +94,8 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
     for (const k of ['STATUS_FEED_MODE', 'STATUS_FEED_SIM_SECRET']) delete process.env[k];
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    // Closed whatever happens: an open connection would keep this file's process alive and stall the runner.
+    try { await admin.query(`drop database if exists ${dbName} with (force)`); } finally { await admin.end(); }
   });
 
   it('the holder follows a claim (201), again (200, same claim), and sees it with its history; the holder check is not echoed', async () => {

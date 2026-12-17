@@ -12,8 +12,11 @@ export const SIMULATED_FUND = 'sim-fund';
 /** A synthetic claim reference: SIM- and eight capitals or digits. No real fund's format is known (Q9-5). */
 export const SIM_REFERENCE = /^SIM-[A-Z0-9]{8}$/;
 const HOLDER_CHECK = /^\d{6}$/;
-const HANDLE = /^SIM-[A-Z0-9]{8}\.[A-Za-z0-9_-]{22}$/;
+/** reference . anchor day (days since 1970-01-01, base 36) . MAC over both. */
+const HANDLE = /^(SIM-[A-Z0-9]{8})\.([0-9a-z]{1,6})\.([A-Za-z0-9_-]{22})$/;
 const DAY = 86_400_000;
+/** A handle older than this is refused as unknown (about ten years); one from a later day than today, too. */
+const MAX_HANDLE_AGE_DAYS = 3660;
 /** Paths a simulated claim takes, chosen from the reference's digest. */
 const PATHS: readonly (readonly ClaimStatus[])[] = [
   ['received', 'under-review', 'approved', 'paid'],
@@ -39,9 +42,12 @@ export function statusFeedMode(value: string | undefined, environment: AppConfig
 }
 
 /**
- * The SIMULATED fund (P9-D1). Every reference of the form SIM-XXXXXXXX is a claim; its holder check, its path and its
- * dates follow from a keyed digest of the reference, so the same reference always tells the same story, and a step
- * appears once its date has passed. Tests may set a claim's state or make the fund unavailable (the harness).
+ * The SIMULATED fund (P9-D1). Every reference of the form SIM-XXXXXXXX is a claim; its holder check and its path follow
+ * from a keyed digest of the reference. Its dates are counted from the day it was first followed (the anchor day),
+ * which the handle carries under a MAC: the claim was received 3 to 60 days before that day, each later step comes 2 to
+ * 10 days after the one before, and a step appears once its date has passed. So a handle always tells the same story,
+ * and every path has ended within 28 days of its anchor day. Tests may set a claim's state or make the fund unavailable
+ * (the harness).
  */
 export class SimulatedFund implements StatusFeed {
   readonly id = 'simulated-fund';
@@ -76,30 +82,47 @@ export class SimulatedFund implements StatusFeed {
       if (r.fund !== SIMULATED_FUND || !SIM_REFERENCE.test(r.claimReference) || !HOLDER_CHECK.test(r.holderCheck)) throw new ClaimNotFound();
       const expected = Buffer.from(this.holderCheck(r.claimReference));
       if (!timingSafeEqual(expected, Buffer.from(r.holderCheck))) throw new ClaimNotFound();
-      const state = this.stateOf(r.claimReference);
-      return { handle: `${r.claimReference}.${this.digest('handle', r.claimReference).subarray(0, 16).toString('base64url')}`, state };
+      const anchor = this.today();
+      return { handle: this.handleFor(r.claimReference, anchor), state: this.stateOf(r.claimReference, anchor) };
     });
   }
 
   async status(fund: string, handle: string, correlationId: string): Promise<ClaimState> {
     return this.call(correlationId, 'status', async () => {
-      if (fund !== SIMULATED_FUND || !HANDLE.test(handle)) throw new ClaimNotFound();
-      const [reference, mac] = handle.split('.') as [string, string];
-      const expected = Buffer.from(this.digest('handle', reference).subarray(0, 16).toString('base64url'));
-      if (!timingSafeEqual(expected, Buffer.from(mac))) throw new ClaimNotFound();
-      return this.stateOf(reference);
+      const m = fund === SIMULATED_FUND ? HANDLE.exec(handle) : null;
+      if (!m) throw new ClaimNotFound();
+      const [, reference, day, mac] = m as unknown as [string, string, string, string];
+      // Both MACs are 22 characters (the pattern), so the comparison never throws on a length.
+      if (!timingSafeEqual(Buffer.from(this.macFor(reference, day)), Buffer.from(mac))) throw new ClaimNotFound();
+      const anchor = parseInt(day, 36);
+      const today = this.today();
+      if (anchor.toString(36) !== day || anchor > today || anchor < today - MAX_HANDLE_AGE_DAYS) throw new ClaimNotFound();
+      return this.stateOf(reference, anchor);
     });
   }
 
-  private stateOf(reference: string): ClaimState {
+  /** Days since 1970-01-01 (UTC) now. */
+  private today(): number {
+    return Math.floor(this.now().getTime() / DAY);
+  }
+
+  private handleFor(reference: string, anchorDay: number): string {
+    const day = anchorDay.toString(36);
+    return `${reference}.${day}.${this.macFor(reference, day)}`;
+  }
+
+  private macFor(reference: string, day: string): string {
+    return this.digest('handle', `${reference}.${day}`).subarray(0, 16).toString('base64url');
+  }
+
+  private stateOf(reference: string, anchorDay: number): ClaimState {
     const o = this.overrides.get(reference);
     if (o === 'gone') throw new ClaimNotFound();
     if (o) return structuredClone(o);
     const d = this.digest('claim', reference);
     const path = PATHS[d[0]! % PATHS.length]!;
-    // The claim was received 3 to 60 days ago, counted from midnight UTC so the dates stay the same all day.
-    const today = Math.floor(this.now().getTime() / DAY) * DAY;
-    let at = today - (3 + (d.readUInt16BE(1) % 58)) * DAY + (d[3]! % 10 + 8) * 3_600_000;
+    // Received 3 to 60 days before the anchor day, between 08:00 and 17:00 UTC: always in the past when first followed.
+    let at = (anchorDay - (3 + (d.readUInt16BE(1) % 58))) * DAY + (d[3]! % 10 + 8) * 3_600_000;
     const history: ClaimStep[] = [];
     for (const [i, status] of path.entries()) {
       if (i > 0) at += (2 + (d[4 + i]! % 9)) * DAY;

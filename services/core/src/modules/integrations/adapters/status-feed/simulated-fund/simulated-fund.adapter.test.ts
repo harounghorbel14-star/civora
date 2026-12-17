@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { AdapterModeError } from '../../../adapter-registry';
 import type { IntegrationCall } from '../../../integration-log';
+import { ClaimNotFound } from '../../../ports/status-feed';
 import { statusFeedContract } from '../status-feed.contract';
 import { SIMULATED_FUND, SimulatedFund, statusFeedMode } from './simulated-fund.adapter';
 
@@ -22,25 +23,58 @@ describe('StatusFeed contract: SIMULATED fund (P9-D1)', () => {
 });
 
 describe('SIMULATED fund', () => {
-  it('tells the same story for the same reference, and a step appears once its date has passed', async () => {
-    const secret = randomBytes(32);
-    let now = new Date('2026-12-17T12:00:00Z');
-    const a = new SimulatedFund(secret, () => undefined, () => now);
-    const b = new SimulatedFund(secret, () => undefined, () => now);
+  // Fixed secret, references and clock: the same claims every run, so nothing here rests on chance.
+  const FIXED_SECRET = Buffer.alloc(32, 7);
+  const FIXED = Array.from({ length: 40 }, (_, i) => `SIM-TEST${String(i).padStart(4, '0')}`);
+  const FINAL = ['paid', 'action-needed', 'rejected', 'under-review'];
+  const ENDS: Record<string, string[]> = { paid: ['received', 'under-review', 'approved', 'paid'], 'action-needed': ['received', 'under-review', 'action-needed'],
+    rejected: ['received', 'under-review', 'rejected'], 'under-review': ['received', 'under-review'] };
+  const follow = (f: SimulatedFund, r: string) => f.follow({ fund: SIMULATED_FUND, claimReference: r, holderCheck: f.holderCheck(r), correlationId: randomUUID() });
+
+  it('a handle tells the same story to any fund with the same secret; no step is in the future; several statuses occur', async () => {
+    const now = new Date('2026-12-17T12:00:00Z');
+    const a = new SimulatedFund(FIXED_SECRET, () => undefined, () => now);
+    const b = new SimulatedFund(FIXED_SECRET, () => undefined, () => now);
     const seen = new Set<string>();
-    for (let i = 0; i < 40; i++) {
-      const r = reference();
-      const x = await a.follow({ fund: SIMULATED_FUND, claimReference: r, holderCheck: a.holderCheck(r), correlationId: randomUUID() });
-      const y = await b.status(SIMULATED_FUND, x.handle, randomUUID());
-      assert.deepEqual(y, x.state, 'deterministic');
-      for (const s of x.state.history) assert.ok(s.at <= now, 'no step in the future');
+    for (const r of FIXED) {
+      const x = await follow(a, r);
+      assert.deepEqual(await b.status(SIMULATED_FUND, x.handle, randomUUID()), x.state, r);
+      assert.ok(x.state.history.length >= 1 && x.state.history[0]!.status === 'received', r);
+      for (const s of x.state.history) assert.ok(s.at <= now, `${r}: no step in the future`);
       seen.add(x.state.status);
     }
     assert.ok(seen.size >= 3, `several statuses among 40 claims: ${[...seen].join(', ')}`);
+  });
+
+  it('dates count from the day the claim was first followed: steps appear as their dates pass, and every path has ended 90 days on', async () => {
+    let now = new Date('2026-12-17T12:00:00Z');
+    const f = new SimulatedFund(FIXED_SECRET, () => undefined, () => now);
+    const first = await Promise.all(FIXED.map(async (r) => ({ r, ...(await follow(f, r)) })));
     now = new Date(now.getTime() + 90 * 86_400_000);
-    const r = reference();
-    const later = await a.follow({ fund: SIMULATED_FUND, claimReference: r, holderCheck: a.holderCheck(r), correlationId: randomUUID() });
-    assert.ok(['paid', 'action-needed', 'rejected', 'under-review'].includes(later.state.status), 'every path has ended 90 days on');
+    let grew = 0;
+    for (const { r, handle, state } of first) {
+      const later = await f.status(SIMULATED_FUND, handle, randomUUID());
+      assert.ok(FINAL.includes(later.status), `${r}: ${later.status}`);
+      assert.deepEqual(later.history.map((s) => s.status), ENDS[later.status], `${r}: the whole path`);
+      assert.deepEqual(later.history.slice(0, state.history.length), state.history, `${r}: the earlier steps are unchanged`);
+      if (later.history.length > state.history.length) grew++;
+      now = new Date(now.getTime() + 30 * 86_400_000);
+      assert.deepEqual(await f.status(SIMULATED_FUND, handle, randomUUID()), later, `${r}: an ended path stays as it is`);
+      now = new Date(now.getTime() - 30 * 86_400_000);
+    }
+    assert.ok(grew >= 1, 'some claims moved on after they were first followed');
+  });
+
+  it('refuses a handle whose day was changed, and one dated after the fund\'s today', async () => {
+    let now = new Date('2026-12-17T12:00:00Z');
+    const f = new SimulatedFund(FIXED_SECRET, () => undefined, () => now);
+    const { handle } = await follow(f, FIXED[0]!);
+    const [reference, day, mac] = handle.split('.') as [string, string, string];
+    for (const forged of [`${reference}.${(parseInt(day, 36) - 1).toString(36)}.${mac}`, `${reference}.0${day}.${mac}`, `${reference}.${day}.${mac}.x`]) {
+      await assert.rejects(f.status(SIMULATED_FUND, forged, randomUUID()), ClaimNotFound, forged);
+    }
+    now = new Date(now.getTime() - 2 * 86_400_000);
+    await assert.rejects(f.status(SIMULATED_FUND, handle, randomUUID()), ClaimNotFound, 'a handle from a later day');
   });
 
   it('another secret gives other holder checks', () => {

@@ -48,7 +48,8 @@ Every adapter, in every mode, must pass `statusFeedContract` with a harness that
 ### 2.4 The SIMULATED fund (P9-D1)
 
 - Fund code `sim-fund`; provider `simulated-fund`; register entry S-01, class 3, so `assertModeAllowed` allows the simulated mode only (ADR-028).
-- Any reference `SIM-` followed by eight capitals or digits is a claim. Its holder check (six digits), its path and its dates come from an HMAC of the reference under `STATUS_FEED_SIM_SECRET` (at least 32 bytes): the same reference always tells the same story in a cell, and a step appears once its date has passed. Paths: received → under review → approved → paid; → action needed; → rejected; or still under review.
+- Any reference `SIM-` followed by eight capitals or digits is a claim. Its holder check (six digits) and its path come from an HMAC of the reference under `STATUS_FEED_SIM_SECRET` (at least 32 bytes). Its dates are counted from the day it was first followed (the *anchor day*), which the handle carries under the same kind of MAC (`SIM-XXXXXXXX.<day>.<mac>`): received 3 to 60 days before that day, each later step 2 to 10 days after the one before, and a step appears once its date has passed. So a handle always tells the same story, and every path has ended within 28 days of its anchor day. A handle whose day or MAC was changed, or whose day is later than the fund's today or more than about ten years old, is an unknown claim. Paths: received → under review → approved → paid; → action needed; → rejected; or still under review.
+- *Corrected on 17 December 2026:* the first version counted the dates from the current day, so a claim's story moved with the calendar and a test asserting that every path ends within 90 days failed in CI when it drew a claim still under way (PR #60's first run). The anchor day fixes both; the tests now use a fixed secret, fixed references and a fixed clock, so they do not rest on chance.
 - Tests set a claim's state or make the fund unavailable through the harness.
 - `holderCheck(reference)` gives the value the simulated fund "printed"; the demo and the tests use it. A real fund gives it to the person.
 
@@ -124,11 +125,19 @@ Every answer says `simulated: true` while the fund is simulated, and `followedBy
 
 | Suite | What it shows | Result (local, Postgres 16) |
 |---|---|---|
-| `simulated-fund.adapter.test.ts` | Contract (5 tests); deterministic story; dates; secrets; the integration log carries no reference, check or handle; mode rule in every environment | 10/10 |
+| `simulated-fund.adapter.test.ts` | Contract (5 tests); the same story from any fund with the same secret; dates counted from the anchor day, steps appearing as their dates pass and every path ended 90 days on (fixed secret, references and clock); a changed or future-dated handle refused; secrets; the integration log carries no reference, check or handle; mode rule in every environment | 12/12 |
 | `status-subscription.db.test.ts` | Row security for holder, agent and stranger; no direct writes; the agent's row names agent and mandate; attempt limit and parallel safety; unavailable fund not counted; 20-claim limit; `record_status` checks; `record_mandate_use` scope, state, dates and the ten-minute read rule; the event constraint | 11/11 |
 | `benefits.e2e.test.ts` | The API on the real application as the least-privilege role: holder follows (201/200); 404 for wrong check and unknown fund alike; 400s; 429; staff 403; agent with read reads and is refused submit; agent with submit follows and stops following; each use in the principal's log; wrong, revoked, unknown and other-domain mandates 403; stale status when the fund is down, fresh when it answers | 8/8 |
-| Whole core suite with the database | No regression. One existing test (`fraud.db.test.ts`, the down migration) assumed its migration was the newest; it now counts the later ones | 473 pass, 1 fail (that test), 2 skipped; after the fix its file passes 10/10 (the whole suite was not re-run locally; CI runs it) |
+| Whole core suite with the database | No regression. One existing test (`fraud.db.test.ts`, the down migration) assumed its migration was the newest; it now counts the later ones | First run: 473 pass, 1 fail (that test), 2 skipped. **Re-run in full on 17 December 2026 after both fixes below: 478 tests, 476 pass, 0 fail, 2 skipped** (S3 and ClamAV, which need services not present locally) |
 | Web unit tests, type check | Labels in three languages | 115/115 |
+
+**PR #60's first CI run (17 December 2026), and what was done.**
+
+| Finding | Cause | Classification | Fix |
+|---|---|---|---|
+| `SIMULATED fund` test failed: "every path has ended 90 days on" | The simulated fund counted a claim's dates from the current day (§2.4) | **This PR** | Dates counted from the anchor day in the handle; tests on a fixed secret, references and clock |
+| The pull-request build job stopped reporting after the benefits e2e file and was cancelled about 17 minutes later | Two test files ran `ALTER ROLE civora_core_app` at the same moment; PostgreSQL failed one with "tuple concurrently updated" (in the job's database log); that file's `before()` hook threw with its admin connection open, so its process never exited. Reproduced locally (3 runs in 6 with the payments database tests alongside) | **Existing race** in the test harness, the one [PR #54](https://github.com/harounghorbel14-star/civora/pull/54) fixes for the older files (open, awaiting review). This PR's two new test files made it more likely, being two more files that did the same | The two new files use PR #54's `ensureAppRole` (serialised by an advisory lock; closes its connection on failure), copied byte for byte so the two pull requests merge in either order, and their `after()` closes its connection whatever happens. The older files keep the race until PR #54 is merged |
+| `third-party image medplum` failed | CVE-2026-136270 in the image's libc6 (HIGH); fails on `main` too | **Inherited: S7-14**, not this PR | None here; a human assessment is needed |
 
 ## 7. Open items
 
