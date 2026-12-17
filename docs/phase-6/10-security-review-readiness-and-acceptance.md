@@ -52,6 +52,22 @@
   now runs the core as `civora_core_app`, as a cell does. The core itself was not at fault: it relies on the role, and
   the cells, the tests and the deployment manifests all use it.
 
+**Found by the review of PR #35 (5 Dec 2026), fixed in a follow-up pull request.** PR #35 was merged before these
+fixes were pushed, so `main` lacked them until the follow-up was merged. The review was the author's own, like the rest
+of this section: it is not independent. Each fix has a test that fails without it and passes with it.
+
+| # | Kind | Finding | Fix and test |
+|---|---|---|---|
+| CR-1 | Correctness | The office dashboard took the actor of a case's last event as the one who closed it. A withdrawal while the office waited for the applicant ends the wait, and the system's deadline move (`sla-extended`) follows it. The withdrawal was then counted as an office decision, in the processing time and in the deadlines met | The last event that is not the system's. An end-to-end test withdraws a request after a week's wait |
+| CR-2 | Security, Medium | The limits of recovery at a counter (an agent: 10 attempts an hour; a person: 3 recoveries in 24 hours) were counted before the attempt was recorded, with no lock. Attempts made at the same time all got past them | Each attempt takes a transaction lock on the agent, then on the person, before counting (migration `1766534400000_iam-recovery-limits`). Database tests make 15 and 6 attempts at once: exactly 10 and 3 go through |
+| CR-3 | Security, Medium | The person limit is for both paths together ([08 §4](08-journeys-configuration-and-counter-recovery.md)). The eID path (Phase 3) counted only its own recoveries, so 3 at a counter left 3 more by eID | Both paths take the same lock on the person and count both kinds of recovery. A test recovers twice at a counter and once by eID; then neither path recovers |
+| CR-4 | Audit, Low | A recovery whose Keycloak reset found no account stayed "recovered" in the audit table and counted towards the person's limit | Recorded as `account-unavailable`, by the same agent and within 10 minutes only. Unit and database tests |
+| CR-5 | Reliability | When recording a sent e-mail or SMS failed, the message was put back to be retried, and so sent again | A message the provider accepted is never rescheduled. The record is tried twice, then the failure is logged ([06 §2](06-notifications.md)). Unit tests |
+| CR-6 | Data | An e-mail skipped for want of an address was recorded as "no verified phone number" | The reason follows the channel. Unit test |
+| CR-7 | Reliability | On shutdown, the deadline sweeper did not wait for a sweep under way, which could then run on a closing database pool | Shutdown waits for it. Unit tests |
+
+With these fixes the core suite passes 334 of 334 locally (PostgreSQL, SoftHSM, SeaweedFS and ClamAV required).
+
 ## 3. What was checked and holds
 
 **Tenant and office isolation (SEC1, SEC2, SEC3).**

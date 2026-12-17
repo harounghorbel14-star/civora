@@ -14,6 +14,7 @@ describe('recovery at a counter: iam.counter_recover', { skip: !adminUrl && 'TES
   let dbName = '';
   let owner: Client;
   let app: Pool;
+  let wide: Pool;   // enough connections for attempts that really run at the same time
   const tenant = randomUUID();
   const person: Record<string, string> = {};
 
@@ -33,18 +34,24 @@ describe('recovery at a counter: iam.counter_recover', { skip: !adminUrl && 'TES
       { cwd: root, env: { ...process.env, DATABASE_URL: u.toString() }, stdio: 'pipe' });
     owner = new Client({ connectionString: u.toString() });
     await owner.connect();
-    for (const [k, realm, t] of [['agent', 'staff', tenant], ['agent2', 'staff', tenant], ['unlinked', 'citizens', null], ['linked', 'citizens', null], ['busy', 'citizens', null]] as const) {
+    for (const [k, realm, t] of [['agent', 'staff', tenant], ['agent2', 'staff', tenant], ['unlinked', 'citizens', null], ['linked', 'citizens', null], ['busy', 'citizens', null],
+      ['agent3', 'staff', tenant], ['agent4', 'staff', tenant], ['agent5', 'staff', tenant], ['agent6', 'staff', tenant],
+      ['crowd', 'citizens', null], ['both', 'citizens', null], ['gone', 'citizens', null]] as const) {
       person[k] = (await owner.query<{ id: string }>('select iam.ensure_person($1, $2, $3, $4) as id', [realm, `kc-${k}`, t, 'fr-TN'])).rows[0]!.id;
     }
     await owner.query(`insert into iam.identity_claim (person_id, claim_type, value_digest, source, loa) values ($1, 'national-id-link', $2, 'eid-simulated', 'substantial')`,
       [person.linked, digest('cin-of-linked')]);
+    await owner.query(`insert into iam.identity_claim (person_id, claim_type, value_digest, source, loa) values ($1, 'national-id-link', $2, 'eid-simulated', 'substantial')`,
+      [person.both, digest('cin-of-both')]);
     u.username = 'civora_core_app';
     u.password = appPw;
     app = new Pool({ connectionString: u.toString(), max: 2 });
+    wide = new Pool({ connectionString: u.toString(), max: 12 });
   });
 
   after(async () => {
     await app?.end();
+    await wide?.end();
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
@@ -52,9 +59,20 @@ describe('recovery at a counter: iam.counter_recover', { skip: !adminUrl && 'TES
     await admin.end();
   });
 
-  const call = async (agent: string, subject: string | null, type: string, doc: string, names: boolean) =>
-    (await app.query<{ outcome: string; subject: string | null }>('select * from iam.counter_recover($1, $2, $3, $4, $5, $6)',
+  const call = async (agent: string, subject: string | null, type: string, doc: string, names: boolean, pool: Pool = app) =>
+    (await pool.query<{ outcome: string; subject: string | null }>('select outcome, subject from iam.counter_recover($1, $2, $3, $4, $5, $6)',
       [tenant, person[agent], subject, type, digest(doc), names])).rows[0]!;
+  const attempt = async (agent: string, subject: string, doc: string) =>
+    (await app.query<{ outcome: string; attempt: string }>('select outcome, attempt from iam.counter_recover($1, $2, $3, $4, $5, $6)',
+      [tenant, person[agent], subject, 'passport', digest(doc), true])).rows[0]!;
+  /** A recovery by the national eID, as the account-recovery flow runs it: start, claim, then finish with the eID's answer. */
+  const byEid = async (doc: string): Promise<string> => {
+    const state = digest(`state-${randomUUID()}`);
+    const id = (await app.query<{ id: string }>('select iam.start_recovery($1, $2, $3, $4) as id', [state, 'n'.repeat(32), 'v'.repeat(43), 600])).rows[0]!.id;
+    await app.query('select * from iam.claim_recovery($1, $2)', [id, state]);
+    return (await app.query<{ outcome: string }>('select outcome from iam.finish_recovery($1, $2, $3)', [id, digest(doc), 'substantial'])).rows[0]!.outcome;
+  };
+  const tally = (outcomes: string[]) => outcomes.reduce<Record<string, number>>((t, o) => ({ ...t, [o]: (t[o] ?? 0) + 1 }), {});
 
   it('an account without an identity link: the names decide', async () => {
     assert.deepEqual(await call('agent', 'kc-unlinked', 'cin', 'any-card', false), { outcome: 'not-matched', subject: null });
@@ -98,5 +116,35 @@ describe('recovery at a counter: iam.counter_recover', { skip: !adminUrl && 'TES
     assert.deepEqual([...new Set(rows.map((r) => r.compared))].sort(), ['names', 'national-id-link', null].sort());
     await assert.rejects(app.query('select * from iam.counter_recovery'), /permission denied/);
     await assert.rejects(app.query('delete from iam.counter_recovery'), /permission denied/);
+  });
+
+  // Review of PR #35 (doc phase-6/10 §2, CR-2 to CR-4). The tests below use their own agents and persons.
+
+  it('attempts at the same time keep the agent limit: 15 at once, exactly 10 go through', async () => {
+    const r = await Promise.all(Array.from({ length: 15 }, (_, i) => call('agent3', null, 'cin', `par${i}`, false, wide)));
+    assert.deepEqual(tally(r.map((x) => x.outcome)), { 'not-matched': 10, limited: 5 });
+  });
+
+  it('attempts at the same time keep the person limit: 6 at once by two agents, exactly 3 recover', async () => {
+    const r = await Promise.all(Array.from({ length: 6 }, (_, i) => call(i % 2 ? 'agent4' : 'agent5', 'kc-crowd', 'passport', `crowd${i}`, true, wide)));
+    assert.deepEqual(tally(r.map((x) => x.outcome)), { recovered: 3, limited: 3 });
+  });
+
+  it('the person limit covers both paths: 2 at a counter, then 1 by eID; after that neither path recovers', async () => {
+    for (const d of ['b0', 'b1']) assert.equal((await call('agent6', 'kc-both', 'cin', 'cin-of-both', false)).outcome, 'recovered', d);
+    assert.equal(await byEid('cin-of-both'), 'recovered');
+    assert.equal(await byEid('cin-of-both'), 'limited', 'the eID path counts recoveries at a counter');
+    assert.deepEqual(await call('agent6', 'kc-both', 'cin', 'cin-of-both', false), { outcome: 'limited', subject: null });
+  });
+
+  it('a reset that finds no account: the attempt is marked, by its own agent only, and no longer counts', async () => {
+    const a = await attempt('agent2', 'kc-gone', 'g0');
+    assert.equal(a.outcome, 'recovered');
+    assert.equal((await app.query('select iam.counter_recovery_unavailable($1, $2) as ok', [a.attempt, person.agent3])).rows[0].ok, false, 'another agent');
+    assert.equal((await app.query('select iam.counter_recovery_unavailable($1, $2) as ok', [a.attempt, person.agent2])).rows[0].ok, true);
+    assert.equal((await app.query('select iam.counter_recovery_unavailable($1, $2) as ok', [a.attempt, person.agent2])).rows[0].ok, false, 'only once');
+    assert.equal((await owner.query('select outcome from iam.counter_recovery where id = $1', [a.attempt])).rows[0].outcome, 'account-unavailable');
+    for (let i = 1; i <= 3; i++) assert.equal((await attempt('agent2', 'kc-gone', `g${i}`)).outcome, 'recovered', `recovery ${i} of 3`);
+    assert.equal((await attempt('agent2', 'kc-gone', 'g4')).outcome, 'limited');
   });
 });

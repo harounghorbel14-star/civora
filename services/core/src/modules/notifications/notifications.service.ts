@@ -84,7 +84,8 @@ export class Notifications {
         const contact = await this.d.contacts.contactOf(m.personId);
         const to = m.channel === 'sms' ? contact?.phone : contact?.email;
         if (!contact || !to) {
-          await this.d.repo.markUnsent(m.id, 'skipped', !contact ? 'no citizen account or address' : 'no verified phone number', null);
+          const why = !contact ? 'no citizen account or address' : m.channel === 'sms' ? 'no verified phone number' : 'no e-mail address';
+          await this.d.repo.markUnsent(m.id, 'skipped', why, null);
           out.skipped++;
           continue;
         }
@@ -97,7 +98,8 @@ export class Notifications {
         }
         const r = render(t, m.params, lang);
         await this.d.messaging.send({ to, subject: r.subject ?? 'SMS', text: r.text, purpose: `notification:${m.templateKey}`, correlationId: m.id });
-        await this.d.repo.markSent(m.id, lang, t.version);
+        // Sent: from here on nothing reschedules it, whatever happens to the record (review of PR #35, CR-5).
+        await this.recordSent(m.id, lang, t.version);
         out.sent++;
       } catch (e) {
         const error = String((e as Error).message ?? e).slice(0, 200);
@@ -115,6 +117,24 @@ export class Notifications {
     }
     if (out.sent || out.retry || out.failed || out.skipped) this.d.log({ event: 'notifications.dispatch', ...out });
     return out;
+  }
+
+  /**
+   * Records a message the provider accepted. A failed record is tried once more; if that fails too (the database out of
+   * reach), it is logged and the message stays claimed until its lease ends. Only then can it be claimed and sent again:
+   * delivery is at least once (doc phase-6/06 §2), but a send is never retried on purpose.
+   */
+  private async recordSent(id: string, lang: Locale, version: number): Promise<void> {
+    let error = '';
+    for (let i = 0; i < 2; i++) {
+      try {
+        await this.d.repo.markSent(id, lang, version);
+        return;
+      } catch (e) {
+        error = String((e as Error).message ?? e).slice(0, 200);
+      }
+    }
+    this.d.log({ event: 'notifications.dispatch', message: id, outcome: 'sent-not-recorded', error });
   }
 
   async runOnce(): Promise<void> {

@@ -9,13 +9,14 @@ const AGENT = { tenantId: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b', personId: '111
 const GOOD = { email: ' Amira@Example.invalid ', documentType: 'cin', documentNumber: '9912 3456', firstName: 'Amira', lastName: 'Ben Salah' };
 
 function setup(opts: { account?: { id: string; firstName: string | null; lastName: string | null } | null; outcome?: CounterOutcome; contact?: { email: string; locale: string | null } | null } = {}) {
-  const calls = { record: [] as Parameters<CounterRecoveryDeps['record']>[0][], reset: [] as string[], sent: [] as OutboundMessage[], logs: [] as Record<string, unknown>[], looked: [] as string[] };
+  const calls = { record: [] as Parameters<CounterRecoveryDeps['record']>[0][], reset: [] as string[], sent: [] as OutboundMessage[], logs: [] as Record<string, unknown>[], looked: [] as string[], unavailable: [] as [string, string][] };
   const messaging = { registration: {} as never, mode: 'simulated' as never, send: async (m: OutboundMessage) => { calls.sent.push(m); } } satisfies MessagingChannel;
   const deps: CounterRecoveryDeps = {
     directory: { findByEmail: async (e) => { calls.looked.push(e); return opts.account === undefined ? { id: 'kc-1', firstName: 'Amira', lastName: 'Ben Salah' } : opts.account; } },
     reset: { reset: async (s) => { calls.reset.push(s); return opts.contact === undefined ? { email: 'amira@example.invalid', locale: 'fr-TN' } : opts.contact; } },
     messaging, digestKey: KEY,
-    record: async (a) => { calls.record.push(a); const outcome = opts.outcome ?? (a.namesMatch ? 'recovered' : 'not-matched'); return { outcome, subject: outcome === 'recovered' ? a.subject : null }; },
+    record: async (a) => { calls.record.push(a); const outcome = opts.outcome ?? (a.namesMatch ? 'recovered' : 'not-matched'); return { outcome, subject: outcome === 'recovered' ? a.subject : null, attempt: 'attempt-1' }; },
+    unavailable: async (attempt, agent) => { calls.unavailable.push([attempt, agent]); return true; },
     log: (e) => calls.logs.push(e),
   };
   return { svc: new CounterRecovery(deps), calls };
@@ -72,6 +73,20 @@ describe('recovery at a counter (R2)', () => {
     const { svc, calls } = setup({ outcome: 'limited' });
     assert.deepEqual(await svc.recover(AGENT, GOOD, 'r'), { outcome: 'limited' });
     assert.equal(calls.reset.length, 0);
+  });
+
+  it('the account cannot be reset: the agent hears no match and the attempt is recorded as not recovered', async () => {
+    const { svc, calls } = setup({ contact: null });
+    assert.deepEqual(await svc.recover(AGENT, GOOD, 'r'), { outcome: 'not-matched' });
+    assert.deepEqual(calls.reset, ['kc-1']);
+    assert.deepEqual(calls.unavailable, [['attempt-1', AGENT.personId]]);
+    assert.equal(calls.sent.length, 0);
+  });
+
+  it('a recovery that goes through leaves the attempt as recorded', async () => {
+    const { svc, calls } = setup();
+    await svc.recover(AGENT, GOOD, 'r');
+    assert.deepEqual(calls.unavailable, []);
   });
 
   it('a failed notice does not undo the recovery', async () => {

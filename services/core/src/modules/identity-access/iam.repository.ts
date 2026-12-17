@@ -316,10 +316,15 @@ export class IamRepository {
 
   /** Recovery at a counter (R2): the function compares, applies the limits and records the attempt (doc phase-6/08). */
   async counterRecover(a: { tenantId: string; agentPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean }):
-    Promise<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }> {
-    const r = (await this.pool.query<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }>(
+    Promise<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null; attempt: string }> {
+    const r = (await this.pool.query<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null; attempt: string }>(
       'select * from iam.counter_recover($1, $2, $3, $4, $5, $6)', [a.tenantId, a.agentPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch])).rows[0]!;
-    return { outcome: r.outcome, subject: r.subject };
+    return { outcome: r.outcome, subject: r.subject, attempt: r.attempt };
+  }
+
+  /** The reset after a counter recovery found no account: the attempt is recorded as such and no longer counts. */
+  async counterRecoveryUnavailable(attempt: string, agentPersonId: string): Promise<boolean> {
+    return (await this.pool.query<{ ok: boolean }>('select iam.counter_recovery_unavailable($1, $2) as ok', [attempt, agentPersonId])).rows[0]!.ok;
   }
 
   /** Status-page challenges (P3-R2): no person; the functions decide whether a code may be sent and whether it is right. */

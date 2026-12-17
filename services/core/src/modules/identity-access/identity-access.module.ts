@@ -183,6 +183,7 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
         return new CounterRecovery({
           directory: new KeycloakCounterDirectory(cfg), reset: new KeycloakRecoveryDirectory(cfg), messaging, digestKey,
           record: (a) => repo.counterRecover(a),
+          unavailable: (attempt, agentPersonId) => repo.counterRecoveryUnavailable(attempt, agentPersonId),
           log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'counter-recovery', ...entry }) + '\n'),
         });
       },
