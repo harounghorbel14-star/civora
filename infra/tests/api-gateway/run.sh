@@ -13,6 +13,7 @@
 #      API not routed; public registration limited per client (Phase 3 doc 03);
 #  10. payment providers' webhooks (Phase 8): POST without a user token reaches the core, which checks the signature;
 #      a small body limit;
+#  11. social funds' callbacks (Phase 9 week 2): the same, with a 16 KiB limit;
 #   9. the Government Services Directory under the same origin (Phase 5 docs 03 and 06): the static pages from
 #      civora-directory (built from this core's catalogue, verified), search and the error report from the web app
 #      (a stub stands for it here: the web app has no image yet), each with its referrer policy and its limit.
@@ -143,6 +144,13 @@ check "10. a payment webhook needs no user token: the core answers it (its probl
 check "10. only POST is open without a token on the webhook path (GET: the API route, 401)" "[ \$(code http://gw-apisix:9080/v1/webhooks/payments/simulated-card) = 401 ]"
 check "10. a webhook body above 64 KiB: 413 at the gateway" \
   "[ \$(head -c 70000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST --data-binary @- http://gw-apisix:9080/v1/webhooks/payments/simulated-card) = 413 ]"
+# 11. Social funds' callbacks (Phase 9 week 2): as the payment webhooks. Claims are off in this test's core (no
+#     STATUS_FEED_MODE), so the core answers that it has no such provider (its problem body).
+check "11. a fund callback needs no user token: the core answers it (its problem body for an unknown provider, not the gateway's 401)" \
+  "out=\$(gw -w '\\n%{http_code}' -X POST -H 'content-type: application/json' --data '{}' http://gw-apisix:9080/v1/webhooks/status-feed/simulated-fund); echo \"\$out\" | tail -2; [ \"\$(echo \"\$out\" | tail -1)\" = 404 ] && echo \"\$out\" | grep -q '\"instance\":\"/v1/webhooks/status-feed/simulated-fund\"'"
+check "11. only POST is open without a token on the callback path (GET: the API route, 401)" "[ \$(code http://gw-apisix:9080/v1/webhooks/status-feed/simulated-fund) = 401 ]"
+check "11. a callback body above 16 KiB: 413 at the gateway" \
+  "[ \$(head -c 20000 /dev/zero | docker run --rm -i --network $net $curl_image -s -o /dev/null -w '%{http_code}' -X POST --data-binary @- http://gw-apisix:9080/v1/webhooks/status-feed/simulated-fund) = 413 ]"
 # 9. The directory under one origin (Phase 5 docs 03 and 06).
 page=$(gw -D - http://gw-apisix:9080/fr/services/ | tr -d '\r')
 check "9. the directory's index is served through the gateway in ar/fr/en, with its offices page (200)" \

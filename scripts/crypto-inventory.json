@@ -12,7 +12,7 @@
     {
       "primitive": "constant-time",
       "algorithm": "timingSafeEqual",
-      "purpose": "Comparing the gateway secret (on SHA-256 digests) and the simulated record source secret without timing leaks; Phase 8 payments: webhook signature comparison; week 3: the simulated provider page's form token; Phase 9: the simulated fund's holder check and handle",
+      "purpose": "Comparing the gateway secret (on SHA-256 digests) and the simulated record source secret without timing leaks; Phase 8 payments: webhook signature comparison; week 3: the simulated provider page's form token; Phase 9: the simulated fund's holder check and handle; week 2: the simulated fund's callback signature",
       "files": [
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-page.controller.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card.adapter.ts",
@@ -108,7 +108,7 @@
     {
       "primitive": "mac",
       "algorithm": "sha256",
-      "purpose": "HMAC-SHA-256 for patient codes and national-id digests (local keys in dev and test; OpenBao health-code in a cell); Phase 8 payments: HMAC-SHA-256 webhook signature over \"t.body\" (simulated card provider; signed by the simulated gateway, verified by the adapter); week 3: the simulated provider page's form token (HMAC of the payment reference, simulated gateway only); Phase 9: the simulated fund derives each synthetic claim's holder check, handle and story from a keyed digest of its reference (STATUS_FEED_SIM_SECRET)",
+      "purpose": "HMAC-SHA-256 for patient codes and national-id digests (local keys in dev and test; OpenBao health-code in a cell); Phase 8 payments: HMAC-SHA-256 webhook signature over \"t.body\" (simulated card provider; signed by the simulated gateway, verified by the adapter); week 3: the simulated provider page's form token (HMAC of the payment reference, simulated gateway only); Phase 9: the simulated fund derives each synthetic claim's holder check, handle and story from a keyed digest of its reference (STATUS_FEED_SIM_SECRET); week 2: the simulated fund signs its callbacks (HMAC-SHA-256 over \"t.body\" with a key derived from that secret) and CIVORA checks them before reading them",
       "files": [
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-gateway.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card.adapter.ts",
@@ -181,7 +181,7 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once)",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
@@ -190,6 +190,7 @@
         "apps/web/server/context.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/payment-provider.contract.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-webhook-delivery.ts",
+        "services/core/src/modules/integrations/adapters/status-feed/simulated-fund/simulated-fund.adapter.ts",
         "services/core/src/modules/integrations/adapters/status-feed/status-feed.contract.ts",
         "services/core/src/modules/integrations/benefits/benefits.service.ts",
         "services/core/src/modules/payments/payments.service.ts",

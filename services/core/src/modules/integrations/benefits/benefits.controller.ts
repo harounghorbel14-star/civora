@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { IdentityGuard, type IdentifiedRequest } from '../../identity-access/public-api';
 import { CLAIM_ACTIONS, CLAIM_STATUSES } from '../ports/status-feed';
 import { BenefitsError } from './benefits.repository';
-import { type Benefits, BenefitsRequestError, type ClaimView } from './benefits.service';
+import { type Benefits, type ClaimDetailView, BenefitsRequestError, type ClaimView } from './benefits.service';
 import { BENEFITS } from './tokens';
 
 class FollowClaimDto {
@@ -35,6 +35,21 @@ class ClaimDto {
   @ApiPropertyOptional({ enum: ['not-found', 'unavailable'] }) staleReason?: string;
   @ApiProperty({ description: 'True when the statuses come from a SIMULATED fund: no real claim' }) simulated!: boolean;
   @ApiProperty({ enum: ['holder', 'agent'], description: 'Who started following it: the holder, or an agent under a mandate' }) followedBy!: string;
+}
+
+class ClaimChangeDto {
+  @ApiProperty({ enum: CLAIM_STATUSES }) status!: string;
+  @ApiProperty({ format: 'date-time', description: 'When the fund says the claim reached this status' }) statusAt!: string;
+  @ApiPropertyOptional({ enum: CLAIM_ACTIONS }) action?: string;
+  @ApiPropertyOptional() amount?: number;
+  @ApiPropertyOptional({ example: 'TND' }) currency?: string;
+  @ApiProperty({ enum: ['follow', 'refresh', 'read', 'callback'], description: 'Where CIVORA saw it: when the claim was followed, a person\'s refresh, the scheduled read, the fund\'s signed callback' })
+  source!: string;
+  @ApiProperty({ format: 'date-time', description: 'When CIVORA saw it' }) seenAt!: string;
+}
+
+class ClaimDetailDto extends ClaimDto {
+  @ApiProperty({ type: [ClaimChangeDto], description: 'The changes CIVORA saw, oldest first (P9-F1)' }) changes!: ClaimChangeDto[];
 }
 
 const MANDATE_QUERY = {
@@ -119,6 +134,23 @@ export class BenefitsController {
       res.status(out.created ? HttpStatus.CREATED : HttpStatus.OK);
       return out.claim;
     } catch (e) { rethrow(e, res); }
+  }
+
+  @Get(':id')
+  @ApiOperation({
+    operationId: 'getBenefitClaim',
+    summary: 'One followed claim, asked of the fund again, with the changes CIVORA saw (P9-F1); with mandate, the principal\'s, needing '
+      + 'benefits:read. SIMULATED fund only',
+  })
+  @ApiQuery(MANDATE_QUERY)
+  @ApiResponse({ status: 200, type: ClaimDetailDto })
+  @ApiResponse({ status: 403, description: 'Staff, or no active mandate of yours allows benefits:read' })
+  @ApiResponse({ status: 404, description: 'No such followed claim of yours (or of the principal)' })
+  async get(@Req() req: IdentifiedRequest, @Param('id') id: string, @Query('mandate') mandate?: string): Promise<ClaimDetailView> {
+    try {
+      const b = this.b();
+      return await b.get(await b.caller(this.citizen(req), mandate, 'benefits:read'), id);
+    } catch (e) { rethrow(e); }
   }
 
   @Delete(':id')

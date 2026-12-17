@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { it } from 'node:test';
-import { CLAIM_ACTIONS, CLAIM_STATUSES, ClaimNotFound, type ClaimState, type StatusFeed, StatusFeedUnavailable } from '../../ports/status-feed';
+import { CallbackRejected, CLAIM_ACTIONS, CLAIM_STATUSES, ClaimNotFound, type ClaimState, type StatusFeed, StatusFeedUnavailable } from '../../ports/status-feed';
 
 /**
  * The StatusFeed contract (docs/phase-9/02 §2; P9-D1): every adapter, in every mode, passes these tests. A harness gives
@@ -17,6 +17,8 @@ export interface StatusFeedHarness {
   setState(reference: string, state: ClaimState | 'gone'): void;
   /** The fund does not answer the next call. */
   failNext(): void;
+  /** Week 2: the callback the fund sends about a followed claim (its handle), signed at `signedAt` (now by default). */
+  callback(handle: string, o?: { state?: ClaimState; eventId?: string; signedAt?: Date }): { body: Buffer; headers: Record<string, string> };
 }
 
 const valid = (s: ClaimState) => {
@@ -87,5 +89,41 @@ export function statusFeedContract(make: () => StatusFeedHarness): void {
     const { handle } = await h.feed.follow({ fund: h.fund, claimReference: c.reference, holderCheck: c.holderCheck, correlationId: randomUUID() });
     h.failNext();
     await assert.rejects(h.feed.status(h.fund, handle, randomUUID()), StatusFeedUnavailable);
+  });
+
+  it('week 2: a callback signed by the fund is verified, names the claim by its handle and carries a valid state', async () => {
+    const h = make();
+    const c = h.claim();
+    const r = await h.feed.follow({ fund: h.fund, claimReference: c.reference, holderCheck: c.holderCheck, correlationId: randomUUID() });
+    assert.ok(h.feed.callbackHeaders.length >= 1 && h.feed.callbackHeaders.every((x) => x === x.toLowerCase()), 'callback headers in lower case');
+    const sent = h.callback(r.handle, { eventId: 'contract-event-0001' });
+    const cb = h.feed.verifyCallback(sent.body, sent.headers, new Date());
+    assert.equal(cb.eventId, 'contract-event-0001');
+    assert.equal(cb.fund, h.fund);
+    assert.equal(cb.handle, r.handle);
+    valid(cb.state);
+    assert.deepEqual(cb.state, await h.feed.status(h.fund, r.handle, randomUUID()));
+  });
+
+  it('week 2: a callback with a changed byte, no or a wrong signature, or signed outside the window is refused before it is read', async () => {
+    const h = make();
+    const c = h.claim();
+    const r = await h.feed.follow({ fund: h.fund, claimReference: c.reference, holderCheck: c.holderCheck, correlationId: randomUUID() });
+    const reason = (body: Buffer, headers: Record<string, string | undefined>, now = new Date()) => {
+      try { h.feed.verifyCallback(body, headers, now); return 'accepted'; } catch (e) { assert.ok(e instanceof CallbackRejected, String(e)); return e.reason; }
+    };
+    const sent = h.callback(r.handle);
+    const changed = Buffer.from(sent.body);
+    changed[changed.length - 2] = changed[changed.length - 2]! ^ 1;
+    assert.equal(reason(changed, sent.headers), 'signature');
+    assert.equal(reason(sent.body, {}), 'signature');
+    const name = h.feed.callbackHeaders[0]!;
+    assert.equal(reason(sent.body, { [name]: sent.headers[name]!.replace(/[0-9a-f]$/, (x) => (x === '0' ? '1' : '0')) }), 'signature');
+    assert.equal(reason(h.callback(r.handle, { signedAt: new Date(Date.now() - 10 * 60_000) }).body,
+      h.callback(r.handle, { signedAt: new Date(Date.now() - 10 * 60_000) }).headers), 'signature', 'two callbacks never share a signature');
+    const old = h.callback(r.handle, { signedAt: new Date(Date.now() - 10 * 60_000) });
+    assert.equal(reason(old.body, old.headers), 'stale');
+    assert.equal(reason(sent.body, sent.headers, new Date(Date.now() + 10 * 60_000)), 'stale');
+    assert.equal(reason(sent.body, sent.headers), 'accepted');
   });
 }

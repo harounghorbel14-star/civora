@@ -77,6 +77,34 @@ describe('which changes notify whom, and how (P6-F8)', () => {
     assert.equal(plan(ev('payments', 'payment.succeeded', { ...p, amount: '2500' }), ALL)[0]!.params.amount, null);
   });
 
+  it('Phase 9 week 2: a claim\'s change goes to the holder (SMS when the fund asks for something, paid or rejected) and to the agent in their own wording (never SMS)', () => {
+    const AGENT = '55555555-5555-4555-8555-555555555555';
+    const p = { subscriptionId: CASE, fund: 'sim-fund', reference: 'SIM-7Q2K9D4M', status: 'paid', previousStatus: 'approved', statusAt: '2026-12-03T09:00:00+00:00',
+      amount: 125000, currency: 'TND', holderId: PERSON, seq: 4 };
+    const holder = plan(ev('integrations', 'claim.status-changed', { ...p, recipientId: PERSON, role: 'holder' }), ALL);
+    assert.deepEqual(shape(holder), ['claim.paid/in-app/sent', 'claim.paid/email/pending', 'claim.paid/sms/pending']);
+    assert.equal(holder[0]!.subject_kind, 'claim');
+    assert.equal(holder[0]!.subject_id, CASE);
+    assert.equal(holder[0]!.person_id, PERSON);
+    assert.deepEqual(holder[0]!.params, { reference: 'SIM-7Q2K9D4M', amount: 125000, currency: 'TND', at: '2026-12-03T09:00:00+00:00', timeZone: 'Africa/Tunis' });
+    const agent = plan(ev('integrations', 'claim.status-changed', { ...p, recipientId: AGENT, role: 'agent' }), ALL);
+    assert.deepEqual(shape(agent), ['claim.agent-paid/in-app/sent', 'claim.agent-paid/email/pending']);
+    assert.equal(agent[0]!.person_id, AGENT);
+    for (const [status, sms] of [['under-review', false], ['action-needed', true], ['approved', false], ['rejected', true]] as const) {
+      const m = plan(ev('integrations', 'claim.status-changed', { ...p, status, previousStatus: 'received', recipientId: PERSON, role: 'holder' }), ALL);
+      assert.equal(m.length, sms ? 3 : 2, status);
+      assert.equal(m[0]!.template_key, `claim.${status}`);
+    }
+    // The action asked for changed: told again. The same status otherwise, a status without wording (received), another
+    // event type, no recipient, or an unknown role: nothing.
+    assert.equal(plan(ev('integrations', 'claim.status-changed', { ...p, status: 'action-needed', previousStatus: 'action-needed', action: 'contact-fund', recipientId: PERSON, role: 'holder' }), ALL).length, 3);
+    assert.deepEqual(plan(ev('integrations', 'claim.status-changed', { ...p, previousStatus: 'paid', recipientId: PERSON, role: 'holder' }), ALL), []);
+    assert.deepEqual(plan(ev('integrations', 'claim.status-changed', { ...p, status: 'received', recipientId: PERSON, role: 'holder' }), ALL), []);
+    assert.deepEqual(plan(ev('integrations', 'claim.followed', { ...p, recipientId: PERSON, role: 'holder' }), ALL), []);
+    assert.deepEqual(plan(ev('integrations', 'claim.status-changed', { ...p, recipientId: 'x', role: 'holder' }), ALL), []);
+    assert.deepEqual(plan(ev('integrations', 'claim.status-changed', { ...p, recipientId: PERSON, role: 'office' }), ALL), []);
+  });
+
   it('a channel the cell does not have is recorded as skipped, so the gap shows', () => {
     const m = plan(ev('cases', 'case.transitioned', { publicStatus: 'decided', previousPublicStatus: 'in-analysis', applicantId: PERSON }), { email: false, sms: false, timeZone: 'Africa/Tunis' });
     assert.deepEqual(shape(m), ['case.decided/in-app/sent', 'case.decided/email/skipped', 'case.decided/sms/skipped']);

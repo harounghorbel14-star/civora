@@ -29,6 +29,31 @@ export interface SubscriptionRow {
   created_at: Date;
 }
 
+/** A change of a followed claim's state CIVORA saw (P9-F1), and where it saw it. */
+export interface ChangeRow {
+  id: string;
+  status: ClaimState['status'];
+  status_at: Date;
+  action: string | null;
+  amount: string | null;
+  currency: string | null;
+  source: 'follow' | 'refresh' | 'read' | 'callback';
+  seen_at: Date;
+}
+
+/** A followed claim the scheduled read or a callback is about (no person in context: the service runs these). */
+export interface ClaimTarget {
+  id: string;
+  fund: string;
+  provider: string;
+  handle: string;
+  person_id: string;
+  created_by: string;
+  mandate_id: string | null;
+}
+
+export type ApplyOutcome = 'changed' | 'unchanged' | 'older' | 'not-found' | 'error';
+
 export class BenefitsError extends Error {
   constructor(readonly kind: 'too-many-claims', message: string) { super(message); }
 }
@@ -89,14 +114,79 @@ export class BenefitsRepository {
         s.currency ?? null, s.action ?? null])).rows[0]!);
   }
 
-  recordStatus(caller: ClaimCaller, id: string, r: { state: ClaimState } | { error: 'not-found' | 'unavailable' }): Promise<boolean> {
+  /**
+   * What the fund answered when the caller listed or opened their claims. A change of status or of the action asked for is
+   * told to the holder, and to the agent who followed it when notifyAgent (the service checked their mandate).
+   */
+  recordStatus(caller: ClaimCaller, id: string, r: { state: ClaimState } | { error: 'not-found' | 'unavailable' }, notifyAgent = false): Promise<boolean> {
     const s = 'state' in r ? r.state : null;
-    return this.as(caller, async (c) => (await c.query<{ ok: boolean }>('select integrations.record_status($1, $2, $3, $4, $5, $6, $7, $8) as ok',
+    return this.as(caller, async (c) => (await c.query<{ ok: boolean }>('select integrations.record_status($1, $2, $3, $4, $5, $6, $7, $8, $9) as ok',
       [id, s?.status ?? null, s?.statusAt ?? null, s ? historyJson(s) : null, s?.amount ?? null, s?.currency ?? null, s?.action ?? null,
-        'error' in r ? r.error : null])).rows[0]!.ok);
+        'error' in r ? r.error : null, notifyAgent])).rows[0]!.ok);
+  }
+
+  /** The changes CIVORA saw of a followed claim the caller may see, oldest first (P9-F1). */
+  changes(caller: ClaimCaller, id: string): Promise<ChangeRow[]> {
+    return this.as(caller, async (c) => (await c.query<ChangeRow>(
+      `select id::text, status, status_at, action, amount::text, currency, source, seen_at from integrations.status_change
+        where subscription_id = $1 order by id limit 200`, [id])).rows);
+  }
+
+  private async system<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
+    const c = await this.pool.connect();
+    try {
+      await c.query('begin');
+      const out = await fn(c);
+      await c.query('commit');
+      return out;
+    } catch (e) {
+      await c.query('rollback').catch(() => undefined);
+      throw e;
+    } finally {
+      c.release();
+    }
+  }
+
+  /** The scheduled read: claims not checked for afterSeconds, for a lease (several instances share the work). */
+  dueReads(limit: number, afterSeconds: number, leaseSeconds: number): Promise<ClaimTarget[]> {
+    return this.system(async (c) => (await c.query<ClaimTarget>('select * from integrations.claim_due_reads($1, $2, $3)',
+      [limit, afterSeconds, leaseSeconds])).rows);
+  }
+
+  /** What the fund answered to the scheduled read. */
+  recordRead(id: string, r: { state: ClaimState } | { error: 'not-found' | 'unavailable' }, notifyAgent: boolean): Promise<ApplyOutcome> {
+    return this.system((c) => applyRead(c, id, 'read', r, notifyAgent));
+  }
+
+  /** The followed claims a fund's callback is about. */
+  callbackTargets(fund: string, handle: string): Promise<ClaimTarget[]> {
+    return this.system(async (c) => (await c.query<Omit<ClaimTarget, 'fund' | 'provider' | 'handle'>>(
+      'select * from integrations.callback_targets($1, $2)', [fund, handle])).rows.map((r) => ({ ...r, fund, handle, provider: '' })));
+  }
+
+  /**
+   * A verified callback, applied once per event id in one transaction: null when the event was already applied, else what
+   * applying it did to each followed claim.
+   */
+  applyCallback(provider: string, eventId: string, state: ClaimState, targets: { id: string; notifyAgent: boolean }[]): Promise<ApplyOutcome[] | null> {
+    return this.system(async (c) => {
+      if (!(await c.query<{ ok: boolean }>('select integrations.accept_callback($1, $2) as ok', [provider, eventId])).rows[0]!.ok) return null;
+      const out: ApplyOutcome[] = [];
+      for (const t of targets) out.push(await applyRead(c, t.id, 'callback', { state }, t.notifyAgent));
+      await c.query('select integrations.callback_applied($1, $2, $3)', [provider, eventId, out.filter((o) => o !== 'not-found').length]);
+      return out;
+    });
   }
 
   unfollow(caller: ClaimCaller, id: string): Promise<boolean> {
     return this.as(caller, async (c) => (await c.query<{ ok: boolean }>('select integrations.unfollow_claim($1) as ok', [id])).rows[0]!.ok);
   }
+}
+
+async function applyRead(c: PoolClient, id: string, source: 'read' | 'callback', r: { state: ClaimState } | { error: 'not-found' | 'unavailable' },
+  notifyAgent: boolean): Promise<ApplyOutcome> {
+  const s = 'state' in r ? r.state : null;
+  return (await c.query<{ o: ApplyOutcome }>('select integrations.record_read($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as o',
+    [id, source, s?.status ?? null, s?.statusAt ?? null, s ? historyJson(s) : null, s?.amount ?? null, s?.currency ?? null, s?.action ?? null,
+      'error' in r ? r.error : null, notifyAgent])).rows[0]!.o;
 }

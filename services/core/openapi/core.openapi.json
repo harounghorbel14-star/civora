@@ -309,6 +309,168 @@
         ],
         "type": "object"
       },
+      "ClaimChangeDto": {
+        "properties": {
+          "action": {
+            "enum": [
+              "missing-document",
+              "contact-fund",
+              "confirm-bank-details"
+            ],
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "example": "TND",
+            "type": "string"
+          },
+          "seenAt": {
+            "description": "When CIVORA saw it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where CIVORA saw it: when the claim was followed, a person's refresh, the scheduled read, the fund's signed callback",
+            "enum": [
+              "follow",
+              "refresh",
+              "read",
+              "callback"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "received",
+              "under-review",
+              "action-needed",
+              "approved",
+              "paid",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "statusAt": {
+            "description": "When the fund says the claim reached this status",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "statusAt",
+          "source",
+          "seenAt"
+        ],
+        "type": "object"
+      },
+      "ClaimDetailDto": {
+        "properties": {
+          "action": {
+            "description": "What the fund asks of the person, when the status is action-needed",
+            "enum": [
+              "missing-document",
+              "contact-fund",
+              "confirm-bank-details"
+            ],
+            "type": "string"
+          },
+          "amount": {
+            "description": "Approved or paid amount, in the currency's smallest unit (millimes for TND)",
+            "type": "number"
+          },
+          "changes": {
+            "description": "The changes CIVORA saw, oldest first (P9-F1)",
+            "items": {
+              "$ref": "#/components/schemas/ClaimChangeDto"
+            },
+            "type": "array"
+          },
+          "checkedAt": {
+            "description": "When the fund last answered for this claim",
+            "format": "date-time",
+            "type": "string"
+          },
+          "claimReference": {
+            "example": "SIM-7Q2K9D4M",
+            "type": "string"
+          },
+          "currency": {
+            "example": "TND",
+            "type": "string"
+          },
+          "followedBy": {
+            "description": "Who started following it: the holder, or an agent under a mandate",
+            "enum": [
+              "holder",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "fund": {
+            "example": "sim-fund",
+            "type": "string"
+          },
+          "history": {
+            "description": "Steps so far, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/ClaimStepDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "True when the statuses come from a SIMULATED fund: no real claim",
+            "type": "boolean"
+          },
+          "stale": {
+            "description": "True when the fund did not answer this time: the status is the last one it gave",
+            "type": "boolean"
+          },
+          "staleReason": {
+            "enum": [
+              "not-found",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "As the fund reports it (PROPOSED vocabulary, Q9-5)",
+            "enum": [
+              "received",
+              "under-review",
+              "action-needed",
+              "approved",
+              "paid",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "statusAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fund",
+          "claimReference",
+          "status",
+          "statusAt",
+          "history",
+          "checkedAt",
+          "stale",
+          "simulated",
+          "followedBy",
+          "changes"
+        ],
+        "type": "object"
+      },
       "ClaimDto": {
         "properties": {
           "action": {
@@ -3222,6 +3384,56 @@
           }
         ],
         "summary": "Stop following a claim; with mandate, for the principal, needing benefits:submit",
+        "tags": [
+          "benefits"
+        ]
+      },
+      "get": {
+        "operationId": "getBenefitClaim",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act for the principal of this mandate (you are its agent). Its scopes must cover the action; every use is in the mandate's log",
+            "in": "query",
+            "name": "mandate",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetailDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "description": "Staff, or no active mandate of yours allows benefits:read"
+          },
+          "404": {
+            "description": "No such followed claim of yours (or of the principal)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One followed claim, asked of the fund again, with the changes CIVORA saw (P9-F1); with mandate, the principal's, needing benefits:read. SIMULATED fund only",
         "tags": [
           "benefits"
         ]
@@ -6168,6 +6380,51 @@
         "summary": "A payment provider's webhook (the provider only; no user token; P8-API2). The body is verified against the provider's signature and a five-minute window before it is read; an event already received is not applied twice; an amount or currency other than the payment's (or, for a refund event, the refund's: week 4) is recorded and refused. 200 for every verified event, with what was done (outcome)",
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/v1/webhooks/status-feed/{provider}": {
+      "post": {
+        "operationId": "receiveStatusFeedCallback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The SIMULATED fund's signature: t=<unix seconds>,v1=<HMAC-SHA-256 hex>. A real fund's adapter reads its own header",
+            "in": "header",
+            "name": "x-sim-fund-signature",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified: { received: true, outcome } (applied or duplicate-event)"
+          },
+          "400": {
+            "description": "Not a callback of this fund; nothing kept"
+          },
+          "401": {
+            "description": "Signature missing or wrong, or outside the time window; nothing kept"
+          },
+          "404": {
+            "description": "No such provider in this cell"
+          },
+          "503": {
+            "description": "Could not be applied now; the fund delivers it again"
+          }
+        },
+        "summary": "A fund's callback: a claim's state changed (the fund only; no user token; P9-F2). Verified against the fund's signature and a five-minute window before it is read; an event already received is not applied twice; an answer older than the one CIVORA has changes nothing. 200 for every verified event, whether or not CIVORA follows the claim",
+        "tags": [
+          "benefits"
         ]
       }
     },

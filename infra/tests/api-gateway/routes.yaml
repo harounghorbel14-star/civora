@@ -160,6 +160,18 @@ routes:
       client-control: { max_body_size: 65536 }   # 64 KiB: a webhook is a few hundred bytes
       limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
+  # Social funds' callbacks (Phase 9 week 2, P9-F2; docs/phase-9/05 §2). Like the payment webhooks: the fund is not a
+  # user; the core's adapter checks the fund's signature over the raw body and a five-minute window first. POST only, a
+  # small body (the adapter refuses more than 16 KiB), limited per client address. A real fund's published addresses
+  # become an ip-restriction here; the SIMULATED fund (S-01 to S-03 NOT STARTED) has none.
+  - id: status-feed-webhooks
+    uri: /v1/webhooks/status-feed/*
+    methods: [POST]
+    priority: 20
+    plugins:
+      client-control: { max_body_size: 16384 }   # 16 KiB
+      limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   - id: api-v1
     uri: /v1/*
     methods: [GET, POST, PUT, PATCH, DELETE]

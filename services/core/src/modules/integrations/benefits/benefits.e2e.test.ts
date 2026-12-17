@@ -10,13 +10,17 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../../common/app-role.test.helper';
 import type { SimulatedFund } from '../adapters/status-feed/simulated-fund/simulated-fund.adapter';
-import { STATUS_FEED } from './tokens';
+import type { ClaimState } from '../ports/status-feed';
+import type { Benefits } from './benefits.service';
+import { BENEFITS, STATUS_FEED } from './tokens';
 
 /**
  * Phase 9 week 1, end to end (P9-API1, P9-F3; docs/phase-9/02): following claims at the SIMULATED fund through the API, on
  * the real application, as the least-privilege database role, with tokens signed the way Keycloak signs them. The holder
  * follows a claim; an agent reads and follows the principal's claims only under a mandate whose scope covers the action,
- * and every use is in the mandate's log the principal sees; nobody else sees anything. Synthetic data only.
+ * and every use is in the mandate's log the principal sees; nobody else sees anything. Week 2 (P9-F1, P9-F2;
+ * docs/phase-9/05): the changes CIVORA saw, the fund's signed callbacks, the scheduled read, and who is told in their inbox.
+ * Synthetic data only.
  */
 const adminUrl = process.env.TEST_DATABASE_URL;
 const STAFF = 'https://keycloak.test/realms/civora-staff';
@@ -74,7 +78,7 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
         .setProtectedHeader({ alg: 'ES256', kid: 'e2e' }).setIssuer(staff ? STAFF : CITIZENS).setAudience('civora-core').setSubject(sub)
         .setIssuedAt().setExpirationTime('10m').sign(privateKey);
     Object.assign(process.env, { CIVORA_ENV: 'test', DATABASE_URL: u.toString(), OIDC_ISSUER_STAFF: STAFF, OIDC_ISSUER_CITIZENS: CITIZENS,
-      OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'), SLA_SWEEP_SECONDS: 'off', STATUS_FEED_MODE: 'simulated',
+      OIDC_LOCAL_JWKS_FILE: join(dir, 'jwks.json'), SLA_SWEEP_SECONDS: 'off', STATUS_FEED_MODE: 'simulated', STATUS_FEED_READ_SECONDS: 'off', NOTIFY_INTERVAL_MS: '250',
       STATUS_FEED_SIM_SECRET: randomBytes(32).toString('base64url') });
     const { createApp } = await import('../../../app.factory');
     app = await createApp({ logger: false });
@@ -91,7 +95,7 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
   });
   after(async () => {
     await app?.close();
-    for (const k of ['STATUS_FEED_MODE', 'STATUS_FEED_SIM_SECRET']) delete process.env[k];
+    for (const k of ['STATUS_FEED_MODE', 'STATUS_FEED_SIM_SECRET', 'STATUS_FEED_READ_SECONDS', 'NOTIFY_INTERVAL_MS']) delete process.env[k];
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     // Closed whatever happens: an open connection would keep this file's process alive and stall the runner.
@@ -201,5 +205,128 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
     assert.equal(fresh.action, 'missing-document');
     fund.failNext();
     assert.equal((await call('/v1/benefits/claims', t.other!, { method: 'POST', body: claim() })).status, 503, 'follow while the fund is down');
+  });
+
+  // Week 2.
+  const PROVIDER = '/v1/webhooks/status-feed/simulated-fund';
+  const post = (path: string, sent: { body: Buffer; headers: Record<string, string> }) =>
+    fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...sent.headers }, body: sent.body });
+  const handleOf = async (c: { fund: string; claimReference: string; holderCheck: string }) =>
+    (await fund.follow({ ...c, correlationId: randomUUID() })).handle;
+  const stateOf = (status: ClaimState['status'], x: Partial<ClaimState> = {}): ClaimState => {
+    const at = new Date(Date.now() - 60_000);
+    return { status, statusAt: at, history: [{ status: 'received', at: new Date(at.getTime() - 5 * 86_400_000) }, { status, at }], ...x };
+  };
+  /** The inbox messages about this claim, waiting for the relay (every 250 ms here) up to five seconds for `count` of them. */
+  interface InboxItem { about: { kind: string; id: string }; template: string; text: string; title: string | null }
+  const inbox = async (who: string, claimId: string, count: number, lang = 'ar'): Promise<InboxItem[]> => {
+    let items: InboxItem[] = [];
+    for (let i = 0; i < 50; i++) {
+      const r = await call(`/v1/me/notifications?lang=${lang}`, t[who]!);
+      items = (r.body.items as InboxItem[]).filter((m) => m.about.kind === 'claim' && m.about.id === claimId);
+      if (items.length >= count) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return items;
+  };
+  type Change = { source: string; status: string };
+
+  it('week 2: one claim with the changes CIVORA saw; another person gets 404; the agent with benefits:read sees the principal\'s', async () => {
+    const c = claim();
+    // The fund's state is pinned: the SIMULATED fund otherwise starts each claim on its own path.
+    fund.setClaim(c.claimReference, stateOf('received', { history: [{ status: 'received', at: new Date(Date.now() - 86_400_000) }], statusAt: new Date(Date.now() - 86_400_000) }));
+    const r = await call('/v1/benefits/claims', t.hedi!, { method: 'POST', body: c });
+    fund.setClaim(c.claimReference, stateOf('under-review'));
+    const one = await call(`/v1/benefits/claims/${r.body.id}`, t.hedi!);
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    assert.equal(one.body.status, 'under-review');
+    assert.deepEqual((one.body.changes as Change[]).map((x) => `${x.source}:${x.status}`), [`follow:${r.body.status}`, 'refresh:under-review']);
+    assert.equal((await call(`/v1/benefits/claims/${r.body.id}`, t.other!)).status, 404);
+    assert.equal((await call('/v1/benefits/claims/not-a-uuid', t.hedi!)).status, 404);
+    const m = await mandate('hedi', 'daughter', ['benefits:read']);
+    const theirs = await call(`/v1/benefits/claims/${r.body.id}?mandate=${m}`, t.daughter!);
+    assert.equal(theirs.status, 200);
+    assert.equal(theirs.body.changes.length, 2);
+    assert.equal((await call(`/v1/benefits/claims/${r.body.id}`, t.daughter!)).status, 404, 'without the mandate');
+  });
+
+  it('week 2: the fund\'s signed callback changes the claim; the holder and the agent who followed it are told in their inbox; a replay is applied once', async () => {
+    const m = await mandate('hedi', 'daughter', ['benefits:submit']);
+    const c = claim();
+    fund.setClaim(c.claimReference, stateOf('under-review'));
+    const r = await call(`/v1/benefits/claims?mandate=${m}`, t.daughter!, { method: 'POST', body: c });
+    assert.equal(r.status, 201);
+    const handle = await handleOf(c);
+    // The fund's state changes and the fund calls back with it.
+    fund.setClaim(c.claimReference, stateOf('approved'));
+    const sent = fund.callback(handle, { eventId: `e2e-${randomUUID()}` });
+    const first = await post(PROVIDER, sent);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { received: true, outcome: 'applied' });
+    assert.deepEqual(await (await post(PROVIDER, sent)).json(), { received: true, outcome: 'duplicate-event' });
+    const one = await call(`/v1/benefits/claims/${r.body.id}`, t.hedi!);
+    assert.equal(one.body.status, 'approved');
+    assert.equal((one.body.changes as Change[]).filter((x) => x.source === 'callback').length, 1, 'applied once');
+    const hedi = await inbox('hedi', r.body.id, 1);
+    assert.deepEqual(hedi.map((x) => x.template), ['claim.approved']);
+    assert.ok(hedi[0]!.text.includes(c.claimReference), hedi[0]!.text);
+    assert.ok(hedi[0]!.text.includes('نموذج تجريبي'), 'marked as a prototype with synthetic data');
+    assert.deepEqual((await inbox('daughter', r.body.id, 1, 'fr')).map((x) => x.template), ['claim.agent-approved']);
+    // The mandate is revoked: the holder is still told, the agent no longer.
+    assert.equal((await call(`/v1/mandates/${m}:revoke`, t.hedi!, { method: 'POST' })).status, 200);
+    fund.setClaim(c.claimReference, stateOf('paid', { amount: 125000, currency: 'TND' }));
+    const paid = fund.callback(handle);
+    assert.equal((await post(PROVIDER, paid)).status, 200);
+    assert.deepEqual((await inbox('hedi', r.body.id, 2)).map((x) => x.template), ['claim.paid', 'claim.approved']);
+    await new Promise((ok) => setTimeout(ok, 1000));
+    assert.deepEqual((await inbox('daughter', r.body.id, 1)).map((x) => x.template), ['claim.agent-approved']);
+  });
+
+  it('week 2: when the fund\'s own answer is older than what its callback brought, the claim keeps the later state, in the API too', async () => {
+    const c = claim();
+    const older = stateOf('under-review', { statusAt: new Date(Date.now() - 86_400_000),
+      history: [{ status: 'received', at: new Date(Date.now() - 3 * 86_400_000) }, { status: 'under-review', at: new Date(Date.now() - 86_400_000) }] });
+    fund.setClaim(c.claimReference, older);
+    const r = await call('/v1/benefits/claims', t.other!, { method: 'POST', body: c });
+    assert.equal((await post(PROVIDER, fund.callback(await handleOf(c), { state: stateOf('action-needed', { action: 'missing-document' }) }))).status, 200);
+    const one = await call(`/v1/benefits/claims/${r.body.id}`, t.other!);
+    assert.equal(one.body.status, 'action-needed', 'not the older answer the fund gave on the refresh');
+    assert.equal(one.body.action, 'missing-document');
+    assert.equal(one.body.stale, false);
+  });
+
+  it('week 2: callbacks refused before they are read: wrong signature 401, outside the window 401, not a callback 400, unknown provider 404; one nobody follows is 200', async () => {
+    const c = claim();
+    await call('/v1/benefits/claims', t.other!, { method: 'POST', body: c });
+    const handle = await handleOf(c);
+    const sent = fund.callback(handle);
+    const tampered = { body: Buffer.from(sent.body.toString().replace('"eventId":"', '"eventId":"x')), headers: sent.headers };
+    assert.equal((await post(PROVIDER, tampered)).status, 401);
+    assert.equal((await post(PROVIDER, { body: sent.body, headers: {} })).status, 401);
+    assert.equal((await post(PROVIDER, fund.callback(handle, { signedAt: new Date(Date.now() - 10 * 60_000) }))).status, 401);
+    assert.equal((await post('/v1/webhooks/status-feed/another-fund', sent)).status, 404);
+    // Signed, but about a handle no claim has: the fund is not told whether CIVORA follows it.
+    const other = claim();
+    const nobody = await post(PROVIDER, fund.callback(await handleOf(other)));
+    assert.equal(nobody.status, 200);
+    assert.deepEqual(await nobody.json(), { received: true, outcome: 'applied' });
+    // A user's token does not make a callback: the signature does.
+    const withToken = await fetch(`${base}${PROVIDER}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t.other}` }, body: sent.body });
+    assert.equal(withToken.status, 401);
+  });
+
+  it('week 2: the scheduled read asks the fund about claims not checked for a while and tells the holder of a change (SMS-worthy: rejected)', async () => {
+    const c = claim();
+    fund.setClaim(c.claimReference, stateOf('under-review', { statusAt: new Date(Date.now() - 86_400_000),
+      history: [{ status: 'received', at: new Date(Date.now() - 3 * 86_400_000) }, { status: 'under-review', at: new Date(Date.now() - 86_400_000) }] }));
+    const r = await call('/v1/benefits/claims', t.other!, { method: 'POST', body: c });
+    fund.setClaim(c.claimReference, stateOf('rejected'));
+    const b = app.get(BENEFITS, { strict: false }) as Benefits;
+    const counts = await b.readDue({ limit: 500, afterSeconds: 0, leaseSeconds: 60 });
+    assert.ok(counts.changed >= 1, JSON.stringify(counts));
+    const one = await call(`/v1/benefits/claims/${r.body.id}`, t.other!);
+    assert.equal(one.body.status, 'rejected');
+    assert.ok((one.body.changes as Change[]).some((x) => x.source === 'read' && x.status === 'rejected'));
+    assert.deepEqual((await inbox('other', r.body.id, 1, 'en')).map((x) => x.template), ['claim.rejected']);
   });
 });

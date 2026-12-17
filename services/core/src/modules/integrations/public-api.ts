@@ -5,3 +5,4 @@ export { type CreatedPayment, type PaymentProvider, type ProviderPaymentStatus, 
   type WebhookKind, WebhookRejected } from './ports/payment-provider';
 export { type EidIdentity, type EidLoa, EidRejected, EidUnavailable, type NationalEid } from './ports/national-eid';
 export { MessageNotSent, type MessagingChannel, type OutboundMessage } from './ports/messaging';
+export { CLAIM_OUTBOX } from './benefits/tokens';

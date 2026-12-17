@@ -318,3 +318,22 @@ spec:
           annotations:
             summary: "The fraud check for {{ $labels.provider }} in {{ $labels.namespace }} has not finished for more than 30 minutes: payment attempts and declines are not being compared with the thresholds."
             runbook: "docs/phase-8/01-payments-design.md §7"
+    - name: civora-claims
+      rules:
+        - alert: CivoraClaimCallbackSignatureFailures
+          # Phase 9 week 2 (P9-F2): callbacks claiming to come from a fund that failed the signature or time check: forged or
+          # replayed callbacks, or a callback key out of step with the fund (then no change reaches anyone by callback).
+          expr: sum by (namespace, provider) (increase(civora_claim_callbacks_rejected_total{reason=~"signature|stale"}[10m])) > 5
+          labels: { severity: page }
+          annotations:
+            summary: "More than 5 callbacks claiming to come from {{ $labels.provider }} in {{ $labels.namespace }} failed the signature or time check in 10 minutes: forged or replayed callbacks, or a key out of step with the fund."
+            runbook: "docs/phase-9/05-claim-changes-and-notifications.md §5"
+        - alert: CivoraClaimReadsUnavailable
+          # The scheduled read finds the fund unavailable for most claims: people see the last status the fund gave (stale)
+          # and hear of no change.
+          expr: (sum by (namespace, provider) (increase(civora_claim_reads_total{outcome="unavailable"}[1h])) / sum by (namespace, provider) (increase(civora_claim_reads_total[1h]))) > 0.5
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The fund {{ $labels.provider }} did not answer most scheduled reads in {{ $labels.namespace }} over the last hour: claims show the last status the fund gave and no change is told."
+            runbook: "docs/phase-9/05-claim-changes-and-notifications.md §5"

@@ -10,7 +10,7 @@ export interface PlannedMessage {
   source: string;
   source_event_id: number;
   event_type: string;
-  subject_kind: 'case' | 'appointment' | 'payment';
+  subject_kind: 'case' | 'appointment' | 'payment' | 'claim';
   subject_id: string;
   template_key: string;
   params: Record<string, unknown>;
@@ -31,12 +31,24 @@ export interface PlannedMessage {
  * - A case past its deadline: to the office's supervisors, in the Workspace only.
  * - A payment received or declined (Phase 8 week 3): to the payer, in the inbox and by e-mail (they are paying at that
  *   moment: no SMS). A duplicate charge is told with its refund (week 4).
+ * - A claim at a social fund (Phase 9 week 2, P9-F2): its status as the fund reports it changed, or the fund asks for
+ *   something else. To the holder; by SMS too when the fund asks for something, has paid or has rejected the claim. To
+ *   the agent who followed it for them, while their mandate covers benefits:read (PROPOSED, PV-9), in the inbox and by
+ *   e-mail only, with wording of its own. The first status (when the claim is followed) is not told: the person sees it.
  */
 const CASE_STATUS: Record<string, { key: string; sms: boolean }> = {
   received: { key: 'case.received', sms: false },
   'in-analysis': { key: 'case.in-analysis', sms: false },
   'information-requested': { key: 'case.information-requested', sms: true },
   decided: { key: 'case.decided', sms: true },
+};
+
+const CLAIM_STATUS: Record<string, { sms: boolean }> = {
+  'under-review': { sms: false },
+  'action-needed': { sms: true },
+  approved: { sms: false },
+  paid: { sms: true },
+  rejected: { sms: true },
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,6 +116,19 @@ export function plan(e: OutboxEvent, o: PlanOptions): PlannedMessage[] {
     const amount = typeof raw === 'number' && Number.isSafeInteger(raw) ? raw : null;
     const params = { reference: str(p.reference), amount, currency: str(p.currency), at: str(p.at) ?? e.occurredAt.toISOString(), timeZone: o.timeZone };
     return toPerson(uuid(p.payerId), 'payment', e.type, params, false);
+  }
+
+  if (e.source === 'integrations') {
+    if (e.type !== 'claim.status-changed') return [];
+    const status = str(p.status);
+    const s = status ? CLAIM_STATUS[status] : undefined;
+    // A change of the action asked for keeps the status action-needed: it is told again.
+    if (!s || (status === p.previousStatus && status !== 'action-needed')) return [];
+    const amount = typeof p.amount === 'number' && Number.isSafeInteger(p.amount) ? p.amount : null;
+    const params = { reference: str(p.reference), amount, currency: str(p.currency), at: str(p.statusAt) ?? e.occurredAt.toISOString(), timeZone: o.timeZone };
+    if (p.role === 'agent') return toPerson(uuid(p.recipientId), 'claim', `claim.agent-${status}`, params, false);
+    if (p.role !== 'holder') return [];
+    return toPerson(uuid(p.recipientId), 'claim', `claim.${status}`, params, s.sms);
   }
   return [];
 }
