@@ -46,7 +46,7 @@ export default async function LangLayout({ children, params }: { children: React
     : mode === 'workspace'
       ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['workspace/appointments', 'nav.officeAppointments'], ['workspace/recovery', 'nav.counterRecovery'], ['workspace/reconciliation', 'nav.reconciliation'], ['workspace/payment-alerts', 'nav.paymentAlerts'], ['security', 'nav.security']] : [['', 'nav.home']])
     : session
-      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['receipts', 'nav.receipts'], ['appointments', 'nav.appointments'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ...(config().healthUrl ? [['health', 'nav.health'] as [string, string]] : []), ['status', 'nav.status'], ['services/search', 'nav.services']]
+      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['receipts', 'nav.receipts'], ['appointments', 'nav.appointments'], ['benefits', 'nav.benefits'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ...(config().healthUrl ? [['health', 'nav.health'] as [string, string]] : []), ['status', 'nav.status'], ['services/search', 'nav.services']]
       : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}

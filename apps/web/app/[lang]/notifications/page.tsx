@@ -42,6 +42,7 @@ export default async function Inbox({ params, searchParams }: { params: Promise<
                       {m.about.kind === 'case' && UUID.test(m.about.id) ? <a href={`/${lang}/requests/${m.about.id}`}>{t.t('inbox.openRequest')}</a> : null}
                       {m.about.kind === 'appointment' && UUID.test(m.about.id) ? <a href={`/${lang}/appointments/${m.about.id}`} data-testid="inbox-open-appointment">{t.t('inbox.openAppointment')}</a> : null}
                       {m.about.kind === 'payment' && UUID.test(m.about.id) ? <a href={`/${lang}/payments/${m.about.id}`} data-testid="inbox-open-payment">{t.t('inbox.openPayment')}</a> : null}
+                      {m.about.kind === 'claim' && UUID.test(m.about.id) ? <a href={`/${lang}/benefits/${m.about.id}`} data-testid="inbox-open-claim">{t.t('inbox.openClaim')}</a> : null}
                       {!m.read ? (
                         <form action={markMessageRead}>
                           <input type="hidden" name="lang" value={lang} /><input type="hidden" name="id" value={m.id} />
