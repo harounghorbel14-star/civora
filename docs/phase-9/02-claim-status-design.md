@@ -127,7 +127,7 @@ Every answer says `simulated: true` while the fund is simulated, and `followedBy
 | `simulated-fund.adapter.test.ts` | Contract (5 tests); deterministic story; dates; secrets; the integration log carries no reference, check or handle; mode rule in every environment | 10/10 |
 | `status-subscription.db.test.ts` | Row security for holder, agent and stranger; no direct writes; the agent's row names agent and mandate; attempt limit and parallel safety; unavailable fund not counted; 20-claim limit; `record_status` checks; `record_mandate_use` scope, state, dates and the ten-minute read rule; the event constraint | 11/11 |
 | `benefits.e2e.test.ts` | The API on the real application as the least-privilege role: holder follows (201/200); 404 for wrong check and unknown fund alike; 400s; 429; staff 403; agent with read reads and is refused submit; agent with submit follows and stops following; each use in the principal's log; wrong, revoked, unknown and other-domain mandates 403; stale status when the fund is down, fresh when it answers | 8/8 |
-| Whole core suite with the database | No regression. One existing test (`fraud.db.test.ts`, the down migration) assumed its migration was the newest; it now counts the later ones | 474 pass, 0 fail, 2 skipped |
+| Whole core suite with the database | No regression. One existing test (`fraud.db.test.ts`, the down migration) assumed its migration was the newest; it now counts the later ones | 473 pass, 1 fail (that test), 2 skipped; after the fix its file passes 10/10 (the whole suite was not re-run locally; CI runs it) |
 | Web unit tests, type check | Labels in three languages | 115/115 |
 
 ## 7. Open items
