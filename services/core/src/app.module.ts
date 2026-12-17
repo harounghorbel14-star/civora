@@ -11,6 +11,7 @@ import { CasesModule } from './modules/cases/cases.module';
 import { CatalogueModule } from './modules/catalogue/catalogue.module';
 import { ConsentAuditModule } from './modules/consent-audit/consent-audit.module';
 import { IdentityAccessModule } from './modules/identity-access/identity-access.module';
+import { BenefitsModule } from './modules/integrations/benefits.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -36,6 +37,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
     NotificationsModule,
     ConsentAuditModule,
     IntegrationsModule,
+    BenefitsModule,
   ],
   controllers: [MetricsController],
 })

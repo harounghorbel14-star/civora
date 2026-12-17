@@ -309,6 +309,127 @@
         ],
         "type": "object"
       },
+      "ClaimDto": {
+        "properties": {
+          "action": {
+            "description": "What the fund asks of the person, when the status is action-needed",
+            "enum": [
+              "missing-document",
+              "contact-fund",
+              "confirm-bank-details"
+            ],
+            "type": "string"
+          },
+          "amount": {
+            "description": "Approved or paid amount, in the currency's smallest unit (millimes for TND)",
+            "type": "number"
+          },
+          "checkedAt": {
+            "description": "When the fund last answered for this claim",
+            "format": "date-time",
+            "type": "string"
+          },
+          "claimReference": {
+            "example": "SIM-7Q2K9D4M",
+            "type": "string"
+          },
+          "currency": {
+            "example": "TND",
+            "type": "string"
+          },
+          "followedBy": {
+            "description": "Who started following it: the holder, or an agent under a mandate",
+            "enum": [
+              "holder",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "fund": {
+            "example": "sim-fund",
+            "type": "string"
+          },
+          "history": {
+            "description": "Steps so far, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/ClaimStepDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "simulated": {
+            "description": "True when the statuses come from a SIMULATED fund: no real claim",
+            "type": "boolean"
+          },
+          "stale": {
+            "description": "True when the fund did not answer this time: the status is the last one it gave",
+            "type": "boolean"
+          },
+          "staleReason": {
+            "enum": [
+              "not-found",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "As the fund reports it (PROPOSED vocabulary, Q9-5)",
+            "enum": [
+              "received",
+              "under-review",
+              "action-needed",
+              "approved",
+              "paid",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "statusAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fund",
+          "claimReference",
+          "status",
+          "statusAt",
+          "history",
+          "checkedAt",
+          "stale",
+          "simulated",
+          "followedBy"
+        ],
+        "type": "object"
+      },
+      "ClaimStepDto": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "received",
+              "under-review",
+              "action-needed",
+              "approved",
+              "paid",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "at"
+        ],
+        "type": "object"
+      },
       "CodeSentDto": {
         "properties": {
           "expiresAt": {
@@ -750,6 +871,31 @@
         ],
         "type": "object"
       },
+      "FollowClaimDto": {
+        "properties": {
+          "claimReference": {
+            "description": "The claim's reference at the fund",
+            "example": "SIM-7Q2K9D4M",
+            "type": "string"
+          },
+          "fund": {
+            "description": "The fund's code (only the SIMULATED fund, sim-fund, exists)",
+            "example": "sim-fund",
+            "type": "string"
+          },
+          "holderCheck": {
+            "description": "The check the fund gave the insured person with the reference (PROPOSED, Q9-5). Never stored",
+            "example": "482913",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fund",
+          "claimReference",
+          "holderCheck"
+        ],
+        "type": "object"
+      },
       "HealthChecks": {
         "properties": {
           "countryPack": {
@@ -1116,13 +1262,8 @@
       "MandateEventDto": {
         "properties": {
           "action": {
-            "enum": [
-              "created",
-              "accepted",
-              "revoked",
-              "renounced",
-              "acted"
-            ],
+            "description": "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate",
+            "example": "acted",
             "type": "string"
           },
           "actorRole": {
@@ -2938,6 +3079,151 @@
         "summary": "Move an appointment to another time of the same office (the applicant or the office's staff), or record attendance (staff)",
         "tags": [
           "appointments"
+        ]
+      }
+    },
+    "/v1/benefits/claims": {
+      "get": {
+        "operationId": "listBenefitClaims",
+        "parameters": [
+          {
+            "description": "Act for the principal of this mandate (you are its agent). Its scopes must cover the action; every use is in the mandate's log",
+            "in": "query",
+            "name": "mandate",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClaimDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "description": "Staff, or no active mandate of yours allows benefits:read"
+          },
+          "503": {
+            "description": "Not available in this cell (STATUS_FEED_MODE off)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The claims at social funds the caller follows, or (with mandate) the principal's, needing benefits:read (P9-API1, P9-F3). Each is asked of the fund again; when the fund does not answer, the last status it gave, marked stale. SIMULATED fund only",
+        "tags": [
+          "benefits"
+        ]
+      },
+      "post": {
+        "operationId": "followBenefitClaim",
+        "parameters": [
+          {
+            "description": "Act for the principal of this mandate (you are its agent). Its scopes must cover the action; every use is in the mandate's log",
+            "in": "query",
+            "name": "mandate",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowClaimDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDto"
+                }
+              }
+            },
+            "description": "Already followed: refreshed"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Follow a claim at a fund, by its reference and the holder check the fund gave (P9-F3); with mandate, for the principal, needing benefits:submit. 201 new; 200 already followed. 404 when the fund knows no such claim or the check does not match (never told apart). 429 after ten claims not found in an hour (PROPOSED). 409 at twenty followed claims (PROPOSED). SIMULATED fund only",
+        "tags": [
+          "benefits"
+        ]
+      }
+    },
+    "/v1/benefits/claims/{id}": {
+      "delete": {
+        "operationId": "unfollowBenefitClaim",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act for the principal of this mandate (you are its agent). Its scopes must cover the action; every use is in the mandate's log",
+            "in": "query",
+            "name": "mandate",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No longer followed"
+          },
+          "404": {
+            "description": "No such followed claim of yours (or of the principal)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop following a claim; with mandate, for the principal, needing benefits:submit",
+        "tags": [
+          "benefits"
         ]
       }
     },

@@ -10,7 +10,7 @@ interface Mandate { id: string; role: 'principal' | 'agent'; status: string; sco
 interface MandateEvent { action: string; actorRole: string; at: string }
 
 /** Scopes offered when giving a mandate (identity and mandates themselves can never be delegated). */
-const OFFERED = ['cases:read', 'cases:submit', 'documents:read', 'appointments:manage', 'payments:read', 'benefits:read'];
+const OFFERED = ['cases:read', 'cases:submit', 'documents:read', 'appointments:manage', 'payments:read', 'benefits:read', 'benefits:submit'];
 
 export default async function Mandates({ params, searchParams }: { params: Promise<{ lang: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang } = await params;
@@ -49,7 +49,10 @@ export default async function Mandates({ params, searchParams }: { params: Promi
                 <summary>{t.t('mandates.history')}</summary>
                 <ol data-testid="mandate-events">
                   {(events[i]?.status === 200 ? events[i]!.body : []).map((e, j) => (
-                    <li key={j} data-action={e.action}>{t.t(`mandates.event.${e.action}`)} · {date(e.at)}</li>
+                    <li key={j} data-action={e.action}>
+                      {/* Phase 9 (P9-F3): an agent's use in a module is logged as <domain>:<level>, e.g. benefits:read. */}
+                      {e.action.includes(':') ? `${t.t('mandates.event.used')} ${describeScopes(t, [e.action])}` : t.t(`mandates.event.${e.action}`)} · {date(e.at)}
+                    </li>
                   ))}
                 </ol>
               </details>

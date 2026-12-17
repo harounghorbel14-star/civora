@@ -157,6 +157,14 @@ export class IamRepository {
     });
   }
 
+  /**
+   * Records an agent's use of a mandate in another module (Phase 9, P9-F3) and returns the principal, or null when the
+   * caller is not the agent of an active, unexpired mandate whose scopes cover the action (checked again in the database).
+   */
+  recordMandateUse(agentId: string, id: string, action: string): Promise<string | null> {
+    return this.asPerson(agentId, async (c) => (await c.query<{ p: string | null }>('select iam.record_mandate_use($1, $2) as p', [id, action])).rows[0]!.p);
+  }
+
   mandateEvents(personId: string, id: string): Promise<{ action: string; actorRole: 'principal' | 'agent'; at: Date }[]> {
     return this.asPerson(personId, async (c) => {
       const r = await c.query(

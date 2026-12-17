@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -320,8 +321,10 @@ describe('payments fraud alerts (Phase 8 week 6, P8-SEC4)', { skip: !adminUrl &&
   });
 
   it('the down migration refuses while signals exist', () => {
+    // Later migrations (Phase 9 onwards) are reverted first; then this one must refuse.
+    const steps = readdirSync(resolve(root, 'migrations')).filter((f) => f.endsWith('.sql') && f >= '1767571200000_payments-fraud-signals.sql').length;
     assert.throws(() => execFileSync(resolve(root, 'node_modules', '.bin', 'node-pg-migrate'),
-      ['down', '1', '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations'],
+      ['down', String(steps), '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations'],
       { cwd: root, env: { ...process.env, DATABASE_URL: dbUrl }, stdio: 'pipe' }), /fraud signals exist/);
   });
 });

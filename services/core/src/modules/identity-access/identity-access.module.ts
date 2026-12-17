@@ -7,6 +7,7 @@ import { IntegrationsModule, MESSAGING, type MessagingChannel, NATIONAL_EID, typ
 import { IdentityGuard } from './identity.guard';
 import { IamRepository } from './iam.repository';
 import { MandatesController } from './mandates.controller';
+import { IamMandateAuthority, type MandateAuthority } from './mandate-authority';
 import { MeController } from './me.controller';
 import { KeycloakAccountDirectory, KeycloakAdmin, KeycloakCitizenDirectory, KeycloakContactDirectory, KeycloakCounterDirectory, KeycloakRecoveryDirectory, KeycloakStaffDirectory, loadAdminConfig, loadInvitationConfig, loadProvisionerConfig } from './keycloak-admin';
 import { InvitationsController, type InvitationsDeps, MyMembershipsController, OrgUnitsController } from './org.controller';
@@ -30,7 +31,7 @@ import { StatusAccessController } from './status-access.controller';
 import { loadOidcConfig, TokenVerifier } from './token-verifier';
 import { IamStaffDirectory, type StaffDirectory } from './staff-directory';
 import { DirectoryPersonContacts, type PersonContacts } from './person-contacts';
-import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, COUNTER_RECOVERY, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
+import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, COUNTER_RECOVERY, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, MANDATE_AUTHORITY, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
 
 /**
  * Bounded context: identity-access (Phase 3: citizen and staff accounts, profile, mandates, organisation, identity links).
@@ -240,13 +241,20 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
       inject: [IAM_REPOSITORY],
       useFactory: (repo: IamRepository | null): StaffDirectory | null => (repo ? new IamStaffDirectory(repo) : null),
     },
+    {
+      // How other modules act for a principal under a mandate (public API; Phase 9, P9-F3): Cedar decides, the database
+      // checks again and records the use in the mandate's log.
+      provide: MANDATE_AUTHORITY,
+      inject: [IAM_REPOSITORY, POLICY_ENGINE],
+      useFactory: (repo: IamRepository | null, policies: PolicyEngine): MandateAuthority | null => (repo ? new IamMandateAuthority(repo, policies) : null),
+    },
     IdentityGuard,
     StepUpGuard,
   ],
   // Other modules (the wallet) put the guard on their routes (public-api.ts). Nest builds a guard in the module of the
   // controller that uses it, so the guard's own dependencies are exported with it; nothing else may use them there.
   // StepUpGuard and STEP_UP_MAX_AGE: other modules' controllers use RequireStepUp (guards are built in the controller's module).
-  exports: [IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS, STAFF_DIRECTORY, POLICY_ENGINE],
+  exports: [IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS, STAFF_DIRECTORY, POLICY_ENGINE, MANDATE_AUTHORITY],
 })
 export class IdentityAccessModule implements OnApplicationShutdown {
   constructor(@Inject(IAM_REPOSITORY) private readonly repo: IamRepository | null) {}

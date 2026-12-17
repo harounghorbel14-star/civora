@@ -31,7 +31,8 @@ class AcceptMandate {
   @ApiProperty({ description: 'The invitation code received from the principal' }) invitationCode!: string;
 }
 class MandateEventDto {
-  @ApiProperty({ enum: ['created', 'accepted', 'revoked', 'renounced', 'acted'] }) action!: string;
+  /** A life-cycle event, or `<domain>:<level>` when the agent used the mandate in a module (Phase 9, P9-F3), e.g. `benefits:read`. */
+  @ApiProperty({ example: 'acted', description: "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate" }) action!: string;
   @ApiProperty({ enum: ['principal', 'agent'] }) actorRole!: string;
   @ApiProperty({ format: 'date-time' }) at!: string;
 }

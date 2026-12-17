@@ -141,7 +141,7 @@ The plan follows option (a). Under (c), weeks 1 to 4 only, until E-01 exists. Un
 
 | Week | Work | Items |
 |---|---|---|
-| 1 | Design record. The inbound `StatusFeed` port, a SIMULATED fund adapter and their contract tests; the mode refused in pilot and production; `integrations.status_subscription` with row security; `GET /v1/benefits/claims`, mandate-aware (`benefits:read`) | P9-O1, D1, A1, DB1, API1 |
+| 1 | Design record. The inbound `StatusFeed` port, a SIMULATED fund adapter and their contract tests; the mode refused in pilot and production; `integrations.status_subscription` with row security; `GET /v1/benefits/claims`, mandate-aware (`benefits:read`). **Built, not accepted:** [02](02-claim-status-design.md) | P9-O1, D1, A1, DB1, API1 |
 | 2 | Status changes from the fund (signed callbacks and a scheduled read), the claim timeline, notifications to the person and to an agent, in each one's language; the citizen's pages in Arabic, French and English with the "acting on behalf of" banner | P9-F1, F2, F3, D2 |
 | 3 | J3 end to end in Chromium: the mandate at a counter, the daughter's acceptance, the claim reference, the timeline, "action needed", the payment notice; the PROPOSED anti-abuse step (Q9-8). Attestation case types in the pack (synthetic) | P9-T1, DB3 |
 | 4 | Parental mandate on synthetic data: a legal basis on mandates (parental, guardianship, voluntary), set at a counter after a document check, ending at majority; what is stored about a minor, kept to the minimum; PROPOSED DEFAULTS until Q9-1 | P9-SEC1 |
