@@ -1,9 +1,9 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AdapterModeError, type AdapterMode, type AdapterRegistration, assertModeAllowed } from '../../../adapter-registry';
 import type { AppConfig } from '../../../../../config/app-config';
 import type { IntegrationLogger } from '../../../integration-log';
-import { type ClaimAction, ClaimNotFound, type ClaimState, type ClaimStatus, type ClaimStep, type FollowClaim, type StatusFeed,
-  StatusFeedUnavailable } from '../../../ports/status-feed';
+import { CallbackRejected, type ClaimAction, ClaimNotFound, type ClaimState, type ClaimStatus, type ClaimStep, type FollowClaim,
+  parseClaimState, type StatusCallback, type StatusFeed, StatusFeedUnavailable } from '../../../ports/status-feed';
 
 /** Register entries S-01 to S-03 (social funds), class 3 while NOT STARTED: simulated mode only (ADR-028). */
 export const SIMULATED_FUND_REGISTRATION: AdapterRegistration = { port: 'StatusFeed', provider: 'simulated-fund', registerEntry: 'S-01', integrationClass: 3 };
@@ -17,6 +17,12 @@ const HANDLE = /^(SIM-[A-Z0-9]{8})\.([0-9a-z]{1,6})\.([A-Za-z0-9_-]{22})$/;
 const DAY = 86_400_000;
 /** A handle older than this is refused as unknown (about ten years); one from a later day than today, too. */
 const MAX_HANDLE_AGE_DAYS = 3660;
+/** The simulated fund's callback signature header (week 2): t=<unix seconds>,v1=<HMAC-SHA-256 hex of "t.body">. */
+export const SIM_FUND_SIGNATURE = 'x-sim-fund-signature';
+/** A callback signed more than this far from the receiver's clock is refused (either way). */
+const CALLBACK_WINDOW_S = 300;
+const CALLBACK_MAX_BYTES = 16_384;
+const EVENT_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 /** Paths a simulated claim takes, chosen from the reference's digest. */
 const PATHS: readonly (readonly ClaimStatus[])[] = [
   ['received', 'under-review', 'approved', 'paid'],
@@ -54,12 +60,50 @@ export class SimulatedFund implements StatusFeed {
   readonly mode: AdapterMode;
   readonly simulated = true;
   readonly funds = [SIMULATED_FUND] as const;
+  readonly callbackHeaders = [SIM_FUND_SIGNATURE] as const;
   private readonly overrides = new Map<string, ClaimState | 'gone'>();
   private unavailable = 0;
+  /** The key the simulated fund signs its callbacks with, derived from the fund's secret (one secret to configure). */
+  private readonly callbackKey: Buffer;
 
   constructor(private readonly secret: Buffer, private readonly log: IntegrationLogger, private readonly now: () => Date = () => new Date()) {
     if (secret.length < 32) throw new Error('the simulated fund secret must be at least 32 bytes');
     this.mode = assertModeAllowed(SIMULATED_FUND_REGISTRATION, 'simulated', { productionAdaptersFlag: false });
+    this.callbackKey = createHmac('sha256', secret).update('simulated-fund callback key').digest();
+  }
+
+  /**
+   * Harness (week 2): the callback the simulated fund would send now for a handle, signed: the claim's state as the fund
+   * sees it (or the given one), with an event id. The tests and the demo post it to /v1/webhooks/status-feed/simulated-fund.
+   */
+  callback(handle: string, o: { eventId?: string; state?: ClaimState; signedAt?: Date } = {}): { body: Buffer; headers: Record<string, string> } {
+    const m = HANDLE.exec(handle);
+    if (!m) throw new Error('not a simulated handle');
+    const state = o.state ?? this.stateOf(m[1]!, parseInt(m[2]!, 36));
+    const body = Buffer.from(JSON.stringify({ eventId: o.eventId ?? `sim-${randomUUID()}`, fund: SIMULATED_FUND, handle, state }));
+    return { body, headers: { [SIM_FUND_SIGNATURE]: this.sign(body, o.signedAt ?? this.now()) } };
+  }
+
+  verifyCallback(rawBody: Buffer, headers: Record<string, string | undefined>, now: Date): StatusCallback {
+    const sig = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(headers[SIM_FUND_SIGNATURE] ?? '');
+    if (!sig) throw new CallbackRejected('signature', 'no valid signature header');
+    const t = Number(sig[1]);
+    const expected = createHmac('sha256', this.callbackKey).update(`${t}.`).update(rawBody).digest();
+    if (!timingSafeEqual(expected, Buffer.from(sig[2]!, 'hex'))) throw new CallbackRejected('signature', 'signature does not match');
+    if (Math.abs(now.getTime() / 1000 - t) > CALLBACK_WINDOW_S) throw new CallbackRejected('stale', 'signed outside the time window');
+    if (rawBody.length > CALLBACK_MAX_BYTES) throw new CallbackRejected('malformed', 'too large');
+    let o: Record<string, unknown>;
+    try { o = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>; } catch { throw new CallbackRejected('malformed', 'not JSON'); }
+    const state = o && typeof o === 'object' ? parseClaimState(o.state) : null;
+    if (!state || typeof o.eventId !== 'string' || !EVENT_ID.test(o.eventId) || o.fund !== SIMULATED_FUND || typeof o.handle !== 'string' || !HANDLE.test(o.handle)) {
+      throw new CallbackRejected('malformed', 'not a callback of this fund');
+    }
+    return { eventId: o.eventId, fund: SIMULATED_FUND, handle: o.handle, state };
+  }
+
+  private sign(body: Buffer, at: Date): string {
+    const t = Math.floor(at.getTime() / 1000);
+    return `t=${t},v1=${createHmac('sha256', this.callbackKey).update(`${t}.`).update(body).digest('hex')}`;
   }
 
   /** The holder check the simulated fund printed for a reference (for tests and the demo; a real fund gives it to the person). */

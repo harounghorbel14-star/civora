@@ -5,6 +5,7 @@
 const TITLES: [prefix: string, key: string][] = [
   ['appointments/new', 'appt.new.title'],
   ['appointments', 'appt.title'],
+  ['benefits', 'claims.title'],
   ['requests/new', 'req.new.title'],
   ['requests', 'req.title'],
   ['payments', 'pay.view.title'],

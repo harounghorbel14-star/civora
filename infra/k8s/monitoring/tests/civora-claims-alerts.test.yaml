@@ -1,0 +1,36 @@
+# promtool unit tests for the claims group of civora-infrastructure-alerts.yaml (Phase 9 week 2, docs/phase-9/05 §5).
+# Two core replicas: the alerts are per namespace and provider, whichever replica received the callback or read the claim.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: callback signature failures page above five in ten minutes; ordinary callbacks alert nothing
+    interval: 1m
+    input_series:
+      # Two refused signatures a minute on replica a from 20m to 22m, then none; two stale a minute on replica b at 21m only.
+      - { series: 'civora_claim_callbacks_rejected_total{namespace="civora-tn",pod="core-a",provider="simulated-fund",reason="signature"}', values: '0x20 2 4 6 6x40' }
+      - { series: 'civora_claim_callbacks_rejected_total{namespace="civora-tn",pod="core-b",provider="simulated-fund",reason="stale"}', values: '0x21 2 2x40' }
+      - { series: 'civora_claim_callbacks_rejected_total{namespace="civora-tn",pod="core-b",provider="simulated-fund",reason="malformed"}', values: '0+1x60' }
+      - { series: 'civora_claim_callbacks_total{namespace="civora-tn",pod="core-a",provider="simulated-fund",outcome="applied"}', values: '0+5x60' }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: CivoraClaimCallbackSignatureFailures, exp_alerts: [] }
+      - eval_time: 23m
+        alertname: CivoraClaimCallbackSignatureFailures
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, provider: simulated-fund }
+            exp_annotations: { summary: "More than 5 callbacks claiming to come from simulated-fund in civora-tn failed the signature or time check in 10 minutes: forged or replayed callbacks, or a key out of step with the fund.", runbook: "docs/phase-9/05-claim-changes-and-notifications.md §5" }
+      - { eval_time: 40m, alertname: CivoraClaimCallbackSignatureFailures, exp_alerts: [] }
+
+  - name: a fund that does not answer most scheduled reads for a quarter of an hour opens a ticket; a few misses do not
+    interval: 1m
+    input_series:
+      # Ten reads a minute; from 30m on, eight of them unavailable on replica a. Before that, one a minute unavailable.
+      - { series: 'civora_claim_reads_total{namespace="civora-tn",pod="core-a",provider="simulated-fund",outcome="unavailable"}', values: '0+1x30 30+8x90' }
+      - { series: 'civora_claim_reads_total{namespace="civora-tn",pod="core-b",provider="simulated-fund",outcome="unchanged"}', values: '0+9x30 270+2x90' }
+    alert_rule_test:
+      - { eval_time: 29m, alertname: CivoraClaimReadsUnavailable, exp_alerts: [] }
+      - { eval_time: 60m, alertname: CivoraClaimReadsUnavailable, exp_alerts: [] }
+      - eval_time: 90m
+        alertname: CivoraClaimReadsUnavailable
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, provider: simulated-fund }
+            exp_annotations: { summary: "The fund simulated-fund did not answer most scheduled reads in civora-tn over the last hour: claims show the last status the fund gave and no change is told.", runbook: "docs/phase-9/05-claim-changes-and-notifications.md §5" }

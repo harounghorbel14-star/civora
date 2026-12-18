@@ -16,21 +16,21 @@ One row per specification item ([00](00-phase-9-start-and-specification-audit.md
 |---|---|---|---|
 | P9-O1 status-tracking patterns for social funds | **Built (week 1)**, in review | [02](02-claim-status-design.md) §2; [PR #60](https://github.com/harounghorbel14-star/civora/pull/60) | No real fund (S-01 to S-03 NOT STARTED) |
 | P9-O2 verifiable diplomas | Not started | — | Waits for P9-DEC1 (weeks 5–7) |
-| P9-D1 status adapter pattern (simulated) | **Built (week 1)**, in review | `ports/status-feed.ts`; `status-feed.contract.ts` (5 contract tests); `simulated-fund.adapter.ts`; mode refused in pilot and production (`statusFeedMode`, test in every environment) | Signed callbacks and a scheduled read: week 2 |
-| P9-D2 reimbursement tracking UX (J3) | Not started | — | Week 2 (pages), week 3 (journey) |
+| P9-D1 status adapter pattern (simulated) | **Built (weeks 1–2)**, in review | `ports/status-feed.ts`; `status-feed.contract.ts` (7 contract tests); `simulated-fund.adapter.ts`; mode refused in pilot and production (`statusFeedMode`, test in every environment). Week 2: signed callbacks (`verifyCallback`, `POST /v1/webhooks/status-feed/{provider}`, replay refused by event id) and a scheduled read with a lease; [05](05-claim-changes-and-notifications.md) §3 | A real fund's callback scheme and addresses (Q9-5) |
+| P9-D2 reimbursement tracking UX (J3) | **In part (week 2)**: citizen pages to follow a claim, list claims, see one with its steps and changes, stop following; in Arabic, French and English | `apps/web/app/[lang]/benefits/`; `lib/benefits.ts` (10 unit tests); [05](05-claim-changes-and-notifications.md) §6 | Not yet driven by a browser: J3 with an accessibility audit is week 3; texts not reviewed by native speakers |
 | P9-D3 diploma issuer portal | Not started | — | Waits for P9-DEC1 |
 | P9-D4 employer verification portal | Not started | — | Waits for P9-DEC1 |
 | P9-A1 `StatusFeed` adapters (inbound) | **Built (week 1)**, in review | [02](02-claim-status-design.md) §2; naming note in Phase 2 doc 11 §11.2 | — |
 | P9-A2 wallet issuer profiles for education | Not started | — | Waits for P9-DEC1 |
-| P9-F1 claim status timeline | **In part (week 1)**: each claim carries its steps (`history`) as the fund gives them | `ClaimView.history`; e2e test | Timeline of changes seen by CIVORA, and its page: week 2 |
-| P9-F2 notifications | Not started | — | Week 2 |
-| P9-F3 mandate-aware views | **In part (week 1)**: API side. `benefits:read` reads, `benefits:submit` follows; checked in Cedar and again in the database; each use in the principal's log | `mandate-authority.ts`; `iam.record_mandate_use`; DB tests 9–11; e2e tests 5–7 | The "acting on behalf of" banner on the claim pages: week 2 |
+| P9-F1 claim status timeline | **Built (weeks 1–2)**, in review: the fund's steps (`history`) and the changes CIVORA saw (`changes`: status, when, how learned), append-only with row security, shown on the claim page | `integrations.status_change`; `GET /v1/benefits/claims/{id}`; DB tests (9); e2e tests 9–13; [05](05-claim-changes-and-notifications.md) §2 | Retention of changes (Q9-6) |
+| P9-F2 notifications | **Built (week 2)**, in review: the holder (inbox, e-mail; SMS for action-needed, paid, rejected) and the agent while their mandate covers `benefits:read` (inbox, e-mail) hear of each change; through the integrations outbox (ADR-008) | Migration `1767830460000` (69 templates); `planner.ts` (planner test); e2e test 10 (holder and agent inboxes, replay, revoked mandate); [05](05-claim-changes-and-notifications.md) §4 | PV-11, PV-12 PROPOSED; Q9-9 for counsel; template texts not reviewed by native speakers |
+| P9-F3 mandate-aware views | **Built (weeks 1–2)**, in review: API side (week 1); week 2: the claim pages ask for the principal's claims when the person acts under a mandate (the Phase 3 banner shows on every page), and say when the mandate does not cover claims | `mandate-authority.ts`; `iam.record_mandate_use`; DB tests 9–11; e2e tests 5–7, 9; `claimsPath` unit test; [05](05-claim-changes-and-notifications.md) §6 | Browser journey (week 3) |
 | P9-F4 diploma issuance in bulk | Not started | — | Waits for P9-DEC1 |
 | P9-F5 verification by QR or link | Not started | — | Waits for P9-DEC1 |
 | P9-DB1 `integrations.status_subscription` | **Built (week 1)**, in review | Migration `1767744000000`; row security; DB tests 1–8 | Retention rule (Q9-6) |
 | P9-DB2 `wallet.issuer_profile` for education | Not started | — | Waits for P9-DEC1 |
 | P9-DB3 `cases` templates for attestations | Not started | — | Week 3 (synthetic case types) |
-| P9-API1 `GET /v1/benefits/claims` | **Built (week 1)**, in review; also `POST` and `DELETE` | OpenAPI contract (112 paths); e2e tests 1–8 | — |
+| P9-API1 `GET /v1/benefits/claims` | **Built (weeks 1–2)**, in review; also `POST`, `DELETE`, and (week 2) `GET /v1/benefits/claims/{id}` | OpenAPI contract (113 paths, 129 operations); e2e tests 1–13 | — |
 | P9-API2 `POST /v1/issuers/{id}/credentials:batch` | Not started | — | Waits for P9-DEC1 |
 | P9-API3 `GET /v1/verify/{credentialId}` | Not started | — | Waits for P9-DEC1 |
 | P9-SEC1 minors (parental mandate) | Not started | — | Week 4, PROPOSED DEFAULTS until Q9-1 |
@@ -47,6 +47,8 @@ One row per specification item ([00](00-phase-9-start-and-specification-audit.md
 |---|---|---|---|
 | #60, `2e90ca6` | New files 10/10, 11/11, 8/8; whole core suite 473 pass, 1 fail, 2 skipped | Build (pull request run) **cancelled** after a hang; `SIMULATED fund` test **failed**; Medplum image **failed** (inherited, S7-14); every other check passed | Causes and fixes in [02](02-claim-status-design.md) §6 |
 | #60, `8a79bad` | Adapter 12/12; **whole core suite re-run in full: 478 tests, 476 pass, 0 fail, 2 skipped** (S3, ClamAV); `arch:check`, `openapi:check`, crypto inventory pass | All 41 check runs finished (pull_request run 49984430756 and push run 49984421199): **39 passed**, including the build with the whole core suite (no hang) and the CodeQL, ABAC, FHIR, Keycloak-realm, gateway, k3s, DR, PostgreSQL HA, staging, load-test and image checks. **2 failed: the Medplum third-party image check on each run, CVE-2026-136270 (libc6, HIGH)**: inherited, register S7-14, also failing on `main`; not caused by this PR and not waived | Not acceptance. Merging still needs human review and branch protection |
+| #60, `bc0f282` (registers only) | Not re-run (documents only) | 20 check runs (documents-only change: fewer workflows run). Push run 49987451365 finished: **every check passed except the Medplum third-party image check, CVE-2026-136270 (libc6, HIGH)**, inherited (S7-14). Pull-request run 49987457590: Medplum failed the same way; the build was still running when this row was written | Not acceptance. The PR's description carries the final result |
+| Week 2 branch `claude/phase-9-week-2`, before its pull request | Week-2 files: DB 9/9 with week 1's 11/11; benefits e2e 13/13 (twice); adapter and planner 28/28; **whole core suite after merging week 1's head: 497 tests, 495 pass, 0 fail, 2 skipped** (S3, ClamAV); web unit tests 125/125; web typecheck and `next build` pass; `arch:check`, `openapi:check` (113 paths, 129 operations), crypto inventory, promtool `check rules` and `test rules` pass; migrations up, down two, up again | Pending: recorded by the week-2 pull request | |
 
 ## 2. Dependency register
 
@@ -83,6 +85,10 @@ One row per specification item ([00](00-phase-9-start-and-specification-audit.md
 | PV-6 | Ended subscriptions kept, invisible to the application, until a retention rule exists | [02](02-claim-status-design.md) §3.3 | Counsel (Q9-6) |
 | PV-7 | J3's anti-abuse step for principals over 70 | Week 3 | Founder, counsel (Q9-8) |
 | PV-8 | Parental mandate: legal bases, document check at a counter, end at majority, minimum data on the minor | Week 4 | Counsel (Q9-1) |
+| PV-9 | Scheduled read every 15 minutes, of claims not asked about for 6 hours; paid and rejected claims not read | [05](05-claim-changes-and-notifications.md) §3.2 | Founder; a fund (Q9-5) |
+| PV-10 | Fund callback event ids kept 30 days to refuse replays | [05](05-claim-changes-and-notifications.md) §3.1 | Founder; counsel (Q9-6) |
+| PV-11 | The agent who followed a claim is told of its changes while their mandate covers `benefits:read`, by inbox and e-mail, without an entry in the mandate's log; the text does not name the principal | [05](05-claim-changes-and-notifications.md) §4 | Founder; counsel (Q9-9) |
+| PV-12 | SMS to the holder only, for `action-needed`, `paid` and `rejected` | [05](05-claim-changes-and-notifications.md) §4 | Founder |
 
 ### 3.3 Open questions
 
@@ -96,6 +102,7 @@ One row per specification item ([00](00-phase-9-start-and-specification-audit.md
 | Q9-6 retention of statuses, subscriptions and attempts; lasting verifiability of diplomas | Counsel | Open; review requested in [04](04-review-requests.md) §1 |
 | Q9-7 age of a cached status list offline | Founder, universities, employers | Open (education half) |
 | Q9-8 J3's anti-abuse check | Founder, counsel | Open; review requested in [04](04-review-requests.md) §1 |
+| Q9-9 telling an agent of the principal's claim changes; whether that must be in the mandate's log | Counsel, founder | Open (new in week 2); review requested in [04](04-review-requests.md) §1.6 |
 
 ## 4. Review register
 
@@ -103,12 +110,13 @@ Reviews that only people can do. A row moves to "done" only with the reviewer's 
 
 | Review | Scope | Request | State |
 |---|---|---|---|
-| Counsel: retention | Q9-6 and PV-3, PV-5, PV-6 | [04](04-review-requests.md) §1 | **Pending**, not sent: the founder sends it |
+| Counsel: retention | Q9-6 and PV-3, PV-5, PV-6, PV-10 | [04](04-review-requests.md) §1 | **Pending**, not sent: the founder sends it |
+| Counsel: telling the agent | Q9-9, PV-11 | [04](04-review-requests.md) §1.6 | **Pending**, not sent |
 | Counsel: anti-abuse | Q9-8, PV-3, PV-7 | [04](04-review-requests.md) §1 | **Pending**, not sent |
 | Counsel: minors | Q9-1, PV-8 | [04](04-review-requests.md) §1 | **Pending**, not sent |
-| Native speakers: Arabic and French | Every Phase 9 label | [04](04-review-requests.md) §2 | **Pending**, not sent |
-| Founder: PROPOSED values | PV-1 to PV-8 | §3.2 | **Pending** |
-| Code review of each pull request | #60 and later | GitHub | **Pending** for #60 |
+| Native speakers: Arabic and French | Every Phase 9 label: week 1's mandate words; week 2's claim pages and 10 notification templates | [04](04-review-requests.md) §2 | **Pending**, not sent |
+| Founder: PROPOSED values | PV-1 to PV-12 | §3.2 | **Pending** |
+| Code review of each pull request | #60 and later | GitHub | **Pending** for #60 and for week 2's pull request |
 
 ## 5. Acceptance record
 
@@ -119,4 +127,4 @@ Reviews that only people can do. A row moves to "done" only with the reviewer's 
 | Testing: E2E J3; diploma batch tests; verification tests | **Not met**: J3 is week 3; the others wait for P9-DEC1 |
 | Security: minors' data protections (parental mandate); issuer authentication | **Not met**: week 4; issuer authentication waits for P9-DEC1 |
 
-**Phase 9: NOT accepted.** Before the founder can judge acceptance: P9-DEC1 taken; weeks 2 to 8 built; the reviews of §4 answered; the founder's answers on PV-1 to PV-8; every required check green on the head that is merged.
+**Phase 9: NOT accepted.** Before the founder can judge acceptance: P9-DEC1 taken; weeks 3 to 8 built (week 2 is built and in review, not accepted); the reviews of §4 answered; the founder's answers on PV-1 to PV-12; every required check green on the head that is merged.

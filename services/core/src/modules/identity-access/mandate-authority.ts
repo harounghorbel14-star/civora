@@ -10,12 +10,29 @@ import { effectiveStatus } from './mandate-rules';
  */
 export interface MandateAuthority {
   actFor(agentId: string, mandateId: string, action: string): Promise<string | null>;
+  /**
+   * Whether the mandate allows the agent `action` now, without acting: nothing is recorded in the mandate's log. For a
+   * decision about the agent that the agent did not ask for (Phase 9 week 2: whether the agent who followed a principal's
+   * claim is still told of its changes; PROPOSED, PV-9). Never use it to let the agent act: that is actFor.
+   */
+  covers(agentId: string, mandateId: string, action: string): Promise<boolean>;
 }
 
 export class IamMandateAuthority implements MandateAuthority {
   constructor(private readonly repo: IamRepository, private readonly policies: PolicyEngine) {}
 
   async actFor(agentId: string, mandateId: string, action: string): Promise<string | null> {
+    const m = await this.allowed(agentId, mandateId, action);
+    if (!m) return null;
+    const principal = await this.repo.recordMandateUse(agentId, mandateId, action);
+    return principal === m.principal_id ? principal : null;
+  }
+
+  async covers(agentId: string, mandateId: string, action: string): Promise<boolean> {
+    return (await this.allowed(agentId, mandateId, action)) !== null;
+  }
+
+  private async allowed(agentId: string, mandateId: string, action: string): Promise<{ principal_id: string } | null> {
     const m = await this.repo.getMandate(agentId, mandateId);
     if (!m || m.agent_id !== agentId) return null;
     const now = new Date();
@@ -23,8 +40,6 @@ export class IamMandateAuthority implements MandateAuthority {
       id: m.id, principal: m.principal_id, agent: m.agent_id, scopes: m.scopes,
       active: effectiveStatus(m.status, m.expires_at, now) === 'active' && m.valid_from.getTime() <= now.getTime(),
     };
-    if (!this.policies.mandateDecision({ actor: agentId, action, owner: m.principal_id, mandate: facts }).allowed) return null;
-    const principal = await this.repo.recordMandateUse(agentId, mandateId, action);
-    return principal === m.principal_id ? principal : null;
+    return this.policies.mandateDecision({ actor: agentId, action, owner: m.principal_id, mandate: facts }).allowed ? m : null;
   }
 }

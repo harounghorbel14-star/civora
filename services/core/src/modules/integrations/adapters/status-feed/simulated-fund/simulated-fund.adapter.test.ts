@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { AdapterModeError } from '../../../adapter-registry';
 import type { IntegrationCall } from '../../../integration-log';
-import { ClaimNotFound } from '../../../ports/status-feed';
+import { CallbackRejected, ClaimNotFound } from '../../../ports/status-feed';
 import { statusFeedContract } from '../status-feed.contract';
-import { SIMULATED_FUND, SimulatedFund, statusFeedMode } from './simulated-fund.adapter';
+import { SIM_FUND_SIGNATURE, SIMULATED_FUND, SimulatedFund, statusFeedMode } from './simulated-fund.adapter';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const reference = () => `SIM-${Array.from(randomBytes(8), (b) => ALPHABET[b % ALPHABET.length]).join('')}`;
@@ -18,6 +18,7 @@ describe('StatusFeed contract: SIMULATED fund (P9-D1)', () => {
       claim: () => { const r = reference(); return { reference: r, holderCheck: feed.holderCheck(r) }; },
       setState: (r, s) => feed.setClaim(r, s),
       failNext: () => feed.failNext(),
+      callback: (handle, o) => feed.callback(handle, o),
     };
   });
 });
@@ -112,5 +113,51 @@ describe('status feed mode (registers S-01 to S-03, class 3)', () => {
     for (const env of ['pilot', 'prod'] as const) {
       assert.throws(() => statusFeedMode('simulated', env), (e: unknown) => e instanceof AdapterModeError && /cannot run in (pilot|prod)/.test(e.message), env);
     }
+  });
+});
+
+describe('SIMULATED fund callbacks (Phase 9 week 2)', () => {
+  const secret = Buffer.alloc(32, 9);
+  const now = new Date('2026-12-17T12:00:00Z');
+  const reason = (f: SimulatedFund, body: Buffer, headers: Record<string, string | undefined>) => {
+    try { f.verifyCallback(body, headers, now); return 'accepted'; } catch (e) { assert.ok(e instanceof CallbackRejected); return e.reason; }
+  };
+
+  it('another secret cannot sign; a body that is not a callback of this fund is malformed, after the signature is checked', async () => {
+    const f = new SimulatedFund(secret, () => undefined, () => now);
+    const other = new SimulatedFund(Buffer.alloc(32, 10), () => undefined, () => now);
+    const r = 'SIM-TEST0001';
+    const { handle } = await f.follow({ fund: SIMULATED_FUND, claimReference: r, holderCheck: f.holderCheck(r), correlationId: randomUUID() });
+    const forged = other.callback(handle);
+    assert.equal(reason(f, forged.body, forged.headers), 'signature');
+    // Signed by the fund, but not a callback: the fund's own key signs these bodies here only to reach the checks after the signature.
+    const sign = (o: unknown) => {
+      const body = Buffer.from(typeof o === 'string' ? o : JSON.stringify(o));
+      const t = Math.floor(now.getTime() / 1000);
+      const key = createHmac('sha256', secret).update('simulated-fund callback key').digest();
+      return { body, headers: { [SIM_FUND_SIGNATURE]: `t=${t},v1=${createHmac('sha256', key).update(`${t}.`).update(body).digest('hex')}` } };
+    };
+    const good = JSON.parse(f.callback(handle, { eventId: 'evt-00000001' }).body.toString()) as Record<string, unknown>;
+    assert.equal(reason(f, sign(good).body, sign(good).headers), 'accepted');
+    for (const bad of ['not json', { ...good, fund: 'other-fund' }, { ...good, eventId: 'x' }, { ...good, handle: 'SIM-TEST0001' },
+      { ...good, state: { ...(good.state as object), status: 'closed' } }, { ...good, state: { ...(good.state as object), history: [] } }]) {
+      const s = sign(bad);
+      assert.equal(reason(f, s.body, s.headers), 'malformed', JSON.stringify(bad));
+    }
+    const big = sign({ ...good, pad: 'x'.repeat(20_000) });
+    assert.equal(reason(f, big.body, big.headers), 'malformed');
+  });
+
+  it('the harness sends the state given, or the claim\'s state as the fund sees it', async () => {
+    const f = new SimulatedFund(secret, () => undefined, () => now);
+    const r = 'SIM-TEST0002';
+    const { handle, state } = await f.follow({ fund: SIMULATED_FUND, claimReference: r, holderCheck: f.holderCheck(r), correlationId: randomUUID() });
+    const asIs = f.callback(handle);
+    assert.deepEqual(f.verifyCallback(asIs.body, asIs.headers, now).state, state);
+    const paid = { status: 'paid' as const, statusAt: new Date('2026-12-16T10:00:00Z'), amount: 125000, currency: 'TND',
+      history: [{ status: 'received' as const, at: new Date('2026-12-01T09:00:00Z') }, { status: 'paid' as const, at: new Date('2026-12-16T10:00:00Z') }] };
+    const sent = f.callback(handle, { state: paid });
+    assert.deepEqual(f.verifyCallback(sent.body, sent.headers, now).state, paid);
+    assert.throws(() => f.callback('not-a-handle'));
   });
 });
