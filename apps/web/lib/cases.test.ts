@@ -22,7 +22,9 @@ const OFFICE = '0b8c7f7e-1b2a-4c3d-8e9f-0a1b2c3d4e5f';
 
 describe('request forms from the country pack (P6-D2, P6-AC1)', () => {
   it('every intake field of every case type has a label, and every option a name, in Arabic, French and English', () => {
-    assert.equal(PACK.length, 3);
+    // Phase 6's three, and Phase 9's two synthetic attestations (P9-DB3): read from the pack, not a fixed list.
+    assert.ok(PACK.length >= 5, String(PACK.length));
+    assert.ok(['CT-TN-SOC-AFFILIATION-ATTESTATION', 'CT-TN-EDU-ENROLMENT-ATTESTATION'].every((c) => PACK.some((ct) => ct.code === c)));
     for (const ct of PACK) {
       for (const lang of ['ar', 'fr', 'en'] as const) {
         const fields = formFields(ct, lang);
