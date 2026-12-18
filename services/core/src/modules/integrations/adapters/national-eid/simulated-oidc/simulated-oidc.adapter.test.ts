@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { before, describe, it } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import type { IntegrationCall } from '../../../integration-log';
+import { AdapterModeError } from '../../../adapter-registry';
 import { EidRejected, EidUnavailable } from '../../../ports/national-eid';
 import { loadSimulatedEidConfig, SimulatedOidcEid, type SimulatedEidConfig } from './simulated-oidc.adapter';
 
@@ -129,5 +130,19 @@ describe('NationalEid contract: simulated-oidc adapter (P3-D4)', () => {
     assert.throws(() => loadSimulatedEidConfig('^99[0-9]{6}$', { ...env, CIVORA_ENV: 'test', EID_REDIRECT_URI: 'http://app.invalid/cb' }), /https/);
     assert.equal(loadSimulatedEidConfig('^99[0-9]{6}$', { ...env, CIVORA_ENV: 'test', EID_REDIRECT_URI: 'http://localhost:3100/identity/eid/callback' })!.redirectUri, 'http://localhost:3100/identity/eid/callback');
     assert.throws(() => loadSimulatedEidConfig('^99[0-9]{6}$', { ...env, CIVORA_ENV: 'prod', EID_SIM_ISSUER: 'https://eid.invalid/realms/x', EID_REDIRECT_URI: 'http://localhost:3100/cb' }), /https/);
+  });
+
+  it('configuration: the simulator stands in for the eID in dev and test only; configured elsewhere it stops the start-up', () => {
+    const https = { EID_SIM_ISSUER: 'https://eid.simulator.invalid/realms/sim-national-eid', EID_SIM_CLIENT_SECRET: 'x', EID_REDIRECT_URI: 'https://app.civora-cell.invalid/cb' };
+    for (const environment of ['dev', 'test']) {
+      assert.equal(loadSimulatedEidConfig('^99[0-9]{6}$', { ...https, CIVORA_ENV: environment })!.issuer, https.EID_SIM_ISSUER, environment);
+    }
+    assert.equal(loadSimulatedEidConfig('^99[0-9]{6}$', https)!.issuer, https.EID_SIM_ISSUER, 'unset CIVORA_ENV is dev');
+    for (const environment of ['staging', 'pilot', 'prod']) {
+      assert.throws(() => loadSimulatedEidConfig('^99[0-9]{6}$', { ...https, CIVORA_ENV: environment }),
+        (e: unknown) => e instanceof AdapterModeError && e.message.includes(`cannot run in ${environment}`), environment);
+      // Not configured: nothing to refuse, and identity links answer 503 as before.
+      assert.equal(loadSimulatedEidConfig('^99[0-9]{6}$', { CIVORA_ENV: environment }), null, environment);
+    }
   });
 });

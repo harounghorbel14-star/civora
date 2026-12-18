@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { readSecret } from '../../../../../config/app-config';
-import { type AdapterMode, type AdapterRegistration, assertModeAllowed } from '../../../adapter-registry';
+import { type AdapterMode, AdapterModeError, type AdapterRegistration, assertModeAllowed } from '../../../adapter-registry';
 import type { IntegrationLogger } from '../../../integration-log';
 import { type EidAuthorizationRequest, type EidCompletion, type EidIdentity, type EidLoa, EidRejected, EidUnavailable, type NationalEid } from '../../../ports/national-eid';
 
@@ -30,8 +30,14 @@ export interface SimulatedEidConfig {
 
 const LOAS: readonly EidLoa[] = ['substantial', 'high'];
 const insecureAllowed = (env: NodeJS.ProcessEnv): boolean => ['dev', 'test'].includes(env.CIVORA_ENV ?? 'dev');
+/** Where the simulator may stand in for the national eID: the dev cell and the tests only (docs/phase-3/06 §1). */
+const SIMULATOR_ENVIRONMENTS: readonly string[] = ['dev', 'test'];
 
-/** Null when no eID is configured in this cell (identity links then answer 503). */
+/**
+ * Null when no eID is configured in this cell (identity links then answer 503). A simulator configured in staging, a
+ * pilot or production stops the start-up: it proves no one's identity, so the links made through it would record an
+ * assurance level that nothing supports.
+ */
 export function loadSimulatedEidConfig(syntheticPattern: string, env: NodeJS.ProcessEnv = process.env): SimulatedEidConfig | null {
   const issuer = env.EID_SIM_ISSUER;
   const clientSecret = readSecret(env, 'EID_SIM_CLIENT_SECRET');
@@ -42,6 +48,10 @@ export function loadSimulatedEidConfig(syntheticPattern: string, env: NodeJS.Pro
     const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
     // http only in dev and test: for the simulator, and for an app callback on this machine.
     if (url.protocol !== 'https:' && !(insecureAllowed(env) && (u !== redirectUri || local))) throw new Error('eID URLs must use https (the simulator and a localhost app may use http in dev and test only)');
+  }
+  const environment = env.CIVORA_ENV ?? 'dev';
+  if (!SIMULATOR_ENVIRONMENTS.includes(environment)) {
+    throw new AdapterModeError(`the simulated national eID (register entry I-01) cannot run in ${environment}: it proves no one's identity, so identity links made through it would record an assurance level that nothing supports (docs/phase-3/06)`);
   }
   const maxAuthAgeSeconds = Number(env.EID_MAX_AUTH_AGE_SECONDS ?? 600);
   if (!Number.isInteger(maxAuthAgeSeconds) || maxAuthAgeSeconds < 60 || maxAuthAgeSeconds > 3600) throw new Error('EID_MAX_AUTH_AGE_SECONDS must be 60..3600');
