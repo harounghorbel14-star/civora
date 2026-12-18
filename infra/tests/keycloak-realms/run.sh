@@ -38,9 +38,9 @@ trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
-# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace (all by default; the nightly workflow runs them in parallel groups)
+# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3 (all by default; the nightly workflow runs them in parallel groups)
 # and health (Phase 7: only when named, as it starts the health cluster).
-part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace}," == *",$1,"* ]]; }
+part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
 echo "Realm files (Git):"
@@ -272,10 +272,17 @@ if part workspace; then
     # attempts make a payment alert for the finance staff to see. The defaults (300 s, 300 attempts) are PROPOSED (Q8-8).
     PAYMENTS_FRAUD_CHECK_SECONDS=60 PAYMENTS_FRAUD_MAX_ATTEMPTS_PER_INSTITUTION=1)
 fi
+# Phase 9 week 3 (part j3): claims at the SIMULATED fund only (P9-DEC1 (a); no fund connected, synthetic claims). The
+# journey signs the fund's callbacks with the same secret, as the fund would.
+feed_env=()
+if part j3; then
+  feed_secret=$(rnd 48)
+  feed_env=(STATUS_FEED_MODE=simulated STATUS_FEED_SIM_SECRET="$feed_secret")
+fi
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" "${feed_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
@@ -308,7 +315,7 @@ if part health; then
   health_env=(HEALTH_URL="$bridge")
   stamp "health cluster up (Medplum, the bridge, the SIMULATED record source; synthetic data only); the bridge trusts these realms"
 fi
-if part web || part negative || part wallet || part workspace || part health; then
+if part web || part negative || part wallet || part workspace || part j3 || part health; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
     WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
@@ -332,8 +339,8 @@ if part editor; then
   stamp "staff web app (editor mode) up at $editor"
 fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
-# realm, the same staff client (private_key_jwt, PAR, DPoP) and key.
-if part workspace; then
+# realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9).
+if part workspace || part j3; then
   workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
@@ -411,6 +418,23 @@ if part workspace; then
     elif [ "${attempts:-0}" -gt 0 ]; then echo "  ok   $attempts counter recovery attempt(s) recorded; the document number and the names are in neither the database (full dump) nor the logs"
     else echo "  FAIL no counter recovery attempt recorded"; fail=1; fi
   else echo "  FAIL the counter recovery step did not run (no marker)"; fail=1; fi
+fi
+part j3 && echo "J3 (Phase 9 week 3, P9-T1): a mandate set up at a counter, the daughter's acceptance, a claim at the SIMULATED fund, action needed, the payment notice, axe-core audit:"
+part j3 && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
+  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 STATUS_FEED_SIM_SECRET="$feed_secret" J3_MARKER_OUT="$work/j3-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/j3.cjs" || fail=1; }
+# A mandate at a counter keeps a keyed digest of the document number, never the number or the names (doc phase-9/06).
+if part j3; then
+  if [ -s "$work/j3-marker.txt" ]; then
+    docker exec kr-db pg_dump -U civora_core -d civora_core --data-only > "$work/core-db-j3.sql" 2>/dev/null
+    attempts=$(docker exec kr-db psql -U civora_core -d civora_core -Atc "select count(*) from iam.counter_mandate" 2>/dev/null || echo 0)
+    if grep -qF "$(cat "$work/j3-marker.txt")" "$work/core-db-j3.sql" "$work/core.log" "$work/workspace.log" "$work/web.log"; then
+      echo "  FAIL a document number typed at the counter is in the core database or a log"; fail=1
+    elif grep -qi "ammar" "$work/core-db-j3.sql" "$work/core.log" "$work/workspace.log"; then
+      echo "  FAIL a name typed at the counter is in the core database or a log"; fail=1
+    elif [ "${attempts:-0}" -ge 3 ]; then echo "  ok   $attempts counter mandate attempt(s) recorded; the document number and the names are in neither the database (full dump) nor the logs"
+    else echo "  FAIL counter mandate attempts not recorded ($attempts)"; fail=1; fi
+  else echo "  FAIL the J3 journey did not reach the counter (no marker)"; fail=1; fi
 fi
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \

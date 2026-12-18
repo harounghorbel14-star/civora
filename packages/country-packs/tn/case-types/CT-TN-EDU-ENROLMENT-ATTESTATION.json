@@ -1,0 +1,369 @@
+{
+  "code": "CT-TN-EDU-ENROLMENT-ATTESTATION",
+  "version": "0.1.0",
+  "status": "synthetic-development-only",
+  "provenance": "SYNTHETIC EXAMPLE for development only (ADR-025, Q6-2; Phase 9 week 3, P9-DB3). An attestation as a case type: the states, documents, reason codes and deadline are illustrative, not taken from an official source or from any university. No university is connected (E-01, decision P9-DEC1 (a)) and no catalogue service is linked (Phase 5, B-02).",
+  "title": {
+    "ar": "شهادة ترسيم جامعي (مثال اصطناعي)",
+    "fr": "Attestation d'inscription universitaire (exemple synthétique)",
+    "en": "Attestation of university enrolment (synthetic example)"
+  },
+  "catalogueService": null,
+  "intake": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fullName",
+      "studentNumber",
+      "academicYear",
+      "programme",
+      "purpose"
+    ],
+    "properties": {
+      "fullName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "studentNumber": {
+        "type": "string",
+        "pattern": "^[A-Z0-9]{4,20}$",
+        "maxLength": 20
+      },
+      "academicYear": {
+        "type": "string",
+        "pattern": "^20\\d{2}-20\\d{2}$",
+        "maxLength": 9
+      },
+      "programme": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      },
+      "purpose": {
+        "enum": [
+          "administrative",
+          "employment",
+          "scholarship",
+          "social-benefit",
+          "other"
+        ]
+      }
+    }
+  },
+  "documents": [
+    {
+      "code": "applicant-id",
+      "label": {
+        "ar": "بطاقة هوية الطالب",
+        "fr": "Pièce d'identité du demandeur",
+        "en": "Applicant's identity document"
+      },
+      "required": true
+    },
+    {
+      "code": "student-card",
+      "label": {
+        "ar": "بطاقة الطالب",
+        "fr": "Carte d'étudiant",
+        "en": "Student card"
+      },
+      "required": false
+    }
+  ],
+  "states": [
+    {
+      "code": "submitted",
+      "label": {
+        "ar": "مودَع",
+        "fr": "Déposée",
+        "en": "Submitted"
+      },
+      "kind": "open",
+      "publicStatus": "received"
+    },
+    {
+      "code": "in-review",
+      "label": {
+        "ar": "قيد الدراسة",
+        "fr": "En cours d'examen",
+        "en": "In review"
+      },
+      "kind": "open",
+      "publicStatus": "in-analysis"
+    },
+    {
+      "code": "correction-requested",
+      "label": {
+        "ar": "في انتظار استكمال الملف",
+        "fr": "Complément demandé",
+        "en": "Correction requested"
+      },
+      "kind": "waiting-applicant",
+      "publicStatus": "information-requested"
+    },
+    {
+      "code": "issued",
+      "label": {
+        "ar": "سُلِّمت الشهادة",
+        "fr": "Attestation délivrée",
+        "en": "Issued"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "rejected",
+      "label": {
+        "ar": "مرفوض",
+        "fr": "Rejetée",
+        "en": "Rejected"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "withdrawn",
+      "label": {
+        "ar": "مسحوب",
+        "fr": "Retirée",
+        "en": "Withdrawn"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    }
+  ],
+  "initial": "submitted",
+  "transitions": [
+    {
+      "code": "start-review",
+      "label": {
+        "ar": "بدء الدراسة",
+        "fr": "Commencer l'examen",
+        "en": "Start review"
+      },
+      "from": [
+        "submitted"
+      ],
+      "to": "in-review",
+      "actor": "officer"
+    },
+    {
+      "code": "request-correction",
+      "label": {
+        "ar": "طلب استكمال",
+        "fr": "Demander un complément",
+        "en": "Request a correction"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "correction-requested",
+      "actor": "officer",
+      "reason": "correction"
+    },
+    {
+      "code": "resubmit",
+      "label": {
+        "ar": "إعادة الإيداع",
+        "fr": "Redéposer",
+        "en": "Resubmit"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "in-review",
+      "actor": "applicant"
+    },
+    {
+      "code": "issue",
+      "label": {
+        "ar": "إسناد الشهادة",
+        "fr": "Délivrer",
+        "en": "Issue"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "issued",
+      "actor": "officer"
+    },
+    {
+      "code": "reject",
+      "label": {
+        "ar": "رفض",
+        "fr": "Rejeter",
+        "en": "Reject"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "close-no-response",
+      "label": {
+        "ar": "غلق لعدم الرد",
+        "fr": "Clôturer sans réponse",
+        "en": "Close for no response"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "withdraw",
+      "label": {
+        "ar": "سحب الطلب",
+        "fr": "Retirer la demande",
+        "en": "Withdraw"
+      },
+      "from": [
+        "submitted",
+        "in-review",
+        "correction-requested"
+      ],
+      "to": "withdrawn",
+      "actor": "applicant"
+    }
+  ],
+  "reasonCodes": [
+    {
+      "code": "missing-identity-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة الهوية ناقصة",
+        "fr": "Pièce d'identité manquante",
+        "en": "Identity document missing"
+      }
+    },
+    {
+      "code": "illegible-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة غير مقروءة",
+        "fr": "Document illisible",
+        "en": "Document illegible"
+      }
+    },
+    {
+      "code": "data-mismatch",
+      "kind": "correction",
+      "label": {
+        "ar": "عدم تطابق المعطيات",
+        "fr": "Données non concordantes",
+        "en": "Details do not match"
+      }
+    },
+    {
+      "code": "not-enrolled",
+      "kind": "rejection",
+      "label": {
+        "ar": "غير مرسَّم",
+        "fr": "Non inscrit",
+        "en": "Not enrolled"
+      }
+    },
+    {
+      "code": "year-not-open",
+      "kind": "rejection",
+      "label": {
+        "ar": "السنة الجامعية غير مفتوحة",
+        "fr": "Année universitaire non ouverte",
+        "en": "Academic year not open"
+      }
+    },
+    {
+      "code": "no-response-to-correction",
+      "kind": "rejection",
+      "label": {
+        "ar": "عدم الرد على طلب الاستكمال",
+        "fr": "Pas de réponse à la demande de complément",
+        "en": "No answer to the correction request"
+      }
+    }
+  ],
+  "sla": {
+    "deadline": 3,
+    "unit": "working-days",
+    "basis": "illustrative-synthetic",
+    "rulePack": null
+  },
+  "retention": null,
+  "form": {
+    "fields": {
+      "fullName": {
+        "label": {
+          "ar": "الاسم واللقب",
+          "fr": "Nom et prénom",
+          "en": "Full name"
+        }
+      },
+      "studentNumber": {
+        "label": {
+          "ar": "رقم الطالب",
+          "fr": "Numéro d'étudiant",
+          "en": "Student number"
+        }
+      },
+      "academicYear": {
+        "label": {
+          "ar": "السنة الجامعية",
+          "fr": "Année universitaire",
+          "en": "Academic year"
+        },
+        "hint": {
+          "ar": "مثال: 2026-2027",
+          "fr": "Par exemple : 2026-2027",
+          "en": "For example: 2026-2027"
+        }
+      },
+      "programme": {
+        "label": {
+          "ar": "الشعبة",
+          "fr": "Filière",
+          "en": "Programme"
+        }
+      },
+      "purpose": {
+        "label": {
+          "ar": "الغرض من الشهادة",
+          "fr": "Motif de la demande",
+          "en": "Purpose of the attestation"
+        },
+        "options": {
+          "administrative": {
+            "ar": "إجراء إداري",
+            "fr": "Démarche administrative",
+            "en": "Administrative procedure"
+          },
+          "employment": {
+            "ar": "شغل",
+            "fr": "Emploi",
+            "en": "Employment"
+          },
+          "scholarship": {
+            "ar": "منحة",
+            "fr": "Bourse",
+            "en": "Scholarship"
+          },
+          "social-benefit": {
+            "ar": "منحة اجتماعية أو استرجاع مصاريف",
+            "fr": "Prestation sociale ou remboursement",
+            "en": "Social benefit or reimbursement"
+          },
+          "other": {
+            "ar": "غرض آخر",
+            "fr": "Autre",
+            "en": "Other"
+          }
+        }
+      }
+    }
+  }
+}

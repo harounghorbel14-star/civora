@@ -36,7 +36,7 @@ function sample(name: string, s: Record<string, unknown>): unknown {
   if (s.type === 'string') {
     const fits = (c: string) => (typeof s.pattern !== 'string' || new RegExp(s.pattern).test(c))
       && c.length >= (typeof s.minLength === 'number' ? s.minLength : 0) && c.length <= (typeof s.maxLength === 'number' ? s.maxLength : 1e6);
-    const c = ['2000-01-15', 'FR', `Synthetic ${name}`].find(fits);
+    const c = ['2000-01-15', 'FR', 'SYNTH0001', '2026-2027', `Synthetic ${name}`].find(fits);
     if (c !== undefined) return c;
   }
   throw new Error(`no synthetic sample for ${name}: ${JSON.stringify(s)}`);
@@ -190,13 +190,14 @@ describe('AC1: case types are configuration, not code (Phase 6 week 9)', { skip:
     assert.deepEqual(found, []);
   });
 
-  it('the core serves the four case types of the temporary pack; the real pack still has three', async () => {
+  it('the core serves the case types of the temporary pack, the fixture included; the real pack does not have it', async () => {
     const r = await call('/v1/case-types');
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.map((c: { code: string }) => c.code).sort(), types.map((c) => c.code).sort());
-    assert.equal(types.length, 4);
-    assert.ok(r.body.some((c: { code: string; form?: unknown }) => c.code === FOURTH && c.form), 'the fourth comes with its form labels');
-    assert.equal(Object.keys(loadCountryPack('tn').caseTypes).length, 3, 'the fixture is not in the pack');
+    const real = Object.keys(loadCountryPack('tn').caseTypes);
+    assert.equal(types.length, real.length + 1);
+    assert.ok(r.body.some((c: { code: string; form?: unknown }) => c.code === FOURTH && c.form), 'the fixture comes with its form labels');
+    assert.ok(!real.includes(FOURTH), 'the fixture is not in the pack');
     for (const ct of types) {
       assert.equal((await call(`/v1/workspace/offerings/${ct.code}`, t.admin, { method: 'PUT', body: { institution: INST, active: true } })).status, 204, ct.code);
     }

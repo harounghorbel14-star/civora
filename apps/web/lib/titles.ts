@@ -30,6 +30,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/dashboard', 'ws.dash.title'],
   ['workspace/alerts', 'ws.alerts.title'],
   ['workspace/recovery', 'ws.recovery.title'],
+  ['workspace/counter-mandate', 'ws.counterMandate.title'],
   ['workspace/appointments', 'ws.appt.title'],
   ['workspace/reconciliation', 'recon.title'],
   ['workspace/payment-alerts', 'payAlerts.title'],

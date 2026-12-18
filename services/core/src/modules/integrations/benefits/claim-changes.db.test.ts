@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
@@ -227,8 +228,12 @@ describe('claim changes, notifications, scheduled read and callbacks (Phase 9 we
   });
 
   it('going below week 2 is refused while changes exist (nothing is lost)', () => {
+    // Down to below week 2's first migration, however many came after it (all in one transaction: a refusal undoes the rest).
+    const files = readdirSync(resolve(root, 'migrations')).filter((f) => f.endsWith('.sql')).sort();
+    const steps = files.length - files.indexOf('1767830400000_integrations-claim-changes.sql');
+    assert.ok(steps >= 2 && steps < files.length);
     assert.throws(() => execFileSync(resolve(root, 'node_modules', '.bin', 'node-pg-migrate'),
-      ['down', '2', '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations', '--check-order'],
+      ['down', String(steps), '--migrations-dir', 'migrations', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations', '--check-order'],
       { cwd: root, env: { ...process.env, DATABASE_URL: dbUrl }, stdio: 'pipe' }));
   });
 });

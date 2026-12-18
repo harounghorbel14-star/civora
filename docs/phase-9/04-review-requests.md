@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026 |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -75,7 +75,28 @@ not written in the mandate's log (an agent's own reads and follows are, week 1).
 3. Is the claim reference in an e-mail or an SMS to the holder acceptable, or should these messages carry no reference
    (the person then opens CIVORA to see which claim)?
 
-### 1.7 What we ask back
+### 1.7 Week 3: a mandate set up at a counter (Q9-8, Q9-6; PV-7, PV-13 to PV-15)
+
+Week 3 builds the first step of J3, "a mandate granted at a counter" ([06](06-counter-mandate-and-j3.md) §2). An agent
+of an institution, signed in with a security key, checks the principal's identity document in person, finds the
+principal's account by its e-mail address, and prepares a mandate in the principal's name; the person the principal
+chose accepts it in the app with a one-time code printed for the principal. The principal is told at once by SMS and
+e-mail. In place of J3's "anti-abuse check (70+ principal)", the same step applies to everyone: the agent must state
+that they spoke with the person alone, and that the person said in their own words what the other person may do (PV-7).
+We ask:
+
+1. Is a mandate prepared at a counter in the principal's name, with the principal present and their identity document
+   checked, a valid way for the principal to give it? Must the principal sign something (on paper or on a device)?
+2. Are the two statements of PV-7 an appropriate safeguard against a relative or caller pressuring the principal? Should
+   anything more be done, and for whom (for example, a waiting time before the mandate applies, or a second agent)?
+3. Every attempt is kept 400 days (PV-14) with the institution, the agent, the document type and a keyed digest of the
+   document number, never the number or the names. Is that period right, and is the digest enough to answer a later
+   complaint?
+4. Limits: an agent 20 attempts an hour; a principal 3 mandates prepared at a counter in 30 days (PV-13). Acceptable?
+5. The principal is told by SMS and e-mail at once (PV-15), without the code or the document number. Is that enough, or
+   must the principal be told on paper at the counter too?
+
+### 1.8 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real
@@ -136,7 +157,38 @@ Questions for the reviewer: is each message clear on a phone's lock screen (the 
 the right way to say that this is a prototype with synthetic data? For the agent's messages (`claim.agent-*`), is it
 clear that the claim is someone else's, without naming them?
 
-### 2.5 What we ask back
+### 2.5 Texts added in week 3: the counter page, the principal's messages, the mandate log
+
+The Workspace page `/workspace/counter-mandate` (19 texts per language in `apps/web/lib/messages-cases.ts`, keys
+`nav.counterMandate`, `ws.counterMandate.*`, `ws.notice.counterMandate*`); the principal's SMS and e-mail (in
+`services/core/src/modules/identity-access/counter-mandate.ts`, `NOTICE`); the event in the principal's mandate log
+(`mandates.event.created-at-counter` in `apps/web/lib/messages.ts`). The words that decide the rest:
+
+| Key | English (source) | French (draft) | Arabic (draft) | Question for the reviewer |
+|---|---|---|---|---|
+| `nav.counterMandate` | Mandate at the counter | Mandat au guichet | توكيل في الشبّاك | «الشبّاك» or «المكتب», «نقطة الاستقبال»? |
+| `ws.counterMandate.seenAlone` | I spoke with the person alone, without the person who will act for them. | J’ai parlé avec la personne seule, sans la personne qui agira pour elle. | تحدّثت مع الشخص وحده، دون الشخص الذي سيتصرّف نيابة عنه. | A statement an agent signs: is it clear and natural? |
+| `ws.counterMandate.readBack` | The person said in their own words what the other person may do, and it matches what I ticked. | La personne a dit avec ses mots ce que l’autre personne pourra faire, et cela correspond à ce que j’ai coché. | قال الشخص بكلماته ما يمكن للشخص الآخر القيام به، وهو مطابق لما اخترته. | Same question |
+| `ws.notice.counterMandateNoMatch` | No match: no mandate was set up. … only the national identity card can be used. | Pas de correspondance : aucun mandat n’a été préparé. … | لا تطابق: لم يُعدّ أي توكيل. … | Clear to an agent at a busy counter? |
+| `NOTICE.sms` | CIVORA: a mandate was set up in your name at a counter on {date}. If you did not ask for it, revoke it in the app and contact support. | CIVORA : un mandat a été préparé à votre nom à un guichet le {date}. Si vous ne l’avez pas demandé, révoquez-le dans l’application et contactez l’assistance. | CIVORA: تمّ يوم {date} إعداد توكيل باسمك لدى شبّاك. إن لم تطلبه، ألغِه من التطبيق واتصل بالدعم. | Read first: the reader may be over 70. Is «ألغِه» the word a person would use for cancelling a power of attorney? |
+| `NOTICE.subject` | A mandate was set up in your name on CIVORA | Un mandat a été préparé à votre nom sur CIVORA | تمّ إعداد توكيل باسمك في CIVORA | Same question as week 1 on «توكيل» / «وكالة» |
+| `mandates.event.created-at-counter` | Set up at a counter, after your identity document was checked | Préparé à un guichet, après vérification de votre pièce d’identité | أُعِدّ لدى شبّاك بعد التثبّت من وثيقة هويتك | — |
+
+### 2.6 Texts added in week 3: two attestation case types (synthetic)
+
+In `packages/country-packs/tn/case-types/CT-TN-SOC-AFFILIATION-ATTESTATION.json` and
+`CT-TN-EDU-ENROLMENT-ATTESTATION.json` ([06](06-counter-mandate-and-j3.md) §3): titles, form labels, document names,
+rejection reasons and purposes, in Arabic, French and English.
+
+| Text | French (draft) | Arabic (draft) | Question for the reviewer |
+|---|---|---|---|
+| Title (fund) | Attestation d'affiliation à une caisse sociale (exemple synthétique) | شهادة انخراط في صندوق اجتماعي (مثال اصطناعي) | Is «شهادة انخراط» the usual name at CNSS and CNRPS? |
+| Title (university) | Attestation d'inscription universitaire (exemple synthétique) | شهادة ترسيم جامعي (مثال اصطناعي) | «شهادة ترسيم» or «شهادة تسجيل»? |
+| `memberNumber` | Numéro d'affilié | المعرّف لدى الصندوق | The number a fund gives its members: «رقم الانخراط», «المعرّف الوحيد»? |
+| `programme` | Filière | الشعبة | Usual in Tunisian universities? |
+| `purpose` | Motif de la demande | الغرض من الشهادة | — |
+
+### 2.7 What we ask back
 
 The reviewer's corrected text per row, with their name or role and the date, recorded in
 [03](03-registers-and-acceptance-record.md) §4. The code is changed only after that answer.

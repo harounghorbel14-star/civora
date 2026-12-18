@@ -743,6 +743,118 @@
         ],
         "type": "object"
       },
+      "CounterMandateBody": {
+        "properties": {
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The principal's identity document, checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The e-mail address of the principal's citizen account, as the principal gives it",
+            "example": "person@example.invalid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "At most 366 days after validFrom",
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "readBack": {
+            "description": "PROPOSED (PV-7): the person said in their own words what the agent may do. Must be true.",
+            "type": "boolean"
+          },
+          "scopes": {
+            "description": "What the agent may do, as the principal said it",
+            "example": [
+              "benefits:read"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seenAlone": {
+            "description": "PROPOSED (PV-7): the officer spoke with the person alone, without the future agent present. Must be true.",
+            "type": "boolean"
+          },
+          "validFrom": {
+            "description": "Defaults to now",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName",
+          "scopes",
+          "expiresAt",
+          "seenAlone",
+          "readBack"
+        ],
+        "type": "object"
+      },
+      "CounterMandateDto": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "invitationCode": {
+            "description": "Shown once: printed for the principal, who gives it to the person they chose",
+            "type": "string"
+          },
+          "mandateId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "not-matched does not say whether an account exists",
+            "enum": [
+              "created",
+              "not-matched",
+              "limited"
+            ],
+            "type": "string"
+          },
+          "principalNotified": {
+            "$ref": "#/components/schemas/PrincipalNotifiedDto"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CounterRecoveryBody": {
         "properties": {
           "documentNumber": {
@@ -1424,7 +1536,7 @@
       "MandateEventDto": {
         "properties": {
           "action": {
-            "description": "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate",
+            "description": "created, created-at-counter (set up for the principal at a counter, Phase 9), accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate",
             "example": "acted",
             "type": "string"
           },
@@ -1831,6 +1943,21 @@
           "mandateId",
           "role",
           "permissions"
+        ],
+        "type": "object"
+      },
+      "PrincipalNotifiedDto": {
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sms",
+          "email"
         ],
         "type": "object"
       },
@@ -6464,6 +6591,55 @@
         "summary": "An officer claims an unassigned case of their office, or a supervisor assigns it to a member of the office (P6-F3, Cedar W4/W5)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/counter-mandates": {
+      "post": {
+        "operationId": "createMandateAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterMandateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterMandateDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role mandate-agent"
+          },
+          "429": {
+            "description": "The principal reached the daily limit on mandates"
+          },
+          "503": {
+            "description": "Mandates at a counter are not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set up a mandate for a citizen who is at the counter, after checking their identity document (agents, recent sign-in)",
+        "tags": [
+          "identity"
         ]
       }
     },

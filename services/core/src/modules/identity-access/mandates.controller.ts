@@ -32,7 +32,7 @@ class AcceptMandate {
 }
 class MandateEventDto {
   /** A life-cycle event, or `<domain>:<level>` when the agent used the mandate in a module (Phase 9, P9-F3), e.g. `benefits:read`. */
-  @ApiProperty({ example: 'acted', description: "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate" }) action!: string;
+  @ApiProperty({ example: 'acted', description: "created, created-at-counter (set up for the principal at a counter, Phase 9), accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate" }) action!: string;
   @ApiProperty({ enum: ['principal', 'agent'] }) actorRole!: string;
   @ApiProperty({ format: 'date-time' }) at!: string;
 }

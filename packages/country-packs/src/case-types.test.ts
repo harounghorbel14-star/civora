@@ -14,12 +14,14 @@ const tn = loadCountryPack('tn');
 const BIRTH = 'CT-TN-CIV-BIRTH-EXTRACT';
 const RESIDENCE = 'CT-TN-CIV-RESIDENCE';
 const TRANSCRIPTION = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
+const AFFILIATION = 'CT-TN-SOC-AFFILIATION-ATTESTATION';
+const ENROLMENT = 'CT-TN-EDU-ENROLMENT-ATTESTATION';
 const ceilings = Object.fromEntries(Object.entries(tn.rulePacks).map(([id, rp]) => [id, { ceiling: rp.deadline.ceiling, unit: rp.deadline.unit }]));
 const copy = (code: string): CaseType => JSON.parse(JSON.stringify(tn.caseTypes[code])) as CaseType;
 const workflowError = (kind: WorkflowError['kind']) => (e: unknown) => e instanceof WorkflowError && e.kind === kind;
 
-test('the TN pack carries three synthetic case types, none linked to a catalogue service', () => {
-  assert.deepEqual(Object.keys(tn.caseTypes).sort(), [BIRTH, RESIDENCE, TRANSCRIPTION].sort());
+test('the TN pack carries five synthetic case types, none linked to a catalogue service', () => {
+  assert.deepEqual(Object.keys(tn.caseTypes).sort(), [BIRTH, RESIDENCE, TRANSCRIPTION, AFFILIATION, ENROLMENT].sort());
   for (const ct of Object.values(tn.caseTypes)) {
     assert.equal(ct.status, 'synthetic-development-only');
     assert.match(ct.provenance, /^SYNTHETIC EXAMPLE/);
@@ -232,4 +234,20 @@ test('fees (Phase 8, P8-F1): integers in millimes, an illustrative amount only i
   const decimal = copy(BIRTH);
   decimal.fees![0]!.amount = 2.5;
   refused(decimal, /positive integer/);
+});
+
+test('Phase 9 week 3 (P9-DB3): attestations are case types; synthetic, issued by an officer, nothing connected', () => {
+  for (const code of [AFFILIATION, ENROLMENT]) {
+    const ct = tn.caseTypes[code]!;
+    assert.match(ct.provenance, /^SYNTHETIC EXAMPLE.*P9-DB3.*No (social fund|university) is connected/);
+    assert.equal(ct.initial, 'submitted');
+    const issue = ct.transitions.find((t) => t.code === 'issue')!;
+    assert.deepEqual([issue.from, issue.to, issue.actor], [['in-review'], 'issued', 'officer']);
+    assert.equal(ct.states.find((st) => st.code === 'issued')!.kind, 'final');
+    assert.ok(ct.documents.some((d) => d.code === 'applicant-id' && d.required));
+    assert.deepEqual(Object.keys(ct.form!.fields.purpose!.options!), ['administrative', 'employment', 'scholarship', 'social-benefit', 'other']);
+  }
+  const v = intakeValidator(tn.caseTypes[ENROLMENT]!);
+  assert.equal(v({ fullName: 'Synthetic Student', studentNumber: 'SIM2026001', academicYear: '2026-2027', programme: 'Licence (test)', purpose: 'scholarship' }).ok, true);
+  assert.equal(v({ fullName: 'Synthetic Student', studentNumber: 'SIM2026001', academicYear: '26-27', programme: 'Licence (test)', purpose: 'scholarship' }).ok, false);
 });

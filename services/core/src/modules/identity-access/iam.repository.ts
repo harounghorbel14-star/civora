@@ -330,6 +330,17 @@ export class IamRepository {
     return { outcome: r.outcome, subject: r.subject };
   }
 
+  /** A mandate set up at a counter (Phase 9 week 3): the function matches, limits, creates and records; no person set. */
+  async counterCreateMandate(a: {
+    tenantId: string; officerPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean;
+    scopes: string[]; validFrom: Date; expiresAt: Date; code: string; seenAlone: boolean; readBack: boolean;
+  }): Promise<{ outcome: 'created' | 'not-matched' | 'limited'; mandateId: string | null; personId: string | null }> {
+    const r = (await this.pool.query<{ outcome: 'created' | 'not-matched' | 'limited'; mandate_id: string | null; person_id: string | null }>(
+      'select * from iam.counter_create_mandate($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
+      [a.tenantId, a.officerPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch, a.scopes, a.validFrom, a.expiresAt, digest(a.code), a.seenAlone, a.readBack])).rows[0]!;
+    return { outcome: r.outcome, mandateId: r.mandate_id, personId: r.person_id };
+  }
+
   /** Status-page challenges (P3-R2): no person; the functions decide whether a code may be sent and whether it is right. */
   async createStatusChallenge(id: string, referenceDigest: Buffer, codeDigest: Buffer, deliverable: boolean): Promise<boolean> {
     return (await this.pool.query<{ send: boolean }>('select iam.create_status_challenge($1, $2, $3, $4) as send', [id, referenceDigest, codeDigest, deliverable])).rows[0]!.send;

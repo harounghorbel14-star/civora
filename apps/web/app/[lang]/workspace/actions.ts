@@ -4,10 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { redirect as navigate } from 'next/navigation';
 import { CODE, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
+import { counterScopesOf } from '@/lib/counter-mandate';
 import { isLang, type Lang } from '@/lib/locales';
 import { casePaymentsOf, parseAmount, REFUND_REASONS, refundNotice, refundOf } from '@/lib/payments';
 import { dayOf, runNotice, runOf } from '@/lib/reconciliation';
-import { config, core, currentSession, loginUrl } from '@/server/context';
+import { config, core, currentSession, loginUrl, store } from '@/server/context';
 
 /**
  * The Workspace's actions (P6-D1, P6-F3): take a request, give it to a member of the office, record a step. POST from
@@ -137,6 +138,48 @@ export async function recoverAtCounter(form: FormData): Promise<void> {
   }
   const outcome = r.status === 200 && typeof r.body?.outcome === 'string' ? RECOVERY_NOTICE[r.body.outcome] : undefined;
   redirect(`${page}?notice=${outcome ?? (r.status === 400 ? 'wsRecoveryInvalid' : r.status === 403 ? 'wsRecoveryNotAllowed' : 'wsUnavailable')}`);
+}
+
+const COUNTER_MANDATE_NOTICE: Record<string, string> = { 'not-matched': 'wsCounterMandateNoMatch', limited: 'wsCounterMandateLimited' };
+
+/**
+ * Phase 9 week 3 (J3): a mandate set up at a counter. The agent typed what the identity document shows, the scopes the
+ * person said in their own words, the end date, and the two PROPOSED statements (PV-7, Q9-8). The core checks the
+ * agent's role and recent sign-in, compares and decides. On "created" the one-time code goes to the session, printed
+ * from the next page once; what was typed never goes into a URL or a log here.
+ */
+export async function mandateAtCounter(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/workspace/counter-mandate`;
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  const scopes = counterScopesOf(form.getAll('scope'));
+  const day = str(form, 'expires');
+  if (!scopes.length || !/^\d{4}-\d{2}-\d{2}$/.test(day)) redirect(`${page}?notice=wsCounterMandateInvalid`);
+  const body = {
+    email: str(form, 'email'), documentType: str(form, 'documentType'), documentNumber: str(form, 'documentNumber'),
+    firstName: str(form, 'firstName'), lastName: str(form, 'lastName'), scopes, expiresAt: `${day}T23:59:59.000Z`,
+    seenAlone: str(form, 'seenAlone') === 'yes', readBack: str(form, 'readBack') === 'yes',
+  };
+  type Answer = { outcome?: unknown; mandateId?: unknown; invitationCode?: unknown; scopes?: unknown; expiresAt?: unknown; principalNotified?: { sms?: unknown; email?: unknown } };
+  let r: Awaited<ReturnType<typeof core<Answer>>>;
+  try {
+    r = await core<Answer>(s, '/v1/workspace/counter-mandates', page, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  const a = r.status === 200 ? r.body : undefined;
+  if (a?.outcome === 'created' && typeof a.mandateId === 'string' && typeof a.invitationCode === 'string' && typeof a.expiresAt === 'string') {
+    store().update(s.id, { counterMandate: {
+      mandateId: a.mandateId, code: a.invitationCode, scopes: Array.isArray(a.scopes) ? a.scopes.filter((x): x is string => typeof x === 'string') : scopes,
+      expiresAt: a.expiresAt, sms: a.principalNotified?.sms === true, email: a.principalNotified?.email === true,
+    } });
+    redirect(page);
+  }
+  const outcome = typeof a?.outcome === 'string' ? COUNTER_MANDATE_NOTICE[a.outcome] : undefined;
+  redirect(`${page}?notice=${outcome ?? (r.status === 400 ? 'wsCounterMandateInvalid' : r.status === 429 ? 'wsCounterMandateLimited' : r.status === 403 ? 'wsCounterMandateNotAllowed' : 'wsUnavailable')}`);
 }
 
 /**

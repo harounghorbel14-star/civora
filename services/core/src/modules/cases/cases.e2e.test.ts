@@ -141,7 +141,7 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
   it('case types are public configuration from the country pack (P6-D3)', async () => {
     const r = await call('/v1/case-types');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body.map((c: { code: string }) => c.code).sort(), [BIRTH, 'CT-TN-CIV-RESIDENCE', TRANSCRIPTION].sort());
+    assert.deepEqual(r.body.map((c: { code: string }) => c.code).sort(), [BIRTH, 'CT-TN-CIV-RESIDENCE', TRANSCRIPTION, 'CT-TN-EDU-ENROLMENT-ATTESTATION', 'CT-TN-SOC-AFFILIATION-ATTESTATION'].sort());
     for (const c of r.body) assert.equal(c.status, 'synthetic-development-only');
     assert.deepEqual((await call('/v1/case-offerings')).body, []);
   });

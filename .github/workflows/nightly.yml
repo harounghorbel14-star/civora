@@ -178,6 +178,8 @@ jobs:
           # Phase 7 week 9 (doc phase-7/02): the health cluster beside the realms (health-cluster-up.sh builds the bridge
           # image), J6 and its break-glass variant in the citizen and clinic apps. Synthetic data only.
           - { half: "health records (J6, break-glass)", parts: "health" }
+          # Phase 9 week 3 (doc phase-9/06): J3, a mandate at a counter and a claim at the SIMULATED fund. Synthetic data only.
+          - { half: "social security claims (J3)", parts: "j3" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
