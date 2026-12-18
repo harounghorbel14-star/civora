@@ -183,10 +183,11 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once)",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown)",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
+        "apps/web/app/[lang]/workspace/issuer/batches/new/page.tsx",
         "apps/web/lib/oidc.ts",
         "apps/web/proxy.ts",
         "apps/web/server/context.ts",

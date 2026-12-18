@@ -94,6 +94,7 @@ describe('diplomas: the core\'s answers', () => {
     assert.deepEqual([201, 200, 409, 403, 503].map((s) => sendNotice(s, null)), ['diplomaBatchSent', 'diplomaBatchSame', 'diplomaBatchKeyReused', 'diplomaNotAllowed', 'diplomaUnavailable']);
     assert.equal(sendNotice(422, 'duplicate-diploma-numbers'), 'diplomaBatchDuplicates');
     assert.equal(sendNotice(422, 'rows-with-problems'), 'diplomaBatchProblems');
+    assert.equal(sendNotice(413, null), 'diplomaFileTooLarge');
     assert.deepEqual([200, 404, 409, 400, 500].map((s) => decisionNotice(s, 'done')), ['done', 'diplomaNotAllowed', 'diplomaConflict', 'diplomaInvalid', 'diplomaUnavailable']);
   });
 });

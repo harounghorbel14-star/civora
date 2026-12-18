@@ -223,6 +223,8 @@ export function sendNotice(status: number, code: string | null): string {
   if (status === 422 && code === 'duplicate-diploma-numbers') return 'diplomaBatchDuplicates';
   if (status === 422 && code === 'too-many-rows') return 'diplomaBatchTooMany';
   if (status === 422) return 'diplomaBatchProblems';
+  // The rows as JSON are larger than the CSV file: a file near 1 MiB can pass here and be refused by the core (1 MiB).
+  if (status === 413) return 'diplomaFileTooLarge';
   if (status === 403 || status === 404) return 'diplomaNotAllowed';
   return 'diplomaUnavailable';
 }
