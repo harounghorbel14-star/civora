@@ -26,14 +26,16 @@ import { RecoveryController } from './recovery.controller';
 import { CounterRecovery } from './counter-recovery';
 import { CounterRecoveryController } from './counter-recovery.controller';
 import { CounterMandates } from './counter-mandate';
-import { CounterMandateController } from './counter-mandate.controller';
+import { CounterMandateController, CounterRevocationController, MinorMandateController } from './counter-mandate.controller';
+import { CounterRevocations } from './counter-revocation';
+import { MinorMandates } from './minor-mandate';
 import { ContactDetails, ContactRecovery, loadRecoveryLinkOrigin } from './contact-details';
 import { ContactDetailsController, ContactRecoveryController } from './contact-details.controller';
 import { StatusAccessController } from './status-access.controller';
 import { loadOidcConfig, TokenVerifier } from './token-verifier';
 import { IamStaffDirectory, type StaffDirectory } from './staff-directory';
 import { DirectoryPersonContacts, type PersonContacts } from './person-contacts';
-import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, COUNTER_MANDATES, COUNTER_RECOVERY, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, MANDATE_AUTHORITY, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
+import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, COUNTER_MANDATES, COUNTER_RECOVERY, COUNTER_REVOCATIONS, MINOR_MANDATES, ADAPTIVE_CONTROLS, SIGNIN_EVENTS, IAM_REPOSITORY, IDENTITY_LINKS, INVITATIONS, MANDATE_AUTHORITY, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STATUS_ACCESS, REGISTRATION_SERVICE, STEP_UP_MAX_AGE, TOKEN_VERIFIER } from './tokens';
 
 /**
  * Bounded context: identity-access (Phase 3: citizen and staff accounts, profile, mandates, organisation, identity links).
@@ -43,7 +45,7 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
   imports: [IntegrationsModule, CasesModule],
   controllers: [MeController, MandatesController, RegistrationsController, SessionsController, AuthenticatorsController, OrgUnitsController,
     MyMembershipsController, InvitationsController, IdentityLinksController, StatusAccessController, RecoveryController, ContactDetailsController,
-    ContactRecoveryController, CounterRecoveryController, CounterMandateController],
+    ContactRecoveryController, CounterRecoveryController, CounterMandateController, MinorMandateController, CounterRevocationController],
   providers: [
     { provide: TOKEN_VERIFIER, useFactory: (): TokenVerifier => new TokenVerifier(loadOidcConfig()) },
     {
@@ -203,6 +205,36 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
           directory: new KeycloakCounterDirectory(cfg), contacts, messaging, digestKey,
           record: (a) => repo.counterCreateMandate(a),
           log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'counter-mandate', ...entry }) + '\n'),
+        });
+      },
+    },
+    {
+      // Parental and guardianship mandates at a counter (Phase 9 week 4, P9-SEC1; docs/phase-9/07; PROPOSED until Q9-1).
+      provide: MINOR_MANDATES,
+      inject: [IAM_REPOSITORY, MESSAGING, PERSON_CONTACTS],
+      useFactory: (repo: IamRepository | null, messaging: MessagingChannel | null, contacts: PersonContacts | null): MinorMandates | null => {
+        const digestKey = loadIdentityDigestKey();
+        const cfg = loadProvisionerConfig();
+        if (!repo || !digestKey || !cfg) return null;
+        return new MinorMandates({
+          directory: new KeycloakCounterDirectory(cfg), contacts, messaging, digestKey,
+          record: (a) => repo.counterGrantMinorMandate(a),
+          log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'minor-mandate', ...entry }) + '\n'),
+        });
+      },
+    },
+    {
+      // Revocation at a counter (Phase 9 week 4, J3; docs/phase-9/07).
+      provide: COUNTER_REVOCATIONS,
+      inject: [IAM_REPOSITORY, MESSAGING, PERSON_CONTACTS],
+      useFactory: (repo: IamRepository | null, messaging: MessagingChannel | null, contacts: PersonContacts | null): CounterRevocations | null => {
+        const digestKey = loadIdentityDigestKey();
+        const cfg = loadProvisionerConfig();
+        if (!repo || !digestKey || !cfg) return null;
+        return new CounterRevocations({
+          directory: new KeycloakCounterDirectory(cfg), contacts, messaging, digestKey,
+          record: (a) => repo.counterRevokeMandates(a),
+          log: (entry) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'counter-revocation', ...entry }) + '\n'),
         });
       },
     },

@@ -77,7 +77,7 @@ At once, in the principal's language (Arabic, French or English), by:
 The message says that a mandate was set up at a counter, what the person may do and until when (e-mail), that it
 applies only once the chosen person accepts it with the code, not to give the code to anyone else, and how to revoke
 it (in the app) and to contact support if they did not ask for it. They do not offer revocation at a counter, which
-is not built yet (§4, §8). Neither message carries the code,
+is not built yet (§4, §8). *Week 4 built it, and the e-mail now offers it too ([07](07-minor-mandate-and-counter-revocation.md) §3).* Neither message carries the code,
 the document number or the names. A failed message is logged and never undoes the mandate; the page tells the officer
 which messages went, so they can tell the person where to look.
 
@@ -150,7 +150,7 @@ attempts were recorded.
 |---|---|---|
 | "She receives SMS notifications in Arabic" | She is told by inbox and e-mail, in her own language | PV-11/PV-12 send SMS to the holder only. Whether the agent may be told at all is Q9-9 |
 | "Hédi receives simple voice … updates" | SMS and e-mail | No voice channel exists (Phase 0 lists voice as a later channel) |
-| "He can revoke the mandate at the counter or by phone" | In the app; the counter mandate's messages tell him how | Revocation at a counter (an agent checks the document and revokes for the person) is planned for week 4, with the parental mandate's counter work; by phone is not planned (no voice channel) |
+| "He can revoke the mandate at the counter or by phone" | In the app; the counter mandate's messages tell him how | Revocation at a counter (an agent checks the document and revokes for the person) is planned for week 4, with the parental mandate's counter work; by phone is not planned (no voice channel). *Built in week 4 ([07](07-minor-mandate-and-counter-revocation.md) §3, J3 step 5)* |
 | CNAM | The SIMULATED fund | S-01 NOT STARTED |
 
 ## 5. Security notes
@@ -190,7 +190,7 @@ attempts were recorded.
 | Item | Who | Blocks |
 |---|---|---|
 | Q9-8: is the step of §2.3 enough, for whom, and is an age-based rule lawful and wanted? | Counsel, founder | PV-7 |
-| Revocation at a counter, which J3 names | Engineering, week 4 (with the parental mandate's counter work) | J3 step 3 in full |
+| Revocation at a counter, which J3 names | Engineering, week 4 (with the parental mandate's counter work). *Built in week 4: [07](07-minor-mandate-and-counter-revocation.md) §3* | J3 step 3 in full |
 | Revocation by phone, which J3 also names | Founder: no voice or phone channel exists | J3 step 3 in full |
 | The agent told by SMS, as J3 says | Founder, counsel (Q9-9) | PV-11, PV-12 |
 | Native-speaker review of the counter page, the principal's notice and the attestation labels | Reviewers | [04](04-review-requests.md) §2.5, §2.6 |

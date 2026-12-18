@@ -47,6 +47,10 @@ export interface Session {
    * the next page, then removed; never in a URL or a log.
    */
   counterMandate?: { mandateId: string; code: string; scopes: string[]; expiresAt: string; sms: boolean; email: boolean };
+  /** Phase 9 week 4: the last minor's mandate recorded at the counter, for the next page only. */
+  minorMandate?: { mandateId: string; basis: string; scopes: string[]; endsOn: string; sms: boolean; email: boolean; others: number };
+  /** Phase 9 week 4: the last revocation at the counter, for the next page only. */
+  counterRevocation?: { revoked: string[]; sms: boolean; email: boolean };
   /** A change of e-mail address or phone number waiting for the code sent to the new one (doc phase-3/16). */
   contactChange?: { id: string; channel: 'email' | 'phone'; target: string; expiresAt: string };
   /** A credential offer (P4-F1): its QR and six-digit code are shown once on the wallet page, never in a URL. */

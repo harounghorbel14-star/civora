@@ -13,8 +13,15 @@
  *      his daughter by e-mail and the inbox in French, never by SMS (PV-11, PV-12). The claim page shows each.
  *   4. Hédi's mandate log shows it was set up at a counter, accepted, and each use by his daughter. He revokes it; his
  *      daughter can no longer see the claim.
- *   axe-core (WCAG 2.2 A and AA) on every page; no Content Security Policy violation. The document number is written
- *   to J3_MARKER_OUT so that run.sh can check it is in neither the database nor the logs.
+ *   Week 4 (doc phase-9/07; PROPOSED rules PV-16..PV-20):
+ *   5. A second mandate is set up at the counter and, before his daughter accepts it, Hédi revokes it at the counter
+ *      with his identity document (other names: "no match", nothing revoked). He is told by SMS and e-mail; his log
+ *      shows "revoked at a counter"; a second request finds nothing open.
+ *   6. At the counter, Hédi is given a guardianship mandate for a synthetic grandchild (the child's document and birth
+ *      date, the court decision naming him checked): active at once, until the child turns 18. He is told by SMS and
+ *      e-mail; his mandates page shows it as guardianship. The same child and guardian again gives "already exists".
+ *   axe-core (WCAG 2.2 A and AA) on every page; no Content Security Policy violation. The document numbers are written
+ *   to J3_MARKER_OUT, one a line, so that run.sh can check they are in neither the database nor the logs.
  * Run by run.sh (WEB_URL, WORKSPACE_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR, STATUS_FEED_SIM_SECRET).
  */
 const crypto = require('node:crypto');
@@ -148,6 +155,61 @@ async function counterMandate(m, lang, v) {
   return { notice: null, stepUp };
 }
 
+/**
+ * A Workspace counter form (week 4): opens it, fills it with `fill(page)`, sends it, signs in again once when the core
+ * asks for a recent sign-in. Returns the notice and whether `done` (the result block) is shown.
+ */
+async function counterForm(m, lang, p, form, submitSel, done, fill) {
+  const page = m.x.page;
+  let stepUp = false;
+  for (let i = 0; i < 2; i++) {
+    await staffOpen(m, `/${lang}/workspace/${p}`, `[data-testid=${form}]`);
+    await fill(page);
+    await Promise.all([page.waitForNavigation({ timeout: 20000 }).catch(() => undefined), page.locator(`[data-testid=${submitSel}]`).click()]);
+    await waitFor(async () => !!(await notice(page)) || await visible(page, `[data-testid=${done}]`), 10000);
+    const n = await notice(page);
+    if (n !== 'stepUp' || i === 1) return { notice: n, stepUp, done: await visible(page, `[data-testid=${done}]`) };
+    stepUp = true;
+    await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('[data-testid=step-up]').click()]);
+    await staffKeycloak(m);
+  }
+  return { notice: null, stepUp, done: false };
+}
+async function counterRevoke(m, lang, v) {
+  const res = await counterForm(m, lang, 'counter-revocation', 'ws-counter-revocation-form', 'ws-cr-submit', 'ws-counter-revoked', async (page) => {
+    await page.locator('[data-testid=ws-cr-email]').fill(v.email);
+    await page.locator(`[data-testid=ws-cr-${v.documentType}]`).check();
+    await page.locator('[data-testid=ws-cr-number]').fill(v.documentNumber);
+    await page.locator('[data-testid=ws-cr-first]').fill(v.firstName);
+    await page.locator('[data-testid=ws-cr-last]').fill(v.lastName);
+    if (v.mandateId) {
+      await page.locator('[data-testid=ws-cr-one]').check();
+      await page.locator('[data-testid=ws-cr-mandate]').fill(v.mandateId);
+    } else await page.locator('[data-testid=ws-cr-all]').check();
+  });
+  const page = m.x.page;
+  return { ...res, count: res.done ? Number(await attr(page, '[data-testid=ws-counter-revoked]', 'data-count')) : 0,
+    sms: await visible(page, '[data-testid=ws-counter-revoked-sms]'), email: await visible(page, '[data-testid=ws-counter-revoked-email]') };
+}
+async function minorMandate(m, lang, v) {
+  const res = await counterForm(m, lang, 'minor-mandate', 'ws-minor-mandate-form', 'ws-mm-submit', 'ws-minor-mandate-granted', async (page) => {
+    await page.locator('[data-testid=ws-mm-email]').fill(v.email);
+    await page.locator(`[data-testid=ws-mm-${v.documentType}]`).check();
+    await page.locator('[data-testid=ws-mm-number]').fill(v.documentNumber);
+    await page.locator('[data-testid=ws-mm-first]').fill(v.firstName);
+    await page.locator('[data-testid=ws-mm-last]').fill(v.lastName);
+    await page.locator(`[data-testid=ws-mm-${v.basis}]`).check();
+    await page.locator('[data-testid=ws-mm-minor-number]').fill(v.minorNumber);
+    await page.locator('[data-testid=ws-mm-minor-birth]').fill(v.minorBirth);
+    for (const s of v.scopes) await page.locator(`[data-testid=ws-minor-mandate-form] input[data-scope="${s}"]`).check();
+    await page.locator('[data-testid=ws-mm-link]').check();
+  });
+  const page = m.x.page;
+  return { ...res, basis: res.done ? await attr(page, '[data-testid=ws-minor-mandate-granted]', 'data-basis') : null,
+    id: res.done ? (await page.locator('[data-testid=ws-minor-mandate-id]').innerText()).trim() : null,
+    sms: await visible(page, '[data-testid=ws-minor-mandate-sms]'), email: await visible(page, '[data-testid=ws-minor-mandate-email]') };
+}
+
 /** A citizen registered through the core, with an authenticator app, signed in to the citizen web app. */
 async function citizen(browser, lang, who) {
   const email = `j3.${who}.${tag()}@example.invalid`;
@@ -231,7 +293,9 @@ async function inboxHas(who, re) {
     await admin('PUT', `civora-citizens/users/${kcHedi.id}`, { ...kcHedi, firstName: 'Hédi', lastName: 'Ben Ammar',
       attributes: { ...(kcHedi.attributes ?? {}), phone_number: [phone], phone_number_verified: ['true'] } });
     const cin = `98${String(crypto.randomInt(0, 1e6)).padStart(6, '0')}`;
-    if (process.env.J3_MARKER_OUT) fs.writeFileSync(process.env.J3_MARKER_OUT, cin);
+    // The child's document number (week 4): synthetic, and as distinctive as the parent's, for the same check.
+    const minorNumber = `SYNTHM${String(crypto.randomInt(0, 1e6)).padStart(6, '0')}`;
+    if (process.env.J3_MARKER_OUT) fs.writeFileSync(process.env.J3_MARKER_OUT, `${cin}\n${minorNumber}\n`);
     const inYear = new Date(Date.now() + 365 * DAY).toISOString().slice(0, 10);
     const good = { email: hedi.email, documentType: 'cin', documentNumber: cin, firstName: 'HEDI', lastName: 'ben ammar',
       scopes: ['benefits:read', 'benefits:submit', 'appointments:manage'], expires: inYear };
@@ -330,6 +394,49 @@ async function inboxHas(who, re) {
     await citizenOpen(daughter, '/fr/benefits', '[data-testid=claims]');
     check('[fr] his daughter no longer sees his claims (the mandate is revoked)', await waitFor(() => visible(dp, '[data-testid=claims-not-allowed]'), 10000)
       || !(await visible(dp, '[data-testid=acting-banner]')), dp.url());
+
+    stamp('J3 step 5 (week 4): a second mandate set up at the counter, then revoked at the counter before it is accepted');
+    res = await counterMandate(agent, 'ar', { ...good, scopes: ['benefits:read'] });
+    check('[ar] a second mandate is set up at the counter (not yet accepted)', res.created && /^[0-9a-f-]{36}$/.test(res.id ?? ''), JSON.stringify({ ...res, code: res.code ? '…' : null }));
+    const second = res.id;
+    let rv = await counterRevoke(agent, 'ar', { ...good, lastName: 'Ben Amor', mandateId: second });
+    check('[ar] revocation at the counter with other names than the profile\'s: "no match", nothing revoked', rv.notice === 'wsCounterMandateNoMatch' && !rv.done, JSON.stringify(rv));
+    a11y.push(...await audit(agent.x.page, 'workspace ar counter revocation'));
+    const smsBefore2 = (await lib.mails(smsBox(phone))).length;
+    const mailBefore2 = (await lib.mails(hedi.email)).length;
+    rv = await counterRevoke(agent, 'ar', { ...good, mandateId: second });
+    check('[ar] with his document and its names, the mandate is revoked at the counter (one); he is told by SMS and e-mail',
+      rv.done && rv.count === 1 && rv.sms && rv.email, JSON.stringify(rv));
+    a11y.push(...await audit(agent.x.page, 'workspace ar counter revocation done'));
+    check('[ar] the SMS (simulated) reached Hédi\'s number', !!(await newMail(smsBox(phone), smsBefore2, /./)), smsBox(phone));
+    check('[ar] the e-mail reached Hédi', !!(await newMail(hedi.email, mailBefore2, /./)), hedi.email);
+    rv = await counterRevoke(agent, 'ar', { ...good });
+    check('[ar] asking again to revoke all finds nothing open (the first mandate he revoked in the app, the second at the counter)', rv.notice === 'wsCounterRevocationNothingOpen' && !rv.done, JSON.stringify(rv));
+    await citizenOpen(hedi, '/ar/mandates', `[data-mandate="${second}"]`);
+    const second$ = hp.locator(`[data-mandate="${second}"]`);
+    const secondActions = await second$.locator('[data-testid=mandate-events] li').evaluateAll((els) => els.map((e) => e.getAttribute('data-action')));
+    check('[ar] his log shows the second mandate set up and revoked at a counter, and it is revoked',
+      (await second$.getAttribute('data-status')) === 'revoked' && secondActions.includes('created-at-counter') && secondActions.includes('revoked-at-counter'), secondActions.join(','));
+
+    stamp('J3 step 6 (week 4): a guardianship mandate for a synthetic grandchild, at the counter');
+    const birth = new Date(Date.now() - 10 * 365 * DAY).toISOString().slice(0, 10);
+    const guardian = { ...good, basis: 'guardianship', minorNumber, minorBirth: birth, scopes: ['benefits:read'] };
+    const smsBefore3 = (await lib.mails(smsBox(phone))).length;
+    const mailBefore3 = (await lib.mails(hedi.email)).length;
+    let mm = await minorMandate(agent, 'ar', guardian);
+    check('[ar] the guardianship mandate is granted at once; Hédi told by SMS and e-mail',
+      mm.done && mm.basis === 'guardianship' && /^[0-9a-f-]{36}$/.test(mm.id ?? '') && mm.sms && mm.email, JSON.stringify(mm));
+    a11y.push(...await audit(agent.x.page, 'workspace ar minor mandate granted'));
+    check('[ar] the SMS (simulated) and the e-mail reached Hédi', !!(await newMail(smsBox(phone), smsBefore3, /./)) && !!(await newMail(hedi.email, mailBefore3, /./)), hedi.email);
+    const minorId = mm.id;
+    mm = await minorMandate(agent, 'ar', guardian);
+    check('[ar] the same child and guardian again: "already exists", nothing new', mm.notice === 'wsMinorMandateExists' && !mm.done, JSON.stringify(mm));
+    await citizenOpen(hedi, '/ar/mandates', `[data-mandate="${minorId}"]`);
+    const minor$ = hp.locator(`[data-mandate="${minorId}"]`);
+    check('[ar] his mandates page shows it: active, he acts for the child, guardianship',
+      (await minor$.getAttribute('data-status')) === 'active' && (await minor$.getAttribute('data-role')) === 'agent' && (await minor$.getAttribute('data-basis')) === 'guardianship'
+        && await visible(hp, `[data-mandate="${minorId}"] [data-testid=mandate-basis]`), await minor$.evaluate((e) => e.outerHTML.slice(0, 300)).catch(() => 'missing'));
+    a11y.push(...await audit(hp, 'citizen ar mandates with a guardianship mandate'));
 
     check('no WCAG 2.2 A/AA violation found by axe-core on the J3 pages', a11y.length === 0, a11y.slice(0, 8).join(' | '));
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));

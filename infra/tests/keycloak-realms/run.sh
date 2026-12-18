@@ -419,7 +419,7 @@ if part workspace; then
     else echo "  FAIL no counter recovery attempt recorded"; fail=1; fi
   else echo "  FAIL the counter recovery step did not run (no marker)"; fail=1; fi
 fi
-part j3 && echo "J3 (Phase 9 week 3, P9-T1): a mandate set up at a counter, the daughter's acceptance, a claim at the SIMULATED fund, action needed, the payment notice, axe-core audit:"
+part j3 && echo "J3 (Phase 9 weeks 3-4, P9-T1): a mandate set up at a counter, the daughter's acceptance, a claim at the SIMULATED fund, action needed, the payment notice, revocation at a counter, a guardianship mandate, axe-core audit:"
 part j3 && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
   REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 STATUS_FEED_SIM_SECRET="$feed_secret" J3_MARKER_OUT="$work/j3-marker.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/j3.cjs" || fail=1; }
@@ -428,11 +428,12 @@ if part j3; then
   if [ -s "$work/j3-marker.txt" ]; then
     docker exec kr-db pg_dump -U civora_core -d civora_core --data-only > "$work/core-db-j3.sql" 2>/dev/null
     attempts=$(docker exec kr-db psql -U civora_core -d civora_core -Atc "select count(*) from iam.counter_mandate" 2>/dev/null || echo 0)
-    if grep -qF "$(cat "$work/j3-marker.txt")" "$work/core-db-j3.sql" "$work/core.log" "$work/workspace.log" "$work/web.log"; then
-      echo "  FAIL a document number typed at the counter is in the core database or a log"; fail=1
+    # One document number a line: Hédi's, and his child's (week 4, doc phase-9/07).
+    if grep -qF -f "$work/j3-marker.txt" "$work/core-db-j3.sql" "$work/core.log" "$work/workspace.log" "$work/web.log"; then
+      echo "  FAIL a document number typed at the counter (the parent's or the child's) is in the core database or a log"; fail=1
     elif grep -qi "ammar" "$work/core-db-j3.sql" "$work/core.log" "$work/workspace.log"; then
       echo "  FAIL a name typed at the counter is in the core database or a log"; fail=1
-    elif [ "${attempts:-0}" -ge 3 ]; then echo "  ok   $attempts counter mandate attempt(s) recorded; the document number and the names are in neither the database (full dump) nor the logs"
+    elif [ "${attempts:-0}" -ge 3 ]; then echo "  ok   $attempts counter attempt(s) recorded; the document numbers ($(grep -c . "$work/j3-marker.txt")) and the names are in neither the database (full dump) nor the logs"
     else echo "  FAIL counter mandate attempts not recorded ($attempts)"; fail=1; fi
   else echo "  FAIL the J3 journey did not reach the counter (no marker)"; fail=1; fi
 fi

@@ -76,22 +76,22 @@ const ACTION: Record<string, Record<string, string>> = {
 const NOTICE: Record<string, { subject: string; body: string; sms: string }> = {
   ar: {
     subject: 'تمّ إعداد توكيل باسمك في CIVORA',
-    body: 'تمّ يوم {date} لدى شبّاك، بعد التثبّت من وثيقة هويتك، إعداد توكيل باسمك:\n{scopes}\nينتهي يوم {expires}.\n\nلا يصبح التوكيل نافذًا إلا عندما يقبله الشخص الذي اخترته بالرمز الذي سُلّم إليك. لا تعطِ هذا الرمز لأي شخص آخر.\n\nيمكنك إلغاء التوكيل في أي وقت من التطبيق (التوكيلات). إن لم تطلب هذا التوكيل، ألغِه واتصل بالدعم فورًا.',
+    body: 'تمّ يوم {date} لدى شبّاك، بعد التثبّت من وثيقة هويتك، إعداد توكيل باسمك:\n{scopes}\nينتهي يوم {expires}.\n\nلا يصبح التوكيل نافذًا إلا عندما يقبله الشخص الذي اخترته بالرمز الذي سُلّم إليك. لا تعطِ هذا الرمز لأي شخص آخر.\n\nيمكنك إلغاء التوكيل في أي وقت من التطبيق (التوكيلات) أو لدى شبّاك بوثيقة هويتك. إن لم تطلب هذا التوكيل، ألغِه واتصل بالدعم فورًا.',
     sms: 'CIVORA: تمّ يوم {date} إعداد توكيل باسمك لدى شبّاك. إن لم تطلبه، ألغِه من التطبيق واتصل بالدعم.',
   },
   fr: {
     subject: 'Un mandat a été préparé à votre nom sur CIVORA',
-    body: 'Le {date}, à un guichet et après vérification de votre pièce d’identité, un mandat a été préparé à votre nom :\n{scopes}\nIl prend fin le {expires}.\n\nLe mandat ne s’applique que lorsque la personne que vous avez choisie l’accepte avec le code qui vous a été remis. Ne donnez ce code à personne d’autre.\n\nVous pouvez révoquer le mandat à tout moment dans l’application (Mandats). Si vous ne l’avez pas demandé, révoquez-le et contactez immédiatement l’assistance.',
+    body: 'Le {date}, à un guichet et après vérification de votre pièce d’identité, un mandat a été préparé à votre nom :\n{scopes}\nIl prend fin le {expires}.\n\nLe mandat ne s’applique que lorsque la personne que vous avez choisie l’accepte avec le code qui vous a été remis. Ne donnez ce code à personne d’autre.\n\nVous pouvez révoquer le mandat à tout moment dans l’application (Mandats) ou à un guichet avec votre pièce d’identité. Si vous ne l’avez pas demandé, révoquez-le et contactez immédiatement l’assistance.',
     sms: 'CIVORA : un mandat a été préparé à votre nom à un guichet le {date}. Si vous ne l’avez pas demandé, révoquez-le dans l’application et contactez l’assistance.',
   },
   en: {
     subject: 'A mandate was set up in your name on CIVORA',
-    body: 'On {date}, at a counter and after your identity document was checked, a mandate was set up in your name:\n{scopes}\nIt ends on {expires}.\n\nThe mandate applies only once the person you chose accepts it with the code you were given. Do not give this code to anyone else.\n\nYou can revoke the mandate at any time in the app (Mandates). If you did not ask for it, revoke it and contact support at once.',
+    body: 'On {date}, at a counter and after your identity document was checked, a mandate was set up in your name:\n{scopes}\nIt ends on {expires}.\n\nThe mandate applies only once the person you chose accepts it with the code you were given. Do not give this code to anyone else.\n\nYou can revoke the mandate at any time in the app (Mandates) or at a counter with your identity document. If you did not ask for it, revoke it and contact support at once.',
     sms: 'CIVORA: a mandate was set up in your name at a counter on {date}. If you did not ask for it, revoke it in the app and contact support.',
   },
 };
 
-function language(locale: string | null | undefined): 'ar' | 'fr' | 'en' {
+export function language(locale: string | null | undefined): 'ar' | 'fr' | 'en' {
   const l = (locale ?? '').split('-')[0];
   return l === 'fr' || l === 'en' ? l : 'ar';
 }

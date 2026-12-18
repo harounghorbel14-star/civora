@@ -183,6 +183,82 @@ export async function mandateAtCounter(form: FormData): Promise<void> {
 }
 
 /**
+ * Phase 9 week 4 (P9-SEC1; PROPOSED until Q9-1): a parental or guardianship mandate for a minor, at a counter. The agent
+ * typed what the parent's identity document shows, the legal basis, the minor's certificate number and date of birth,
+ * and ticked the document check. The core checks the agent's role and recent sign-in, compares and decides; it keeps
+ * neither the minor's date of birth nor their name. What was typed never goes into a URL or a log here.
+ */
+export async function mandateForMinor(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/workspace/minor-mandate`;
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  const scopes = counterScopesOf(form.getAll('scope'));
+  const birth = str(form, 'minorBirthDate');
+  if (!scopes.length || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) redirect(`${page}?notice=wsMinorMandateInvalid`);
+  const body = {
+    email: str(form, 'email'), documentType: str(form, 'documentType'), documentNumber: str(form, 'documentNumber'),
+    firstName: str(form, 'firstName'), lastName: str(form, 'lastName'), basis: str(form, 'basis'),
+    minorDocumentNumber: str(form, 'minorDocumentNumber'), minorBirthDate: birth, linkChecked: str(form, 'linkChecked') === 'yes', scopes,
+  };
+  type Answer = { outcome?: unknown; mandateId?: unknown; basis?: unknown; scopes?: unknown; endsOn?: unknown; parentNotified?: { sms?: unknown; email?: unknown }; othersNotified?: unknown };
+  let r: Awaited<ReturnType<typeof core<Answer>>>;
+  try {
+    r = await core<Answer>(s, '/v1/workspace/minor-mandates', page, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  const a = r.status === 200 ? r.body : undefined;
+  if (a?.outcome === 'granted' && typeof a.mandateId === 'string' && typeof a.endsOn === 'string' && typeof a.basis === 'string') {
+    store().update(s.id, { minorMandate: {
+      mandateId: a.mandateId, basis: a.basis, endsOn: a.endsOn, scopes: Array.isArray(a.scopes) ? a.scopes.filter((x): x is string => typeof x === 'string') : scopes,
+      sms: a.parentNotified?.sms === true, email: a.parentNotified?.email === true, others: typeof a.othersNotified === 'number' ? a.othersNotified : 0,
+    } });
+    redirect(page);
+  }
+  const notice = a?.outcome === 'exists' ? 'wsMinorMandateExists' : typeof a?.outcome === 'string' ? COUNTER_MANDATE_NOTICE[a.outcome] : undefined;
+  redirect(`${page}?notice=${notice ?? (r.status === 400 ? 'wsMinorMandateInvalid' : r.status === 403 ? 'wsCounterMandateNotAllowed' : 'wsUnavailable')}`);
+}
+
+/**
+ * Phase 9 week 4 (J3, "he can revoke the mandate at the counter"): the principal, present with their identity document,
+ * has one mandate (its number) or every open one they gave revoked. The core compares and decides, then tells them.
+ */
+export async function revokeAtCounter(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const page = `/${lang}/workspace/counter-revocation`;
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  const which = str(form, 'which');
+  const mandateId = str(form, 'mandateId').trim().toLowerCase();
+  if (which !== 'all' && !UUID.test(mandateId)) redirect(`${page}?notice=wsCounterRevocationInvalid`);
+  const body = {
+    email: str(form, 'email'), documentType: str(form, 'documentType'), documentNumber: str(form, 'documentNumber'),
+    firstName: str(form, 'firstName'), lastName: str(form, 'lastName'), ...(which === 'all' ? { all: true } : { mandateId }),
+  };
+  type Answer = { outcome?: unknown; revoked?: unknown; principalNotified?: { sms?: unknown; email?: unknown } };
+  let r: Awaited<ReturnType<typeof core<Answer>>>;
+  try {
+    r = await core<Answer>(s, '/v1/workspace/counter-revocations', page, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  const a = r.status === 200 ? r.body : undefined;
+  if (a?.outcome === 'revoked' && Array.isArray(a.revoked)) {
+    store().update(s.id, { counterRevocation: {
+      revoked: a.revoked.filter((x): x is string => typeof x === 'string'), sms: a.principalNotified?.sms === true, email: a.principalNotified?.email === true,
+    } });
+    redirect(page);
+  }
+  const notice = a?.outcome === 'nothing-open' ? 'wsCounterRevocationNothingOpen' : typeof a?.outcome === 'string' ? COUNTER_MANDATE_NOTICE[a.outcome] : undefined;
+  redirect(`${page}?notice=${notice ?? (r.status === 400 ? 'wsCounterRevocationInvalid' : r.status === 403 ? 'wsCounterMandateNotAllowed' : 'wsUnavailable')}`);
+}
+
+/**
  * P8-D4, P8-API4 (week 5): the institution's finance staff reconcile a day again, after settling a difference with the
  * provider or for a day the schedule did not reach. The core checks the role (Cedar reconciliation:run), a recent
  * sign-in and the day; each run is a new batch, shown next. SIMULATED provider only.

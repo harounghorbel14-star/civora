@@ -13,10 +13,9 @@ export interface MandateRequest {
   expiresAt: Date;
 }
 
-/** Returns the problems with a mandate request; empty when valid. Mandates can never delegate identity or mandates. */
-export function mandateProblems(input: { scopes?: unknown; validFrom?: unknown; expiresAt?: unknown }, now = new Date()): string[] {
+/** Problems with a list of scopes; empty when valid. Identity and mandates are never delegable. */
+export function scopeProblems(scopes: unknown): string[] {
   const problems: string[] = [];
-  const scopes = input.scopes;
   if (!Array.isArray(scopes) || scopes.length === 0) problems.push('scopes: at least one scope is required');
   else {
     if (scopes.length > MAX_SCOPES) problems.push(`scopes: at most ${MAX_SCOPES}`);
@@ -28,6 +27,12 @@ export function mandateProblems(input: { scopes?: unknown; validFrom?: unknown; 
       }
     });
   }
+  return problems;
+}
+
+/** Returns the problems with a mandate request; empty when valid. Mandates can never delegate identity or mandates. */
+export function mandateProblems(input: { scopes?: unknown; validFrom?: unknown; expiresAt?: unknown }, now = new Date()): string[] {
+  const problems: string[] = scopeProblems(input.scopes);
   const from = input.validFrom === undefined ? now : new Date(String(input.validFrom));
   const to = new Date(String(input.expiresAt));
   if (Number.isNaN(from.getTime())) problems.push('validFrom: not a date-time');
