@@ -268,10 +268,10 @@ describe('checking a diploma online and offline (Phase 9 week 7)', { skip }, () 
     const offer = await http('POST', `/v1/wallet/diplomas/${g.id}:offer`, g.token);
     assert.equal(offer.status, 201, JSON.stringify(offer.body));
     assert.equal(offer.headers.get('cache-control'), 'no-store');
-    assert.match(offer.body.txCode, /^[0-9]{6}$/);
+    assert.match(offer.body.tx_code, /^[0-9]{6}$/);
     const store = new MemoryCredentialStore();
     const holder = new Holder({ fetch: mappedFetch(cell.base), keys: new MemoryKeyStore(), store });
-    const copy = await holder.accept(offer.body.offerUri, offer.body.txCode);
+    const copy = await holder.accept(offer.body.offer_uri, offer.body.tx_code);
     const claims = await holder.claims(copy.id);
     assert.equal(claims.vct, VCT);
     assert.ok(claims.cnf, 'bound to the wallet\'s key');

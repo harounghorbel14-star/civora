@@ -159,6 +159,14 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   diplomaAlreadyYours: { key: 'dipl.notice.alreadyYours', tone: 'info' },
   diplomaWrongCode: { key: 'dipl.notice.wrongCode', tone: 'danger' },
   diplomaTooManyCodes: { key: 'dipl.notice.tooManyCodes', tone: 'danger' },
+  // Phase 9 week 7: sharing a diploma (docs/phase-9/10).
+  diplomaShared: { key: 'dipl.notice.shared', tone: 'success' },
+  diplomaChooseClaims: { key: 'dipl.notice.chooseClaims', tone: 'danger' },
+  diplomaTooManyLinks: { key: 'dipl.notice.tooManyLinks', tone: 'danger' },
+  diplomaTooManyOffers: { key: 'dipl.notice.tooManyOffers', tone: 'danger' },
+  diplomaNotShareable: { key: 'dipl.notice.notShareable', tone: 'warning' },
+  diplomaLinkStopped: { key: 'dipl.notice.linkStopped', tone: 'success' },
+  diplomaLinkGone: { key: 'dipl.notice.linkGone', tone: 'info' },
   // Phase 8 week 5: reconciliation with the provider (doc phase-8/01 §6).
   reconMatched: { key: 'recon.notice.matched', tone: 'success' },
   reconDifferences: { key: 'recon.notice.differences', tone: 'warning' },

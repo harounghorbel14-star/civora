@@ -58,12 +58,18 @@ importers:
       '@civora/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@civora/offline-verify':
+        specifier: workspace:*
+        version: link:../../packages/offline-verify
       '@civora/qr':
         specifier: workspace:*
         version: link:../../packages/qr
       jose:
         specifier: 6.2.15
         version: 6.2.15
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       next:
         specifier: 16.4.6
         version: 16.4.6(@opentelemetry/api@1.10.0)(@types/node@26.6.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

@@ -139,7 +139,8 @@ export class DiplomaVerification {
   /** docs/phase-9/10 §4: an offer of a copy of the graduate's own valid diploma, bound to the key of the wallet that takes it. */
   async offerCopy(personId: string, diplomaId: string): Promise<Record<string, unknown>> {
     const o = await this.d.issuance.createDiplomaOffer(personId, diplomaId);
-    return { credentialOffer: o.credentialOffer, offerUri: o.offerUri, txCode: o.txCode, expiresAt: o.expiresAt.toISOString() };
+    // The same members as Phase 4's offers (P4-API1), so a wallet page reads both alike.
+    return { credential_offer: o.credentialOffer, offer_uri: o.offerUri, tx_code: o.txCode, expires_at: o.expiresAt.toISOString() };
   }
 
   /**

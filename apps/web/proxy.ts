@@ -38,6 +38,8 @@ export function proxy(request: NextRequest): NextResponse {
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
+    // Phase 9 week 7: the employer's page registers this site's own service worker to open with no network.
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     `form-action 'self' ${issuer} ${extraForm}`.trim(),

@@ -38,7 +38,9 @@ const PATTERNS = [
   { re: /namedCurve:\s*'([^']+)'/g, primitive: 'curve' },
   { re: /'((?:HS|RS|PS|ES)(?:256|384|512)|ES256K|EdDSA)'/g, primitive: 'jws' },
   { re: /(?:\balg\s*:\s*|\balgorithms\s*:\s*\[[^\]]*)'(none)'/g, primitive: 'jws' },
-  { re: /\/(sign|verify|encrypt|decrypt|hmac|rewrap|datakey)\/\$\{/g, primitive: 'openbao-transit' },
+  // OpenBao transit calls: the operation right after the transit mount (`/${mount}/sign/${key}`, or a literal `transit`).
+  // Phase 9 week 7: the mount is required, so a diploma's verification link (`/v1/verify/${token}`) is not taken for one.
+  { re: /(?:\$\{[^}]*mount[^}]*\}|transit)\/(sign|verify|encrypt|decrypt|hmac|rewrap|datakey)\/\$\{/g, primitive: 'openbao-transit' },
   { re: /\b(publicEncrypt|privateDecrypt|privateEncrypt|publicDecrypt|createSign|createVerify|createECDH|createDiffieHellman|diffieHellman)\b/g, primitive: 'node-crypto' },
   { re: /\bsubtle\.(\w+)\(/g, primitive: 'webcrypto' },
   { re: /\b(randomBytes|randomUUID|randomInt|getRandomValues)\b/g, primitive: 'random' },

@@ -15,7 +15,11 @@ const TITLES: [prefix: string, key: string][] = [
   ['security', 'security.title'],
   ['identity', 'identity.title'],
   ['mandates', 'mandates.title'],
+  ['wallet/diplomas', 'dipl.wallet.title'],
   ['wallet', 'wallet.title'],
+  // Phase 9 week 7: a diploma's verification link, and the employer's offline page (docs/phase-9/10).
+  ['verify', 'verify.title'],
+  ['employer', 'employer.title'],
   ['status', 'status.title'],
   ['services/search', 'services.search.title'],
   ['services/report', 'services.report.title'],
