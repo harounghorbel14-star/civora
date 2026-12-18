@@ -18,6 +18,7 @@ export class MandateDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiPropertyOptional({ format: 'date-time', type: String }) acceptedAt?: string;
   @ApiPropertyOptional({ format: 'date-time', type: String }) revokedAt?: string;
+  @ApiProperty({ enum: ['voluntary', 'parental', 'guardianship'], description: 'Phase 9: voluntary (the principal chose the agent), or parental or guardianship (the principal is a minor; recorded at a counter, ends at majority; PROPOSED until Q9-1)' }) legalBasis!: string;
 }
 export class CreatedMandateDto extends MandateDto {
   @ApiProperty({ description: 'Give this code to the agent, once. It is not stored and cannot be shown again' }) invitationCode!: string;
@@ -32,7 +33,7 @@ class AcceptMandate {
 }
 class MandateEventDto {
   /** A life-cycle event, or `<domain>:<level>` when the agent used the mandate in a module (Phase 9, P9-F3), e.g. `benefits:read`. */
-  @ApiProperty({ example: 'acted', description: "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate" }) action!: string;
+  @ApiProperty({ example: 'acted', description: "created, created-at-counter (set up for the principal at a counter, Phase 9), granted-at-counter (a minor's parental or guardianship mandate, Phase 9), accepted, revoked, revoked-at-counter (Phase 9), renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate" }) action!: string;
   @ApiProperty({ enum: ['principal', 'agent'] }) actorRole!: string;
   @ApiProperty({ format: 'date-time' }) at!: string;
 }
@@ -64,6 +65,7 @@ function toDto(m: MandateRow, me: string): MandateDto {
     createdAt: m.created_at.toISOString(),
     acceptedAt: m.accepted_at?.toISOString(),
     revokedAt: m.revoked_at?.toISOString(),
+    legalBasis: m.legal_basis ?? 'voluntary',
   };
 }
 

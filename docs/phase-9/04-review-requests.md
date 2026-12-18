@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026 |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -75,7 +75,53 @@ not written in the mandate's log (an agent's own reads and follows are, week 1).
 3. Is the claim reference in an e-mail or an SMS to the holder acceptable, or should these messages carry no reference
    (the person then opens CIVORA to see which claim)?
 
-### 1.7 What we ask back
+### 1.7 Week 3: a mandate set up at a counter (Q9-8, Q9-6; PV-7, PV-13 to PV-15)
+
+Week 3 builds the first step of J3, "a mandate granted at a counter" ([06](06-counter-mandate-and-j3.md) §2). An agent
+of an institution, signed in with a security key, checks the principal's identity document in person, finds the
+principal's account by its e-mail address, and prepares a mandate in the principal's name; the person the principal
+chose accepts it in the app with a one-time code printed for the principal. The principal is told at once by SMS and
+e-mail. In place of J3's "anti-abuse check (70+ principal)", the same step applies to everyone: the agent must state
+that they spoke with the person alone, and that the person said in their own words what the other person may do (PV-7).
+We ask:
+
+1. Is a mandate prepared at a counter in the principal's name, with the principal present and their identity document
+   checked, a valid way for the principal to give it? Must the principal sign something (on paper or on a device)?
+2. Are the two statements of PV-7 an appropriate safeguard against a relative or caller pressuring the principal? Should
+   anything more be done, and for whom (for example, a waiting time before the mandate applies, or a second agent)?
+3. Every attempt is kept 400 days (PV-14) with the institution, the agent, the document type and a keyed digest of the
+   document number, never the number or the names. Is that period right, and is the digest enough to answer a later
+   complaint?
+4. Limits: an agent 20 attempts an hour; a principal 3 mandates prepared at a counter in 30 days (PV-13). Acceptable?
+5. The principal is told by SMS and e-mail at once (PV-15), without the code or the document number. Is that enough, or
+   must the principal be told on paper at the counter too?
+
+### 1.8 Week 4: mandates for a minor, and revocation at a counter (Q9-1, Q9-6, Q9-8; PV-8, PV-16 to PV-20)
+
+Week 4 builds §1.4's parental mandate on synthetic data ([07](07-minor-mandate-and-counter-revocation.md) §2). A parent or
+guardian comes to a counter with their identity document and a document naming them as the minor's parent (a birth
+certificate) or guardian (a court decision). An agent checks both, and states that they checked the link document. The
+core compares the parent's document with their account, and records a mandate in which the minor is the principal and
+the parent the agent: active at once, ending at the minor's majority. About the minor, CIVORA keeps only a keyed
+digest of the minor's document number and the date of majority; the date of birth is used once and not kept. Week 4
+also lets a principal revoke their mandates at a counter with their identity document ([07](07-minor-mandate-and-counter-revocation.md) §3).
+We ask:
+
+1. Which provisions govern a parent or guardian acting for a minor in an online public service, and what proof is
+   required? Is a birth certificate (parental) or a court decision (guardianship), checked by an agent at a counter, enough?
+2. The age of majority is set at 18 (PV-16). Please confirm the age and its source, and say whether any act (for
+   example, emancipation by marriage or by a court) changes it for this purpose.
+3. Two holders at most per minor (PV-17), each told when the other is recorded (PV-19). Is that right when parents are
+   separated, when one has lost parental authority, or when a guardian replaces them? Who may end a minor's mandate
+   before majority, and with what document? (Not built: [07](07-minor-mandate-and-counter-revocation.md) §2.4.)
+4. Is the minimum kept about the minor (PV-18: a keyed digest of the document number and the date of majority, no
+   name, no date of birth) lawful and sufficient, including to answer a later complaint? How long may it be kept after
+   majority (Q9-6)?
+5. What may a minor see or do alone, and from what age, if anything?
+6. Revocation at a counter (PV-20): the principal shows their identity document; one mandate or all; the principal is
+   told at once by SMS and e-mail. Is that a valid way to revoke? Must the principal sign anything?
+
+### 1.9 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real
@@ -136,7 +182,75 @@ Questions for the reviewer: is each message clear on a phone's lock screen (the 
 the right way to say that this is a prototype with synthetic data? For the agent's messages (`claim.agent-*`), is it
 clear that the claim is someone else's, without naming them?
 
-### 2.5 What we ask back
+### 2.5 Texts added in week 3: the counter page, the principal's messages, the mandate log
+
+The Workspace page `/workspace/counter-mandate` (19 texts per language in `apps/web/lib/messages-cases.ts`, keys
+`nav.counterMandate`, `ws.counterMandate.*`, `ws.notice.counterMandate*`); the principal's SMS and e-mail (in
+`services/core/src/modules/identity-access/counter-mandate.ts`, `NOTICE`); the event in the principal's mandate log
+(`mandates.event.created-at-counter` in `apps/web/lib/messages.ts`). The words that decide the rest:
+
+| Key | English (source) | French (draft) | Arabic (draft) | Question for the reviewer |
+|---|---|---|---|---|
+| `nav.counterMandate` | Mandate at the counter | Mandat au guichet | توكيل في الشبّاك | «الشبّاك» or «المكتب», «نقطة الاستقبال»? |
+| `ws.counterMandate.seenAlone` | I spoke with the person alone, without the person who will act for them. | J’ai parlé avec la personne seule, sans la personne qui agira pour elle. | تحدّثت مع الشخص وحده، دون الشخص الذي سيتصرّف نيابة عنه. | A statement an agent signs: is it clear and natural? |
+| `ws.counterMandate.readBack` | The person said in their own words what the other person may do, and it matches what I ticked. | La personne a dit avec ses mots ce que l’autre personne pourra faire, et cela correspond à ce que j’ai coché. | قال الشخص بكلماته ما يمكن للشخص الآخر القيام به، وهو مطابق لما اخترته. | Same question |
+| `ws.notice.counterMandateNoMatch` | No match: no mandate was set up. … only the national identity card can be used. | Pas de correspondance : aucun mandat n’a été préparé. … | لا تطابق: لم يُعدّ أي توكيل. … | Clear to an agent at a busy counter? |
+| `NOTICE.sms` | CIVORA: a mandate was set up in your name at a counter on {date}. If you did not ask for it, revoke it in the app and contact support. | CIVORA : un mandat a été préparé à votre nom à un guichet le {date}. Si vous ne l’avez pas demandé, révoquez-le dans l’application et contactez l’assistance. | CIVORA: تمّ يوم {date} إعداد توكيل باسمك لدى شبّاك. إن لم تطلبه، ألغِه من التطبيق واتصل بالدعم. | Read first: the reader may be over 70. Is «ألغِه» the word a person would use for cancelling a power of attorney? |
+| `NOTICE.subject` | A mandate was set up in your name on CIVORA | Un mandat a été préparé à votre nom sur CIVORA | تمّ إعداد توكيل باسمك في CIVORA | Same question as week 1 on «توكيل» / «وكالة» |
+| `mandates.event.created-at-counter` | Set up at a counter, after your identity document was checked | Préparé à un guichet, après vérification de votre pièce d’identité | أُعِدّ لدى شبّاك بعد التثبّت من وثيقة هويتك | — |
+
+### 2.6 Texts added in week 3: two attestation case types (synthetic)
+
+In `packages/country-packs/tn/case-types/CT-TN-SOC-AFFILIATION-ATTESTATION.json` and
+`CT-TN-EDU-ENROLMENT-ATTESTATION.json` ([06](06-counter-mandate-and-j3.md) §3): titles, form labels, document names,
+rejection reasons and purposes, in Arabic, French and English.
+
+| Text | French (draft) | Arabic (draft) | Question for the reviewer |
+|---|---|---|---|
+| Title (fund) | Attestation d'affiliation à une caisse sociale (exemple synthétique) | شهادة انخراط في صندوق اجتماعي (مثال اصطناعي) | Is «شهادة انخراط» the usual name at CNSS and CNRPS? |
+| Title (university) | Attestation d'inscription universitaire (exemple synthétique) | شهادة ترسيم جامعي (مثال اصطناعي) | «شهادة ترسيم» or «شهادة تسجيل»? |
+| `memberNumber` | Numéro d'affilié | المعرّف لدى الصندوق | The number a fund gives its members: «رقم الانخراط», «المعرّف الوحيد»? |
+| `programme` | Filière | الشعبة | Usual in Tunisian universities? |
+| `purpose` | Motif de la demande | الغرض من الشهادة | — |
+
+### 2.7 Texts added in week 4: the two counter pages and the mandate page
+
+The Workspace pages `/workspace/minor-mandate` and `/workspace/counter-revocation` (35 texts per language in
+`apps/web/lib/messages-cases.ts`, keys `nav.minorMandate`, `nav.counterRevocation`, `ws.minorMandate.*`,
+`ws.counterRevocation.*`, `ws.notice.minorMandate*`, `ws.notice.counterRevocation*`); on the citizen's mandates page,
+the basis and the two new events (`mandates.basis.*`, `mandates.event.granted-at-counter`,
+`mandates.event.revoked-at-counter` in `apps/web/lib/messages.ts`). The words that decide the rest:
+
+| Key | English (source) | French (draft) | Arabic (draft) | Question for the reviewer |
+|---|---|---|---|---|
+| `nav.minorMandate` | Mandate for a minor | Mandat pour un mineur | توكيل عن قاصر | Is «توكيل» right at all for a parent, who acts by law rather than by a mandate given? «نيابة قانونية»? |
+| `ws.minorMandate.parental` | Parental (birth certificate) | Parental (extrait de naissance) | أبوي (مضمون ولادة) | «مضمون ولادة» is the Tunisian document's name? |
+| `ws.minorMandate.guardianship` | Guardianship (court decision) | Tutelle (décision de justice) | ولاية (حكم قضائي) | **The Arabic uses three different words for guardian**: «ولاية» here, «وليّ» in `mandates.basis.guardianship` and the messages, «وليًّا أو وصيًّا» in `linkChecked`. Which word does Tunisian law use for a guardian named by a court («مقدّم»?, «وصيّ»?), and which for parental authority («ولاية»)? We will use one word throughout |
+| `ws.minorMandate.linkChecked` | I checked the document that names this person as the minor's parent or guardian. | J’ai vérifié le document qui désigne cette personne comme parent ou tuteur du mineur. | تثبّتُّ من الوثيقة التي تذكر هذا الشخص وليًّا أو وصيًّا على القاصر. | A statement an agent signs: clear and natural? See the row above |
+| `ws.notice.minorMandateExists` | This person already holds a mandate for this minor. Nothing was changed. | Cette personne détient déjà un mandat pour ce mineur. Rien n’a été modifié. | لهذا الشخص توكيل عن هذا القاصر من قبل. لم يتغيّر شيء. | — |
+| `nav.counterRevocation` | Revoke at the counter | Révoquer au guichet | إلغاء في الشبّاك | Same question as week 3 on «الشبّاك» |
+| `ws.counterRevocation.all` | Every mandate the person gave that is still open | Tous les mandats encore ouverts que la personne a donnés | كل التوكيلات التي أعطاها الشخص وما زالت مفتوحة | «مفتوحة» natural for a mandate still in force? «سارية»? |
+| `mandates.basis.parental` | Parental mandate for a minor: it ends when they come of age | Mandat parental pour un mineur : il prend fin à sa majorité | توكيل أبوي عن قاصر: ينتهي ببلوغه سنّ الرشد | «سنّ الرشد» the usual term? |
+| `mandates.event.granted-at-counter` | Recorded at a counter for a minor, after the documents were checked | Enregistré à un guichet pour un mineur, après vérification des documents | سُجّل لدى شبّاك عن قاصر بعد التثبّت من الوثائق | — |
+| `mandates.event.revoked-at-counter` | Revoked at a counter, after your identity document was checked | Révoqué à un guichet, après vérification de votre pièce d’identité | أُلغي لدى شبّاك بعد التثبّت من وثيقة هويتك | — |
+
+### 2.8 Texts added in week 4: the messages
+
+In `services/core/src/modules/identity-access/minor-mandate.ts` (`NOTICE`: to the parent, by SMS and e-mail; to another
+holder for the same minor, by e-mail) and `counter-revocation.ts` (`NOTICE`: to the principal, by SMS and e-mail). None
+names the minor or carries a document number. Week 3's message to the principal now also offers revocation "at a counter
+with your identity document" (`counter-mandate.ts`).
+
+| Message | English (source) | Question for the reviewer |
+|---|---|---|
+| Parent, SMS | CIVORA: a {basis} for a minor was recorded in your name at a counter on {date}, until {ends}. If you did not ask for it, contact support. | Read first: short, and clear to a parent who did not expect it? |
+| Parent, e-mail | On {date}, at a counter and after your identity document and a document showing your role were checked, a {basis} was recorded in your name. You may act for the minor for: {scopes} until they come of age on {ends} (mandate {id}). … | «وثيقة تثبت صفتك» / «un document établissant votre qualité»: natural? |
+| Other holder, e-mail | On {date}, at a counter, a {basis} was recorded for another person, for the minor you act for (your mandate ends on {ends}). If this is a mistake, contact support. | It must not alarm, and must not name the other person: does it read that way? |
+| Principal, revocation SMS | CIVORA: {count} of your mandates were revoked at a counter on {date}. If you did not ask for it, contact support. | «أُلغي» / «révoqué» for a mandate ended by its giver: the right word? |
+| Principal, revocation e-mail | On {date}, at a counter and after your identity document was checked, {count} mandate(s) you gave were revoked (numbers: {ids}). No one can act for you under them any more. … | French plural forms «mandat(s) … révoqué(s)»: acceptable, or write singular and plural texts? |
+| Week 3 principal e-mail (changed) | … You can revoke the mandate at any time in the app (Mandates) or at a counter with your identity document. … | — |
+
+### 2.9 What we ask back
 
 The reviewer's corrected text per row, with their name or role and the date, recorded in
 [03](03-registers-and-acceptance-record.md) §4. The code is changed only after that answer.

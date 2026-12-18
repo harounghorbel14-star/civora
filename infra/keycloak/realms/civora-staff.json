@@ -320,6 +320,10 @@
         "description": "Recovers a citizen's account at a counter after checking an identity document in person (Phase 3 R2, doc phase-6/08). An institution's agents only, after a recent sign-in (checked by the core)"
       },
       {
+        "name": "mandate-agent",
+        "description": "Sets up a mandate for a citizen at a counter after checking their identity document in person and the PROPOSED anti-abuse step (Phase 9 week 3, J3, doc phase-9/06). An institution's agents only, after a recent sign-in (checked by the core)"
+      },
+      {
         "name": "catalogue-editor",
         "description": "Services directory (Phase 5): writes drafts, registers sources and offices, decides readers' error reports. The cell operator's staff only (checked by the core)"
       },

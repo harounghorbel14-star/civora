@@ -1,0 +1,388 @@
+{
+  "code": "CT-TN-SOC-AFFILIATION-ATTESTATION",
+  "version": "0.1.0",
+  "status": "synthetic-development-only",
+  "provenance": "SYNTHETIC EXAMPLE for development only (ADR-025, Q6-2; Phase 9 week 3, P9-DB3). An attestation as a case type: the states, documents, reason codes and deadline are illustrative, not taken from an official source or from any social fund. No social fund is connected (register entries S-01 to S-03, class 3) and no catalogue service is linked (Phase 5, B-02).",
+  "title": {
+    "ar": "شهادة انخراط في صندوق اجتماعي (مثال اصطناعي)",
+    "fr": "Attestation d'affiliation à une caisse sociale (exemple synthétique)",
+    "en": "Attestation of affiliation to a social fund (synthetic example)"
+  },
+  "catalogueService": null,
+  "intake": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fullName",
+      "birthDate",
+      "memberNumber",
+      "period",
+      "purpose"
+    ],
+    "properties": {
+      "fullName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "birthDate": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "maxLength": 10
+      },
+      "memberNumber": {
+        "type": "string",
+        "pattern": "^[A-Z0-9]{6,16}$",
+        "maxLength": 16
+      },
+      "period": {
+        "enum": [
+          "current",
+          "last-12-months",
+          "full-history"
+        ]
+      },
+      "purpose": {
+        "enum": [
+          "administrative",
+          "employment",
+          "scholarship",
+          "social-benefit",
+          "other"
+        ]
+      }
+    }
+  },
+  "documents": [
+    {
+      "code": "applicant-id",
+      "label": {
+        "ar": "بطاقة هوية الطالب",
+        "fr": "Pièce d'identité du demandeur",
+        "en": "Applicant's identity document"
+      },
+      "required": true
+    },
+    {
+      "code": "membership-card",
+      "label": {
+        "ar": "بطاقة الانخراط",
+        "fr": "Carte d'affilié",
+        "en": "Membership card"
+      },
+      "required": false
+    }
+  ],
+  "states": [
+    {
+      "code": "submitted",
+      "label": {
+        "ar": "مودَع",
+        "fr": "Déposée",
+        "en": "Submitted"
+      },
+      "kind": "open",
+      "publicStatus": "received"
+    },
+    {
+      "code": "in-review",
+      "label": {
+        "ar": "قيد الدراسة",
+        "fr": "En cours d'examen",
+        "en": "In review"
+      },
+      "kind": "open",
+      "publicStatus": "in-analysis"
+    },
+    {
+      "code": "correction-requested",
+      "label": {
+        "ar": "في انتظار استكمال الملف",
+        "fr": "Complément demandé",
+        "en": "Correction requested"
+      },
+      "kind": "waiting-applicant",
+      "publicStatus": "information-requested"
+    },
+    {
+      "code": "issued",
+      "label": {
+        "ar": "سُلِّمت الشهادة",
+        "fr": "Attestation délivrée",
+        "en": "Issued"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "rejected",
+      "label": {
+        "ar": "مرفوض",
+        "fr": "Rejetée",
+        "en": "Rejected"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    },
+    {
+      "code": "withdrawn",
+      "label": {
+        "ar": "مسحوب",
+        "fr": "Retirée",
+        "en": "Withdrawn"
+      },
+      "kind": "final",
+      "publicStatus": "decided"
+    }
+  ],
+  "initial": "submitted",
+  "transitions": [
+    {
+      "code": "start-review",
+      "label": {
+        "ar": "بدء الدراسة",
+        "fr": "Commencer l'examen",
+        "en": "Start review"
+      },
+      "from": [
+        "submitted"
+      ],
+      "to": "in-review",
+      "actor": "officer"
+    },
+    {
+      "code": "request-correction",
+      "label": {
+        "ar": "طلب استكمال",
+        "fr": "Demander un complément",
+        "en": "Request a correction"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "correction-requested",
+      "actor": "officer",
+      "reason": "correction"
+    },
+    {
+      "code": "resubmit",
+      "label": {
+        "ar": "إعادة الإيداع",
+        "fr": "Redéposer",
+        "en": "Resubmit"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "in-review",
+      "actor": "applicant"
+    },
+    {
+      "code": "issue",
+      "label": {
+        "ar": "إسناد الشهادة",
+        "fr": "Délivrer",
+        "en": "Issue"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "issued",
+      "actor": "officer"
+    },
+    {
+      "code": "reject",
+      "label": {
+        "ar": "رفض",
+        "fr": "Rejeter",
+        "en": "Reject"
+      },
+      "from": [
+        "in-review"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "close-no-response",
+      "label": {
+        "ar": "غلق لعدم الرد",
+        "fr": "Clôturer sans réponse",
+        "en": "Close for no response"
+      },
+      "from": [
+        "correction-requested"
+      ],
+      "to": "rejected",
+      "actor": "officer",
+      "reason": "rejection"
+    },
+    {
+      "code": "withdraw",
+      "label": {
+        "ar": "سحب الطلب",
+        "fr": "Retirer la demande",
+        "en": "Withdraw"
+      },
+      "from": [
+        "submitted",
+        "in-review",
+        "correction-requested"
+      ],
+      "to": "withdrawn",
+      "actor": "applicant"
+    }
+  ],
+  "reasonCodes": [
+    {
+      "code": "missing-identity-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة الهوية ناقصة",
+        "fr": "Pièce d'identité manquante",
+        "en": "Identity document missing"
+      }
+    },
+    {
+      "code": "illegible-document",
+      "kind": "correction",
+      "label": {
+        "ar": "وثيقة غير مقروءة",
+        "fr": "Document illisible",
+        "en": "Document illegible"
+      }
+    },
+    {
+      "code": "data-mismatch",
+      "kind": "correction",
+      "label": {
+        "ar": "عدم تطابق المعطيات",
+        "fr": "Données non concordantes",
+        "en": "Details do not match"
+      }
+    },
+    {
+      "code": "member-not-found",
+      "kind": "rejection",
+      "label": {
+        "ar": "المنخرط غير موجود",
+        "fr": "Affilié introuvable",
+        "en": "Member not found"
+      }
+    },
+    {
+      "code": "not-affiliated-in-period",
+      "kind": "rejection",
+      "label": {
+        "ar": "غير منخرط في الفترة المطلوبة",
+        "fr": "Non affilié sur la période",
+        "en": "Not affiliated in the period"
+      }
+    },
+    {
+      "code": "no-response-to-correction",
+      "kind": "rejection",
+      "label": {
+        "ar": "عدم الرد على طلب الاستكمال",
+        "fr": "Pas de réponse à la demande de complément",
+        "en": "No answer to the correction request"
+      }
+    }
+  ],
+  "sla": {
+    "deadline": 5,
+    "unit": "working-days",
+    "basis": "illustrative-synthetic",
+    "rulePack": null
+  },
+  "retention": null,
+  "form": {
+    "fields": {
+      "fullName": {
+        "label": {
+          "ar": "الاسم واللقب",
+          "fr": "Nom et prénom",
+          "en": "Full name"
+        }
+      },
+      "birthDate": {
+        "label": {
+          "ar": "تاريخ الولادة",
+          "fr": "Date de naissance",
+          "en": "Date of birth"
+        }
+      },
+      "memberNumber": {
+        "label": {
+          "ar": "المعرّف لدى الصندوق",
+          "fr": "Numéro d'affilié",
+          "en": "Member number at the fund"
+        },
+        "hint": {
+          "ar": "كما يظهر على بطاقة الانخراط (مثال اصطناعي)",
+          "fr": "Tel qu'il figure sur la carte d'affilié (exemple synthétique)",
+          "en": "As shown on the membership card (synthetic example)"
+        }
+      },
+      "period": {
+        "label": {
+          "ar": "الفترة المعنية",
+          "fr": "Période concernée",
+          "en": "Period covered"
+        },
+        "options": {
+          "current": {
+            "ar": "الوضعية الحالية",
+            "fr": "Situation actuelle",
+            "en": "Current status"
+          },
+          "last-12-months": {
+            "ar": "الاثنا عشر شهرًا الأخيرة",
+            "fr": "Les 12 derniers mois",
+            "en": "The last 12 months"
+          },
+          "full-history": {
+            "ar": "كامل فترة الانخراط",
+            "fr": "Toute la période d'affiliation",
+            "en": "The whole period of affiliation"
+          }
+        }
+      },
+      "purpose": {
+        "label": {
+          "ar": "الغرض من الشهادة",
+          "fr": "Motif de la demande",
+          "en": "Purpose of the attestation"
+        },
+        "options": {
+          "administrative": {
+            "ar": "إجراء إداري",
+            "fr": "Démarche administrative",
+            "en": "Administrative procedure"
+          },
+          "employment": {
+            "ar": "شغل",
+            "fr": "Emploi",
+            "en": "Employment"
+          },
+          "scholarship": {
+            "ar": "منحة",
+            "fr": "Bourse",
+            "en": "Scholarship"
+          },
+          "social-benefit": {
+            "ar": "منحة اجتماعية أو استرجاع مصاريف",
+            "fr": "Prestation sociale ou remboursement",
+            "en": "Social benefit or reimbursement"
+          },
+          "other": {
+            "ar": "غرض آخر",
+            "fr": "Autre",
+            "en": "Other"
+          }
+        }
+      }
+    }
+  }
+}

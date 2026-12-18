@@ -6,7 +6,7 @@ import { Notice } from '@/components/Notice';
 import { core, requireSession, store } from '@/server/context';
 import { acceptMandate, actOnBehalf, createMandate, revokeMandate } from '../actions';
 
-interface Mandate { id: string; role: 'principal' | 'agent'; status: string; scopes: string[]; expiresAt: string }
+interface Mandate { id: string; role: 'principal' | 'agent'; status: string; scopes: string[]; expiresAt: string; legalBasis?: string }
 interface MandateEvent { action: string; actorRole: string; at: string }
 
 /** Scopes offered when giving a mandate (identity and mandates themselves can never be delegated). */
@@ -41,9 +41,11 @@ export default async function Mandates({ params, searchParams }: { params: Promi
       <ul className="list" data-testid="mandates">
         {mandates.length === 0 && <li>{t.t('mandates.none')}</li>}
         {mandates.map((m, i) => (
-          <li key={m.id} data-mandate={m.id} data-role={m.role} data-status={m.status} className="mandate">
+          <li key={m.id} data-mandate={m.id} data-role={m.role} data-status={m.status} data-basis={m.legalBasis ?? 'voluntary'} className="mandate">
             <div>
               <strong>{t.t(`mandates.role.${m.role}`)}</strong> · {t.t(`mandates.status.${m.status}`)} · <bdi dir="ltr">{m.id.slice(0, 8)}</bdi>
+              {/* Phase 9 week 4: a minor's mandate (parental or guardianship), recorded at a counter, ends at majority. */}
+              {(m.legalBasis === 'parental' || m.legalBasis === 'guardianship') && <p data-testid="mandate-basis">{t.t(`mandates.basis.${m.legalBasis}`)}</p>}
               <p>{describeScopes(t, m.scopes)} · {t.t('mandates.expires')} {date(m.expiresAt)}</p>
               <details>
                 <summary>{t.t('mandates.history')}</summary>

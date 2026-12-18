@@ -743,6 +743,118 @@
         ],
         "type": "object"
       },
+      "CounterMandateBody": {
+        "properties": {
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The principal's identity document, checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The e-mail address of the principal's citizen account, as the principal gives it",
+            "example": "person@example.invalid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "At most 366 days after validFrom",
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "readBack": {
+            "description": "PROPOSED (PV-7): the person said in their own words what the agent may do. Must be true.",
+            "type": "boolean"
+          },
+          "scopes": {
+            "description": "What the agent may do, as the principal said it",
+            "example": [
+              "benefits:read"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seenAlone": {
+            "description": "PROPOSED (PV-7): the officer spoke with the person alone, without the future agent present. Must be true.",
+            "type": "boolean"
+          },
+          "validFrom": {
+            "description": "Defaults to now",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName",
+          "scopes",
+          "expiresAt",
+          "seenAlone",
+          "readBack"
+        ],
+        "type": "object"
+      },
+      "CounterMandateDto": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "invitationCode": {
+            "description": "Shown once: printed for the principal, who gives it to the person they chose",
+            "type": "string"
+          },
+          "mandateId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "not-matched does not say whether an account exists",
+            "enum": [
+              "created",
+              "not-matched",
+              "limited"
+            ],
+            "type": "string"
+          },
+          "principalNotified": {
+            "$ref": "#/components/schemas/PrincipalNotifiedDto"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "validFrom": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CounterRecoveryBody": {
         "properties": {
           "documentNumber": {
@@ -791,6 +903,81 @@
               "limited"
             ],
             "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "CounterRevocationBody": {
+        "properties": {
+          "all": {
+            "description": "Revoke every open mandate the person gave",
+            "type": "boolean"
+          },
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The principal's identity document, checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The e-mail address of the principal's citizen account",
+            "example": "person@example.invalid",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "mandateId": {
+            "description": "The mandate to revoke; or all: true",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "CounterRevocationDto": {
+        "properties": {
+          "outcome": {
+            "description": "not-matched does not say whether an account exists",
+            "enum": [
+              "revoked",
+              "nothing-open",
+              "not-matched",
+              "limited"
+            ],
+            "type": "string"
+          },
+          "principalNotified": {
+            "$ref": "#/components/schemas/PrincipalNotifiedDto"
+          },
+          "revoked": {
+            "description": "The numbers of the mandates revoked",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -874,6 +1061,15 @@
             "description": "Give this code to the agent, once. It is not stored and cannot be shown again",
             "type": "string"
           },
+          "legalBasis": {
+            "description": "Phase 9: voluntary (the principal chose the agent), or parental or guardianship (the principal is a minor; recorded at a counter, ends at majority; PROPOSED until Q9-1)",
+            "enum": [
+              "voluntary",
+              "parental",
+              "guardianship"
+            ],
+            "type": "string"
+          },
           "revokedAt": {
             "format": "date-time",
             "type": "string"
@@ -919,6 +1115,7 @@
           "validFrom",
           "expiresAt",
           "createdAt",
+          "legalBasis",
           "invitationCode"
         ],
         "type": "object"
@@ -1373,6 +1570,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "legalBasis": {
+            "description": "Phase 9: voluntary (the principal chose the agent), or parental or guardianship (the principal is a minor; recorded at a counter, ends at majority; PROPOSED until Q9-1)",
+            "enum": [
+              "voluntary",
+              "parental",
+              "guardianship"
+            ],
+            "type": "string"
+          },
           "revokedAt": {
             "format": "date-time",
             "type": "string"
@@ -1417,14 +1623,15 @@
           "scopes",
           "validFrom",
           "expiresAt",
-          "createdAt"
+          "createdAt",
+          "legalBasis"
         ],
         "type": "object"
       },
       "MandateEventDto": {
         "properties": {
           "action": {
-            "description": "created, accepted, revoked, renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate",
+            "description": "created, created-at-counter (set up for the principal at a counter, Phase 9), granted-at-counter (a minor's parental or guardianship mandate, Phase 9), accepted, revoked, revoked-at-counter (Phase 9), renounced, acted, or <domain>:<level> (e.g. benefits:read) when the agent used the mandate",
             "example": "acted",
             "type": "string"
           },
@@ -1549,6 +1756,133 @@
           "kind",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "MinorMandateBody": {
+        "properties": {
+          "basis": {
+            "description": "PROPOSED (PV-8): parental (a birth certificate naming the parent) or guardianship (a court decision)",
+            "enum": [
+              "parental",
+              "guardianship"
+            ],
+            "type": "string"
+          },
+          "documentNumber": {
+            "description": "Its number (kept only as a keyed digest)",
+            "example": "00000000",
+            "type": "string"
+          },
+          "documentType": {
+            "description": "The parent's identity document, checked in person",
+            "enum": [
+              "cin",
+              "passport"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "The e-mail address of the parent's (or guardian's) citizen account",
+            "example": "parent@example.invalid",
+            "type": "string"
+          },
+          "firstName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "lastName": {
+            "description": "As written on the document",
+            "type": "string"
+          },
+          "linkChecked": {
+            "description": "The officer checked a document naming this parent or guardian. Must be true.",
+            "type": "boolean"
+          },
+          "minorBirthDate": {
+            "description": "The minor's date of birth on that document: used once to compute the majority, not stored",
+            "format": "date",
+            "type": "string"
+          },
+          "minorDocumentNumber": {
+            "description": "The number of the minor's birth certificate (kept only as a keyed digest, to find the same minor again)",
+            "example": "SYN-2015-0001",
+            "type": "string"
+          },
+          "scopes": {
+            "description": "What the parent may do for the minor",
+            "example": [
+              "benefits:read"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "email",
+          "documentType",
+          "documentNumber",
+          "firstName",
+          "lastName",
+          "basis",
+          "minorDocumentNumber",
+          "minorBirthDate",
+          "linkChecked",
+          "scopes"
+        ],
+        "type": "object"
+      },
+      "MinorMandateDto": {
+        "properties": {
+          "basis": {
+            "enum": [
+              "parental",
+              "guardianship"
+            ],
+            "type": "string"
+          },
+          "endsOn": {
+            "description": "The date of majority: the mandate ends then",
+            "format": "date",
+            "type": "string"
+          },
+          "mandateId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "othersNotified": {
+            "description": "How many other holders for the same minor were told",
+            "type": "number"
+          },
+          "outcome": {
+            "description": "exists: this parent already holds one for this minor; limited: two holders already, or the officer's limit",
+            "enum": [
+              "granted",
+              "not-matched",
+              "exists",
+              "limited"
+            ],
+            "type": "string"
+          },
+          "parentNotified": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PrincipalNotifiedDto"
+              }
+            ],
+            "description": "How the parent was told"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcome"
         ],
         "type": "object"
       },
@@ -1831,6 +2165,21 @@
           "mandateId",
           "role",
           "permissions"
+        ],
+        "type": "object"
+      },
+      "PrincipalNotifiedDto": {
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sms",
+          "email"
         ],
         "type": "object"
       },
@@ -6467,6 +6816,55 @@
         ]
       }
     },
+    "/v1/workspace/counter-mandates": {
+      "post": {
+        "operationId": "createMandateAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterMandateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterMandateDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role mandate-agent"
+          },
+          "429": {
+            "description": "The principal reached the daily limit on mandates"
+          },
+          "503": {
+            "description": "Mandates at a counter are not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set up a mandate for a citizen who is at the counter, after checking their identity document (agents, recent sign-in)",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/v1/workspace/counter-recoveries": {
       "post": {
         "operationId": "recoverAtCounter",
@@ -6513,6 +6911,52 @@
         ]
       }
     },
+    "/v1/workspace/counter-revocations": {
+      "post": {
+        "operationId": "revokeMandatesAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterRevocationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterRevocationDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role mandate-agent"
+          },
+          "503": {
+            "description": "Mandates at a counter are not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke one or all of the mandates a citizen at the counter gave, after checking their identity document (agents, recent sign-in)",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/v1/workspace/dashboard": {
       "get": {
         "operationId": "WorkspaceCasesController_dashboard",
@@ -6540,6 +6984,52 @@
         "summary": "Figures of the caller's offices over the last days: open cases by state, received, closed, processing time, deadlines met, reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/minor-mandates": {
+      "post": {
+        "operationId": "grantMinorMandateAtCounter",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MinorMandateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinorMandateDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          },
+          "403": {
+            "description": "Not an institution's agent with the role mandate-agent"
+          },
+          "503": {
+            "description": "Mandates at a counter are not configured in this cell"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a parental or guardianship mandate for a minor, at a counter (agents, recent sign-in; PROPOSED until Q9-1)",
+        "tags": [
+          "identity"
         ]
       }
     },

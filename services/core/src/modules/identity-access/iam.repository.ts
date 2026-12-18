@@ -46,10 +46,12 @@ export interface MandateRow {
   created_at: Date;
   accepted_at: Date | null;
   revoked_at: Date | null;
+  /** Phase 9 week 4: voluntary (Phase 3), parental or guardianship (a minor's). */
+  legal_basis: 'voluntary' | 'parental' | 'guardianship';
 }
 
 // Never the invitation-code digest: it stays in the database.
-const MANDATE_COLUMNS = 'id, principal_id, agent_id, scopes, status, valid_from, expires_at, created_at, accepted_at, revoked_at';
+const MANDATE_COLUMNS = 'id, principal_id, agent_id, scopes, status, valid_from, expires_at, created_at, accepted_at, revoked_at, legal_basis';
 
 export const digest = (code: string): Buffer => createHash('sha256').update(code, 'utf8').digest();
 export const newInvitationCode = (): string => randomBytes(32).toString('base64url');
@@ -328,6 +330,38 @@ export class IamRepository {
     const r = (await this.pool.query<{ outcome: 'recovered' | 'not-matched' | 'limited'; subject: string | null }>(
       'select * from iam.counter_recover($1, $2, $3, $4, $5, $6)', [a.tenantId, a.agentPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch])).rows[0]!;
     return { outcome: r.outcome, subject: r.subject };
+  }
+
+  /** A mandate set up at a counter (Phase 9 week 3): the function matches, limits, creates and records; no person set. */
+  async counterCreateMandate(a: {
+    tenantId: string; officerPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean;
+    scopes: string[]; validFrom: Date; expiresAt: Date; code: string; seenAlone: boolean; readBack: boolean;
+  }): Promise<{ outcome: 'created' | 'not-matched' | 'limited'; mandateId: string | null; personId: string | null }> {
+    const r = (await this.pool.query<{ outcome: 'created' | 'not-matched' | 'limited'; mandate_id: string | null; person_id: string | null }>(
+      'select * from iam.counter_create_mandate($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
+      [a.tenantId, a.officerPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch, a.scopes, a.validFrom, a.expiresAt, digest(a.code), a.seenAlone, a.readBack])).rows[0]!;
+    return { outcome: r.outcome, mandateId: r.mandate_id, personId: r.person_id };
+  }
+
+  /** Phase 9 week 4: a parental or guardianship mandate for a minor, at a counter (PROPOSED until Q9-1). */
+  async counterGrantMinorMandate(a: {
+    tenantId: string; officerPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean;
+    basis: 'parental' | 'guardianship'; minorDigest: Buffer; majorityOn: string; linkChecked: boolean; scopes: string[];
+  }): Promise<{ outcome: 'granted' | 'not-matched' | 'exists' | 'limited'; mandateId: string | null; agentId: string | null; otherAgents: string[] }> {
+    const r = (await this.pool.query<{ outcome: 'granted' | 'not-matched' | 'exists' | 'limited'; mandate_id: string | null; agent_id: string | null; other_agents: string[] }>(
+      'select * from iam.counter_grant_minor_mandate($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
+      [a.tenantId, a.officerPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch, a.basis, a.minorDigest, a.majorityOn, a.linkChecked, a.scopes])).rows[0]!;
+    return { outcome: r.outcome, mandateId: r.mandate_id, agentId: r.agent_id, otherAgents: r.other_agents ?? [] };
+  }
+
+  /** Phase 9 week 4 (J3): mandates revoked at a counter for their principal; one by id, or all when mandateId is null. */
+  async counterRevokeMandates(a: {
+    tenantId: string; officerPersonId: string; subject: string | null; documentType: 'cin' | 'passport'; documentDigest: Buffer; namesMatch: boolean; mandateId: string | null;
+  }): Promise<{ outcome: 'revoked' | 'nothing-open' | 'not-matched' | 'limited'; revoked: string[]; personId: string | null }> {
+    const r = (await this.pool.query<{ outcome: 'revoked' | 'nothing-open' | 'not-matched' | 'limited'; revoked: string[]; person_id: string | null }>(
+      'select * from iam.counter_revoke_mandates($1, $2, $3, $4, $5, $6, $7)',
+      [a.tenantId, a.officerPersonId, a.subject, a.documentType, a.documentDigest, a.namesMatch, a.mandateId])).rows[0]!;
+    return { outcome: r.outcome, revoked: r.revoked ?? [], personId: r.person_id };
   }
 
   /** Status-page challenges (P3-R2): no person; the functions decide whether a code may be sent and whether it is right. */
