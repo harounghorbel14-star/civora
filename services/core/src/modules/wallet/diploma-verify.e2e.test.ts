@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { issueCredential, pkcs11Signer } from '@civora/credentials';
 import { Holder, MemoryCredentialStore, MemoryKeyStore, PresentationRequests } from '@civora/holder';
 import { CLOCK_SKEW, parseTrustList, statusUsableUntil, verifyOffline, type TrustList } from '@civora/offline-verify';
-import { display, hsmInstalled, mappedFetch, PUBLIC, startWalletCell, type WalletCell } from './testkit.test.helper';
+import { display, hsmInstalled, mappedFetch, MODULE, PUBLIC, startWalletCell, type WalletCell } from './testkit.test.helper';
 
 /**
  * Phase 9 week 7, through the HTTP API (docs/phase-9/10): checking a diploma of a SIMULATED university.
@@ -260,6 +261,31 @@ describe('checking a diploma online and offline (Phase 9 week 7)', { skip }, () 
     assert.equal((await http('POST', `/v1/wallet/diplomas/${g.id}:present`, g.token, { claims: ['degree_title'] })).status, 409, 'a revoked diploma is not shown');
     assert.equal((await http('POST', `/v1/wallet/diplomas/${other.id}:present`, g.token, { claims: ['degree_title'] })).status, 404, 'another person\'s diploma');
     assert.equal((await http('POST', `/v1/wallet/diplomas/${other.id}:present`, other.token, { claims: ['national_id'] })).status, 400);
+  });
+
+  it('P9-T3: a diploma past its own expiry shows "expired" by its link and offline, and the graduate\'s log says so', async () => {
+    const g = await graduateWithDiploma();
+    const d = (await cell.admin.query('select claims, status_list_id, status_idx from wallet.diploma where id = $1', [g.id])).rows[0];
+    // The same diploma signed by the university's key in the token (as the cell signs it) with an expiry a day ago:
+    // the cell cannot issue one, so the test signs it and puts it in place of the stored credential.
+    const signer = await pkcs11Signer({ module: MODULE!, tokenLabel: 'civora-wallet', keyId: '0a', pinEnv: 'CIVORA_HSM_PIN', kid: 'sim-university-1' });
+    const past = now() - 86_400;
+    const expired = await issueCredential(signer, {
+      iss: `${PUBLIC}/issuers/${SLUG}`, vct: VCT, holderJwk: null, iat: past - 3600, exp: past,
+      status: { status_list: { idx: d.status_idx, uri: `${PUBLIC}/v1/status-lists/${d.status_list_id}` } },
+      claims: d.claims, selectivelyDisclosable: Object.keys(d.claims), decoys: 2,
+    });
+    await cell.admin.query('update wallet.diploma set credential = $2 where id = $1', [g.id, expired.sdJwt]);
+    const link = await http('POST', `/v1/wallet/diplomas/${g.id}:share`, g.token, { claims: SHOWN });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    const seen = await http('GET', `/v1/verify/${link.body.token}`);
+    assert.equal(seen.status, 200);
+    assert.equal(seen.body.result, 'expired');
+    assert.equal(seen.body.claims, undefined, 'an expired diploma\'s claims are not shown by a link');
+    const qr = await http('POST', `/v1/wallet/diplomas/${g.id}:present`, g.token, { claims: SHOWN });
+    const offline = await verifyOffline(qr.body.presentation, await trustList());
+    assert.equal(offline.outcome, 'expired', 'the same result offline');
+    assert.deepEqual((await http('GET', `/v1/wallet/diplomas/${g.id}/checks`, g.token)).body.checks.map((c: { outcome: string }) => c.outcome), ['expired']);
   });
 
   it('a copy bound to the wallet\'s key: taken by the holder library (OpenID4VCI), presented to a registered verifier (OpenID4VP), logged for the graduate; revoking the diploma reaches it', async () => {
