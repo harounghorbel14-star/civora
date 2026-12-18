@@ -134,6 +134,8 @@ export class Issuance {
    */
   private async claimsOf(type: CredentialTypeRow, personId: string, subjectRef: string | null): Promise<Record<string, unknown> | null> {
     if (type.claimSource === 'payment-receipt') return subjectRef ? this.receipts().claimsFor(personId, subjectRef) : null;
+    // A diploma's claims come from its issuer's batch only (week 6), never from the demo source.
+    if (type.claimSource === 'issuer-batch') return null;
     return this.d.source.claimsFor(personId, type.vct, type.claims);
   }
 
@@ -145,6 +147,8 @@ export class Issuance {
     const i = await this.issuerOrThrow(slug);
     const t = (await this.d.repo.typesOf(i.id)).find((x) => configurationId(x.vct) === configId);
     if (!t) throw new OAuthError(400, 'invalid_request', 'this issuer has no such credential configuration');
+    // Phase 9 week 5: a diploma is issued by its university in a batch (week 6), never on the person's own request.
+    if (t.claimSource === 'issuer-batch') throw new OAuthError(400, 'invalid_request', 'this credential is issued by its issuer, not on request');
     let ref: string | null = null;
     if (t.claimSource === 'payment-receipt') {
       if (typeof subjectRef !== 'string' || !UUID.test(subjectRef.toLowerCase())) throw new OAuthError(400, 'invalid_request', 'subject_ref must name one of your receipts');

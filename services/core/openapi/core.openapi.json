@@ -4235,6 +4235,45 @@
         ]
       }
     },
+    "/v1/issuers": {
+      "get": {
+        "operationId": "listEducationIssuers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The cell's education issuers (SIMULATED only): keys, ceremony facts, credential types, PROPOSED issuance rules",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/issuers/{id}": {
+      "get": {
+        "operationId": "getEducationIssuer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One education issuer by its slug",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/v1/issuers/{slug}/credential-offers": {
       "post": {
         "operationId": "CredentialOffersController_create",
@@ -6984,6 +7023,26 @@
         "summary": "Figures of the caller's offices over the last days: open cases by state, received, closed, processing time, deadlines met, reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/issuer": {
+      "get": {
+        "operationId": "getMyEducationIssuer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The education issuer of your institution, and what you may do for it (staff with diploma-officer or diploma-approver)",
+        "tags": [
+          "wallet"
         ]
       }
     },

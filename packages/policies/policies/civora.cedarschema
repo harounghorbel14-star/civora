@@ -98,3 +98,18 @@ action "reconciliation:view", "reconciliation:run"
 // Week 6 (P8-SEC4): the institution's payment alerts (attempts and declines above the thresholds, PROPOSED pending Q8-8).
 action "payment-alerts:view"
   appliesTo { principal: [Officer], resource: [PaymentLedger], context: WorkspaceContext };
+
+// ---- Education issuers (Phase 9 week 5, P9-SEC2 (1); PROPOSED defaults pending Q9-3) ----
+// An issuer of diplomas belongs to one institution (a university, SIMULATED only); the institution's staff act for it.
+entity Issuer = { tenant: Tenant };
+// A batch of diplomas (week 6), prepared by one member of the institution's staff; nothing is signed before approval.
+entity DiplomaBatch = { tenant: Tenant, issuer: Issuer, preparedBy: Officer };
+// A diploma the issuer issued (week 6).
+entity IssuedDiploma = { tenant: Tenant, issuer: Issuer };
+
+action "diploma:prepare", "diploma:view"
+  appliesTo { principal: [Officer], resource: [Issuer], context: WorkspaceContext };
+action "diploma:approve"
+  appliesTo { principal: [Officer], resource: [DiplomaBatch], context: WorkspaceContext };
+action "diploma:revoke"
+  appliesTo { principal: [Officer], resource: [IssuedDiploma], context: WorkspaceContext };

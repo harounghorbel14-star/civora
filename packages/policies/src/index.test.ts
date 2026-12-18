@@ -328,6 +328,57 @@ describe('Cedar policies (ADR-006)', () => {
     assert.equal(engine.paymentDecision({ action: 'payment:view', staff: staff.finance, case: kase }).allowed, false, 'finance alone sees no case');
   });
 
+  it('education issuers (Phase 9 week 5, P9-SEC2; PROPOSED pending Q9-3): officers prepare, another approver approves; nothing crosses institutions', () => {
+    const U = 'tenant-university';
+    const issuer = { id: 'issuer-sim-university', tenant: U };
+    const staff = {
+      officer: { id: 'p-officer', tenant: U, actors: ['diploma-officer'] },
+      approver: { id: 'p-approver', tenant: U, actors: ['diploma-approver'] },
+      both: { id: 'p-both', tenant: U, actors: ['diploma-officer', 'diploma-approver'] },
+      noRole: { id: 'p-norole', tenant: U, actors: ['officer', 'supervisor'] },
+      // The same roles in another institution (another university, or the cell operator).
+      otherTenant: { id: 'p-other', tenant: 'tenant-b', actors: ['diploma-officer', 'diploma-approver'] },
+    };
+    const on = (who: keyof typeof staff, action: 'diploma:prepare' | 'diploma:view') => engine.educationDecision({ action, staff: staff[who], issuer });
+    assert.equal(on('officer', 'diploma:prepare').allowed, true);
+    assert.deepEqual(on('officer', 'diploma:prepare').errors, []);
+    assert.equal(on('both', 'diploma:prepare').allowed, true);
+    for (const who of ['approver', 'noRole', 'otherTenant'] as const) assert.equal(on(who, 'diploma:prepare').allowed, false, `prepare: ${who}`);
+    for (const who of ['officer', 'approver', 'both'] as const) assert.equal(on(who, 'diploma:view').allowed, true, `view: ${who}`);
+    for (const who of ['noRole', 'otherTenant'] as const) assert.equal(on(who, 'diploma:view').allowed, false, `view: ${who}`);
+
+    const batch = (preparedBy: string, tenant = U) => ({ id: 'batch-1', tenant, preparedBy });
+    const approve = (who: keyof typeof staff, preparedBy: string, b = batch(preparedBy)) => engine.educationDecision({ action: 'diploma:approve', staff: staff[who], issuer, batch: b });
+    assert.equal(approve('approver', 'p-officer').allowed, true, 'another member of staff approves');
+    assert.deepEqual(approve('approver', 'p-officer').errors, []);
+    assert.equal(approve('both', 'p-officer').allowed, true);
+    assert.equal(approve('both', 'p-both').allowed, false, 'FED1: never the person who prepared it, whatever their roles');
+    assert.equal(approve('officer', 'p-both').allowed, false, 'an officer does not approve');
+    assert.equal(approve('noRole', 'p-officer').allowed, false);
+    assert.equal(approve('otherTenant', 'p-officer').allowed, false, 'another institution\'s approver');
+    assert.equal(approve('approver', 'p-officer', batch('p-officer', 'tenant-b')).allowed, false, 'FED2: a batch of another institution');
+    assert.equal(engine.educationDecision({ action: 'diploma:approve', staff: staff.approver, issuer: { ...issuer, tenant: 'tenant-b' }, batch: batch('p-officer') }).allowed, false,
+      'FED2: a batch whose issuer is another institution\'s');
+    assert.equal(engine.educationDecision({ action: 'diploma:approve', staff: staff.approver, issuer }).allowed, false, 'an approval names its batch');
+
+    const revoke = (who: keyof typeof staff, tenant = U) => engine.educationDecision({ action: 'diploma:revoke', staff: staff[who], issuer, diploma: { id: 'd-1', tenant } });
+    assert.equal(revoke('approver').allowed, true);
+    assert.equal(revoke('both').allowed, true);
+    for (const who of ['officer', 'noRole', 'otherTenant'] as const) assert.equal(revoke(who).allowed, false, `revoke: ${who}`);
+    assert.equal(revoke('approver', 'tenant-b').allowed, false, 'FED2: another institution\'s diploma');
+
+    // Negative controls: a mistaken permit for everyone is still held back by the forbids.
+    const all = ['platform.cedar', 'mandates.cedar', 'workspace.cedar', 'education.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const mistaken = PolicyEngine.load(undefined, { policies: all + '\npermit (principal is Officer, action == Action::"diploma:approve", resource is DiplomaBatch);' +
+      '\npermit (principal is Officer, action == Action::"diploma:prepare", resource is Issuer);' });
+    assert.equal(mistaken.educationDecision({ action: 'diploma:approve', staff: staff.both, issuer, batch: batch('p-both') }).allowed, false, 'FED1 holds');
+    assert.equal(mistaken.educationDecision({ action: 'diploma:approve', staff: staff.otherTenant, issuer, batch: batch('p-officer') }).allowed, false, 'FED2 holds for batches');
+    assert.equal(mistaken.educationDecision({ action: 'diploma:prepare', staff: staff.otherTenant, issuer }).allowed, false, 'FED2 holds for the issuer');
+    // ...and without FED1, the same person approves their own batch: the control flips.
+    const weak = PolicyEngine.load(undefined, { policies: all.replace(/@id\("FED1-second-person"\)[\s\S]*?\};/, '') });
+    assert.equal(weak.educationDecision({ action: 'diploma:approve', staff: staff.both, issuer, batch: batch('p-both') }).allowed, true, 'the control flips without FED1');
+  });
+
   it('health rules (Phase 7, P7-T2, P7-C4): 32 decisions on consent, resource type, emergency dataset, licence, role, write, export and mandate', () => {
     const h = HealthPolicyEngine.load();
     const t = json('cases/health.json');

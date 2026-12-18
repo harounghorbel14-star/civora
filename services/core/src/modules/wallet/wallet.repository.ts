@@ -1,5 +1,6 @@
 import type { JWK } from 'jose';
 import type { Pool, PoolClient } from 'pg';
+import type { IssuerProfileRow } from './education';
 
 export interface IssuerRow {
   id: string;
@@ -23,7 +24,8 @@ export interface CredentialTypeRow {
   validityDays: number;
   renewalServiceSlug: string | null;
   /** Where the claims come from (Phase 8 week 4): the demo source, or one receipt of the payments module. */
-  claimSource: 'demo' | 'payment-receipt';
+  /** Phase 9 week 5: 'issuer-batch', the issuer's own batch (a diploma); never offered on a person's request. */
+  claimSource: 'demo' | 'payment-receipt' | 'issuer-batch';
 }
 
 export interface VerifierRow {
@@ -116,6 +118,23 @@ export class WalletRepository {
   async issuerById(id: string): Promise<IssuerRow | null> {
     const r = await this.pool.query('select * from wallet.issuer where id = $1', [id]);
     return r.rows[0] ? issuer(r.rows[0]) : null;
+  }
+
+  /** Phase 9 week 5 (P9-DB2): education issuers with their profile and types (published data), one or all. */
+  async educationIssuers(where: { slug?: string; tenantId?: string } = {}): Promise<IssuerProfileRow[]> {
+    const r = await this.pool.query(
+      `select i.id, i.slug, i.issuer_url, i.display, i.status, i.kid, i.public_jwk, p.tenant_id, p.simulated, p.accreditation_ref, p.ceremony_at,
+              p.ceremony_witnesses, p.key_thumbprint, p.batch_approval, p.max_batch_rows,
+              coalesce((select jsonb_agg(jsonb_build_object('vct', t.vct, 'display', t.display, 'claims', t.claims, 'validityDays', t.validity_days) order by t.vct)
+                          from wallet.credential_type t where t.issuer_id = i.id), '[]'::jsonb) as types
+         from wallet.issuer i join wallet.issuer_profile p on p.issuer_id = i.id
+        where i.kind = 'education' and ($1::text is null or i.slug = $1) and ($2::uuid is null or p.tenant_id = $2)
+        order by i.slug`, [where.slug ?? null, where.tenantId ?? null]);
+    return r.rows.map((x) => ({
+      issuerId: x.id, slug: x.slug, issuerUrl: x.issuer_url, display: x.display, status: x.status, kid: x.kid, publicJwk: x.public_jwk as JWK,
+      tenantId: x.tenant_id, simulated: x.simulated, accreditationRef: x.accreditation_ref, ceremonyAt: x.ceremony_at, ceremonyWitnesses: x.ceremony_witnesses,
+      keyThumbprint: x.key_thumbprint, batchApproval: x.batch_approval, maxBatchRows: x.max_batch_rows, types: x.types,
+    }));
   }
 
   async typesOf(issuerId: string): Promise<CredentialTypeRow[]> {

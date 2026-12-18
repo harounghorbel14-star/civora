@@ -25,7 +25,7 @@ export class PolicyEngine {
 
   /** Loads, validates (strict) and pre-parses the policies; throws if anything does not validate. */
   static load(dir: string = POLICY_DIR, overrides: { policies?: string; schema?: string } = {}): PolicyEngine {
-    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar', 'workspace.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar', 'workspace.cedar', 'education.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
     const schema = overrides.schema ?? readFileSync(join(dir, 'civora.cedarschema'), 'utf8');
     const v = cedar.validate({ schema, policies: { staticPolicies: policies }, validationSettings: { mode: 'strict' } });
     if (v.type !== 'success') throw new Error(`policies do not parse: ${JSON.stringify(v.errors).slice(0, 500)}`);
@@ -155,6 +155,39 @@ export class PolicyEngine {
     return this.decide({ principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type: 'PaymentLedger', id }, context: { assigneeIsMember: false }, entities });
   }
 
+  /**
+   * Phase 9 week 5 (P9-SEC2 (1)): may this member of staff take `action` for this education issuer? The caller gives
+   * the facts as the database holds them: the staff member's institution and roles, the issuer's institution, and for
+   * an approval the batch (who prepared it), for a revocation the diploma (its issuer's institution).
+   */
+  educationDecision(input: { action: EducationAction; staff: { id: string; tenant: string; actors: string[] }; issuer: { id: string; tenant: string };
+    batch?: { id: string; tenant: string; preparedBy: string }; diploma?: { id: string; tenant: string } }): Decision {
+    if (!EDUCATION_ACTIONS.includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const s = input.staff;
+    const tenants = new Set([s.tenant, input.issuer.tenant, input.batch?.tenant ?? '-', input.diploma?.tenant ?? '-']);
+    const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    const officer = (id: string, tenant: string, actors: string[]) => ({ uid: { type: 'Officer', id }, attrs: { tenant: ref('Tenant', tenant), memberOf: [], supervises: [], actors }, parents: [] });
+    entities.push(officer(s.id, s.tenant, s.actors));
+    entities.push({ uid: { type: 'Issuer', id: input.issuer.id }, attrs: { tenant: ref('Tenant', input.issuer.tenant) }, parents: [] });
+    let resource: Uid;
+    if (input.action === 'diploma:approve') {
+      const b = input.batch;
+      if (!b) return { allowed: false, policies: [], errors: ['an approval names the batch'] };
+      // Who prepared it is known by identity only (no institution, no role).
+      if (b.preparedBy !== s.id) entities.push(officer(b.preparedBy, '-', []));
+      entities.push({ uid: { type: 'DiplomaBatch', id: b.id }, attrs: { tenant: ref('Tenant', b.tenant), issuer: ref('Issuer', input.issuer.id), preparedBy: ref('Officer', b.preparedBy) }, parents: [] });
+      resource = { type: 'DiplomaBatch', id: b.id };
+    } else if (input.action === 'diploma:revoke') {
+      const d = input.diploma;
+      if (!d) return { allowed: false, policies: [], errors: ['a revocation names the diploma'] };
+      entities.push({ uid: { type: 'IssuedDiploma', id: d.id }, attrs: { tenant: ref('Tenant', d.tenant), issuer: ref('Issuer', input.issuer.id) }, parents: [] });
+      resource = { type: 'IssuedDiploma', id: d.id };
+    } else {
+      resource = { type: 'Issuer', id: input.issuer.id };
+    }
+    return this.decide({ principal: { type: 'Officer', id: s.id }, action: input.action, resource, context: { assigneeIsMember: false }, entities });
+  }
+
   /** A resource that belongs to one office of one institution: its facts, the staff member's, and the decision. */
   private officeScoped(action: string, s: StaffFacts, type: 'Appointment' | 'OfficeCalendar' | 'OfficeFigures' | 'CasePayment', r: { id: string; tenant: string; office: string; officeTenant: string },
     requestedBy?: string): Decision {
@@ -177,6 +210,10 @@ export class PolicyEngine {
   }
 }
 
+export const EDUCATION_ACTIONS = ['diploma:prepare', 'diploma:view', 'diploma:approve', 'diploma:revoke'] as const;
+export type EducationAction = typeof EDUCATION_ACTIONS[number];
+/** The realm roles that make a member of staff an actor of an education issuer (PROPOSED, Q9-3). */
+export const EDUCATION_ROLES = ['diploma-officer', 'diploma-approver'] as const;
 export const SERVICE_CASE_ACTIONS = ['servicecase:view', 'servicecase:act', 'servicecase:validate', 'servicecase:claim', 'servicecase:assign'] as const;
 export type ServiceCaseAction = typeof SERVICE_CASE_ACTIONS[number];
 export interface StaffFacts { id: string; tenant: string; memberOf: string[]; supervises: string[]; actors: string[] }

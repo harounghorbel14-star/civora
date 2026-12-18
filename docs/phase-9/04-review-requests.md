@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8) |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -121,7 +121,31 @@ We ask:
 6. Revocation at a counter (PV-20): the principal shows their identity document; one mandate or all; the principal is
    told at once by SMS and e-mail. Is that a valid way to revoke? Must the principal sign anything?
 
-### 1.9 What we ask back
+### 1.10 Week 5: a university as an issuer of diplomas (Q9-2, Q9-3, Q9-6; PV-21 to PV-24)
+
+Week 5 adds a SIMULATED university to the wallet as an issuer of diplomas ([08](08-education-issuer.md)). Its signing
+key is made at a witnessed key ceremony, as for Phase 4's demo issuers, and its key is published with the ceremony's
+date and number of witnesses. The database refuses any accreditation reference and any issuer that is not marked
+SIMULATED until these questions are answered. A diploma carries nine claims (§4 of [08](08-education-issuer.md)), each
+of which the holder may show or withhold, and is valid ten years. A diploma is issued only from a batch prepared by one
+member of the university's staff and approved by another (week 6); a person cannot ask for one. No real university,
+student or diploma is involved. We ask:
+
+1. What legal value may a diploma issued as a verifiable credential have in Tunisia, beside the paper diploma? Which
+   texts govern the form of a university diploma, and must anything else appear on it (for example the decree of
+   accreditation, the signatory's function, the year of the session)? (PV-23)
+2. Who accredits a private university to award national diplomas, and who should keep the list of issuers that an
+   employer is told to trust (Q9-2)? May CIVORA keep that list, and on what basis?
+3. Inside a university, who may issue and who may revoke a diploma (Q9-3)? Is a second person's approval of each batch
+   (PV-21) right, and should revocation need two people as well?
+4. Should a diploma expire (PV-24: ten years), or must it stay verifiable for life? If for life, what must CIVORA keep,
+   and for how long, after a university leaves the platform or closes (Q9-6)?
+5. The diploma carries the holder's names and date of birth. Is that the minimum, given that the holder may withhold
+   any claim when showing it? Should it carry a national identity number? (Week 5 refuses one.)
+6. Revocation of a diploma: on which grounds (fraud, an error in the diploma, a court decision), and must the holder be
+   told, heard first, or able to appeal?
+
+### 1.11 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real
@@ -250,7 +274,23 @@ with your identity document" (`counter-mandate.ts`).
 | Principal, revocation e-mail | On {date}, at a counter and after your identity document was checked, {count} mandate(s) you gave were revoked (numbers: {ids}). No one can act for you under them any more. … | French plural forms «mandat(s) … révoqué(s)»: acceptable, or write singular and plural texts? |
 | Week 3 principal e-mail (changed) | … You can revoke the mandate at any time in the app (Mandates) or at a counter with your identity document. … | — |
 
-### 2.9 What we ask back
+### 2.10 Texts added in week 5: the diploma (synthetic)
+
+The diploma credential type's name, in the migration `1768089600000_wallet-education-issuer.sql`
+(`wallet.register_diploma_type`); it is shown in the wallet and in the issuer's published profile. The levels and
+honours are codes in week 5 (`wallet/education.ts`); weeks 6 and 7 show them to people, so we ask now which words to use.
+"(synthetic)" marks every Phase 9 test document; week 2 used «اصطناعية» for it.
+
+| Text | Arabic (draft) | French (draft) | English (source) | Question for the reviewer |
+|---|---|---|---|---|
+| The diploma type | شهادة جامعية (اصطناعية) | Diplôme universitaire (synthétique) | University diploma (synthetic) | «شهادة جامعية»: the usual name? Is «اصطناعية» understood as "for testing, not real"? |
+| Level `licence` | الإجازة | Licence | Bachelor's degree (licence) | The names used on Tunisian diplomas? |
+| Level `master` | الماجستير | Mastère | Master's degree (mastère) | «Mastère» or «Master»? «الماجستير» or «الماستر»? |
+| Level `ingenieur` | شهادة مهندس | Diplôme national d'ingénieur | Engineering degree | — |
+| Level `doctorat` | الدكتوراه | Doctorat | Doctorate | — |
+| Honours `passable`, `assez-bien`, `bien`, `tres-bien` | مقبول، قريب من الحسن، حسن، حسن جدّا | Passable, Assez bien, Bien, Très bien | Pass, Fairly good, Good, Very good | The words printed on Tunisian diplomas, in each language? |
+
+### 2.11 What we ask back
 
 The reviewer's corrected text per row, with their name or role and the date, recorded in
 [03](03-registers-and-acceptance-record.md) §4. The code is changed only after that answer.

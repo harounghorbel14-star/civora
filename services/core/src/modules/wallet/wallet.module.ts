@@ -10,6 +10,7 @@ import { DemoClaimSource } from './demo-source';
 import { Issuance } from './issuance';
 import { CredentialOffersController, Oid4vciController, StatusListsController, WalletWellKnownController } from './oid4vci.controller';
 import { ContextsController } from './contexts.controller';
+import { IssuersController, WorkspaceIssuerController } from './issuers.controller';
 import { WalletEntriesController } from './wallet-entries.controller';
 import { HolderRevocationController, OfficerRevocationController } from './revocation.controller';
 import { Oid4vpController } from './oid4vp.controller';
@@ -27,7 +28,7 @@ import { resilientPool } from '../../common/pg-pool';
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule, CatalogueModule],
   controllers: [WalletWellKnownController, CredentialOffersController, Oid4vciController, StatusListsController, WalletEntriesController, Oid4vpController,
-    HolderRevocationController, OfficerRevocationController, ContextsController],
+    HolderRevocationController, OfficerRevocationController, ContextsController, IssuersController, WorkspaceIssuerController],
   providers: [
     { provide: OFFICER_TENANT, useFactory: (): string | null => loadOfficerTenant() },
     {
