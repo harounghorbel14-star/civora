@@ -1,5 +1,5 @@
 {
-  "description": "Cryptographic inventory of the health bridge, the web app the core payments code (Phase 8) and the social-fund status feed (Phase 9) (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
+  "description": "Cryptographic inventory of the health bridge, the web app the core payments code (Phase 8) the social-fund status feed and the diploma batches (Phase 9) (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
   "entries": [
     {
       "primitive": "cipher",
@@ -24,12 +24,13 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart)",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency).",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-page.ts",
         "services/core/src/modules/payments/payments.service.ts",
+        "services/core/src/modules/wallet/diplomas.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/http.ts",
@@ -159,12 +160,13 @@
     {
       "primitive": "random",
       "algorithm": "randomBytes",
-      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password; Phase 8 payments: simulated provider references (pay_, evt_, ref_) in the simulated gateway only",
+      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password; Phase 8 payments: simulated provider references (pay_, evt_, ref_) in the simulated gateway only; Phase 9 week 6: diploma collection codes (100 random bits, shown once).",
       "files": [
         "apps/web/app/auth/callback/route.ts",
         "apps/web/lib/oidc.ts",
         "apps/web/lib/session.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-gateway.ts",
+        "services/core/src/modules/wallet/diplomas.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/field-crypto.ts",
         "services/health-bridge/src/tools/provision-medplum.ts"

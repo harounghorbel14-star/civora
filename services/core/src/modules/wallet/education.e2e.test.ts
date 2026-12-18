@@ -100,9 +100,14 @@ describe('education issuers through the API (Phase 9 week 5)', { skip }, () => {
   });
 
   it('issuer authentication: the cell\'s credential officers cannot reach a university\'s credential (Phase 4 route)', async () => {
-    const type = (await cell.admin.query("select id from wallet.credential_type where vct = 'urn:civora:tn:synthetic:diploma:1'")).rows[0].id;
-    const issued = (await cell.admin.query("select * from wallet.record_issuance($1, $2, $3, now() + interval '30 days', 'issuer-system:test')",
-      [type, randomUUID(), 'A'.repeat(43)])).rows[0].issued_credential_id;
+    const type = (await cell.admin.query("select id, issuer_id from wallet.credential_type where vct = 'urn:civora:tn:synthetic:diploma:1'")).rows[0];
+    // Week 6: Phase 4's issuance refuses a diploma; the guard on the officers' route is kept as a second line, so a row
+    // is written here directly, as the owner, to show it still holds (week 6's e2e test does the same with a batch diploma).
+    await assert.rejects(cell.admin.query("select * from wallet.record_issuance($1, $2, $3, now() + interval '30 days', 'issuer-system:test')",
+      [type.id, randomUUID(), 'A'.repeat(43)]), /issued only from its issuer's batch/);
+    const list = (await cell.admin.query("insert into wallet.status_list (issuer_id, bits, size, bitmap) values ($1, 2, 1024, decode(repeat('00', 256), 'hex')) returning id", [type.issuer_id])).rows[0].id;
+    const issued = (await cell.admin.query(`insert into wallet.issued_credential (issuer_id, credential_type_id, subject_person_id, holder_jkt, status_list_id, status_idx, expires_at)
+      values ($1, $2, $3, $4, $5, 7, now() + interval '30 days') returning id`, [type.issuer_id, type.id, randomUUID(), 'A'.repeat(43), list])).rows[0].id;
     const demoType = (await cell.admin.query("select id from wallet.credential_type where vct = 'urn:civora:tn:synthetic:residence-certificate:1'")).rows[0].id;
     const demoIssued = (await cell.admin.query("select * from wallet.record_issuance($1, $2, $3, now() + interval '30 days', 'issuer-system:test')",
       [demoType, randomUUID(), 'B'.repeat(43)])).rows[0].issued_credential_id;

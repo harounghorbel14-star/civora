@@ -5,6 +5,7 @@ import { redirect as navigate } from 'next/navigation';
 import { CODE, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
 import { counterScopesOf } from '@/lib/counter-mandate';
+import { codesOf, decisionNotice, REJECT_REASONS, REVOKE_REASONS, UUID as DIPLOMA_UUID } from '@/lib/diplomas';
 import { isLang, type Lang } from '@/lib/locales';
 import { casePaymentsOf, parseAmount, REFUND_REASONS, refundNotice, refundOf } from '@/lib/payments';
 import { dayOf, runNotice, runOf } from '@/lib/reconciliation';
@@ -280,4 +281,59 @@ export async function runReconciliation(form: FormData): Promise<void> {
   }
   const run = r.status === 200 ? runOf(r.body) : null;
   redirect(run ? `${page}/${run.batch.id}?notice=${runNotice(run, r.status)}` : `${page}?notice=${runNotice(null, r.status)}`);
+}
+
+/**
+ * Phase 9 week 6 (docs/phase-9/09): decisions of a SIMULATED university's approvers on a diploma batch, and on one
+ * diploma. Each needs a recent sign-in (step-up); the core decides who may (Cedar ED3, ED4, FED1: never one's own batch).
+ * The collection codes of an approval or a replacement are kept in the session for one download, never in a URL.
+ */
+async function diplomaCall(form: FormData, kind: 'batch' | 'diploma', path: (id: string) => string, body: unknown, done: string, keepCodes = false): Promise<void> {
+  const lang = langOf(form);
+  const id = str(form, 'id'), batch = str(form, 'batch');
+  if (config().appMode !== 'workspace') redirect(`/${lang}`);
+  const batchId = kind === 'batch' ? id : batch;
+  if (!DIPLOMA_UUID.test(id) || !DIPLOMA_UUID.test(batchId)) redirect(`/${lang}/workspace/issuer?notice=diplomaInvalid`);
+  const page = `/${lang}/workspace/issuer/batches/${batchId}`;
+  const s = await currentSession();
+  if (!s) redirect(loginUrl(page));
+  let r: Awaited<ReturnType<typeof core>>;
+  try {
+    r = await core(s, path(id), page, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof StepUpRequired) redirect(`${page}?notice=stepUp`);
+    throw e;
+  }
+  if (keepCodes && r.status === 200) {
+    const codes = codesOf(r.body);
+    if (codes && codes.length) store().update(s.id, { diplomaCodes: { batchId, at: Date.now(), codes } });
+  }
+  redirect(`${page}?notice=${decisionNotice(r.status, done)}`);
+}
+
+export async function approveDiplomaBatch(form: FormData): Promise<void> {
+  await diplomaCall(form, 'batch', (id) => `/v1/workspace/issuer/batches/${id}:approve`, {}, 'diplomaBatchApproved', true);
+}
+
+export async function rejectDiplomaBatch(form: FormData): Promise<void> {
+  const reason = str(form, 'reason');
+  if (!(REJECT_REASONS as readonly string[]).includes(reason)) redirect(`/${langOf(form)}/workspace/issuer/batches/${str(form, 'id')}?notice=diplomaInvalid`);
+  await diplomaCall(form, 'batch', (id) => `/v1/workspace/issuer/batches/${id}:reject`, { reason }, 'diplomaBatchRejected');
+}
+
+export async function replaceDiplomaCodes(form: FormData): Promise<void> {
+  await diplomaCall(form, 'batch', (id) => `/v1/workspace/issuer/batches/${id}:new-collection-codes`, {}, 'diplomaCodesReplaced', true);
+}
+
+export async function replaceDiplomaCode(form: FormData): Promise<void> {
+  await diplomaCall(form, 'diploma', (id) => `/v1/workspace/issuer/diplomas/${id}:new-collection-code`, {}, 'diplomaCodesReplaced', true);
+}
+
+export async function changeDiplomaStatus(form: FormData): Promise<void> {
+  const action = str(form, 'action'), reason = str(form, 'reason');
+  const fits = (action === 'suspend' && reason === 'under-review') || (action === 'reinstate' && reason === 'review-cleared')
+    || (action === 'revoke' && (REVOKE_REASONS as readonly string[]).includes(reason));
+  if (!fits) redirect(`/${langOf(form)}/workspace/issuer/batches/${str(form, 'batch')}?notice=diplomaInvalid`);
+  await diplomaCall(form, 'diploma', (id) => `/v1/workspace/issuer/diplomas/${id}:${action}`, { reason },
+    action === 'revoke' ? 'diplomaRevoked' : action === 'suspend' ? 'diplomaSuspended' : 'diplomaReinstated');
 }

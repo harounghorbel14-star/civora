@@ -3,9 +3,10 @@ import { formatDate } from '@civora/i18n';
 import { Notice } from '@/components/Notice';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
+import { heldDiplomasOf } from '@/lib/diplomas';
 import { HOLDER_REASONS, issuedOf, offerables, offerQr, type Offerable } from '@/lib/wallet';
 import { config, core, requireSession, store } from '@/server/context';
-import { requestOffer, revokeIssued } from './actions';
+import { collectDiploma, requestOffer, revokeIssued } from './actions';
 
 /** The issuer's public OpenID4VCI metadata, read by this server (no session needed). */
 async function metadata(slug: string): Promise<unknown> {
@@ -28,6 +29,8 @@ export default async function Wallet({ params, searchParams }: { params: Promise
   const offer = session.walletOffer;
   if (offer) store().update(session.id, { walletOffer: undefined }); // the QR and the code are shown once
   const issued = issuedOf((await core(session, '/v1/wallet/issued', here)).body);
+  // Phase 9 week 6: diplomas collected with a university's code (docs/phase-9/09).
+  const diplomas = heldDiplomasOf((await core(session, '/v1/wallet/diplomas', here)).body);
   const types: Offerable[] = (await Promise.all(config().walletIssuers.map(async (slug) => offerables(slug, await metadata(slug), lang)))).flat();
   const date = (iso: string) => formatDate(new Date(iso), LOCALES[lang]);
   return (
@@ -58,6 +61,24 @@ export default async function Wallet({ params, searchParams }: { params: Promise
                 <input type="hidden" name="config" value={o.configId} />
                 <button type="submit" data-testid={`offer-${o.configId}`}>{t.t('wallet.add.button', { name: o.name, issuer: o.issuer })}</button>
               </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h2 id="diplomas">{t.t('dipl.wallet.title')}</h2>
+      <p>{t.t('dipl.wallet.intro')}</p>
+      <form action={collectDiploma} className="stack" data-testid="diploma-collect">
+        <input type="hidden" name="lang" value={lang} />
+        <label>{t.t('dipl.wallet.code')} <input name="code" required maxLength={40} autoComplete="off" spellCheck={false} dir="ltr" data-testid="diploma-code" /></label>
+        <button type="submit" data-testid="diploma-collect-submit">{t.t('dipl.wallet.collect')}</button>
+      </form>
+      {diplomas.length === 0 ? <p>{t.t('dipl.wallet.none')}</p> : (
+        <ul className="plain" data-testid="diploma-list">
+          {diplomas.map((d) => (
+            <li key={d.id} className="card" data-testid={`diploma-${d.id}`} data-status={d.status}>
+              <p><strong>{d.claims.degree_title}</strong> — {t.t(`wallet.status.${d.status}`)}</p>
+              <p>{d.claims.given_name} {d.claims.family_name} · <span dir="ltr">{d.claims.diploma_number}</span></p>
+              <p>{t.t('dipl.wallet.issuer', { issuer: d.issuer.name[lang] ?? d.issuer.name.en ?? d.issuer.id, date: date(d.issuedAt) })}{d.issuer.simulated ? ` ${t.t('dipl.wallet.simulated')}` : ''}</p>
             </li>
           ))}
         </ul>

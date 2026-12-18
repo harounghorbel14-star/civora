@@ -161,7 +161,13 @@ describe('education issuers: wallet.issuer_profile, wallet.register_education_is
   it('issuer authentication: the cell\'s credential officers neither see nor change a university\'s credential; the demo issuer\'s as before', async () => {
     const issue = async (type: string) => (await owner.query<{ issued_credential_id: string }>('select * from wallet.record_issuance($1, $2, $3, now() + interval \'30 days\', $4)',
       [type, randomUUID(), randomBytes(32).toString('base64url'), 'issuer-system:test'])).rows[0]!.issued_credential_id;
-    const diploma = await issue(diplomaType);
+    // Week 6: Phase 4's issuance refuses a diploma (a diploma comes from its university's batch only); the guard below
+    // is kept as a second line, so a row is written here directly, as the owner, to show it still holds.
+    assert.equal(await code(issue(diplomaType)), '22023');
+    const universityId = (await owner.query('select issuer_id from wallet.credential_type where id = $1', [diplomaType])).rows[0].issuer_id;
+    const list = (await owner.query("insert into wallet.status_list (issuer_id, bits, size, bitmap) values ($1, 2, 1024, decode(repeat('00', 256), 'hex')) returning id", [universityId])).rows[0].id;
+    const diploma = (await owner.query(`insert into wallet.issued_credential (issuer_id, credential_type_id, subject_person_id, holder_jkt, status_list_id, status_idx, expires_at)
+      values ($1, $2, $3, $4, $5, 7, now() + interval '30 days') returning id`, [universityId, diplomaType, randomUUID(), randomBytes(32).toString('base64url'), list])).rows[0].id;
     const demo = await issue(demoType);
     const officer = randomUUID();
     assert.equal((await app.query('select * from wallet.issued_credential_view($1)', [diploma])).rowCount, 0, 'a university\'s credential is unknown to them');
