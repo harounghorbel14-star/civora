@@ -57,7 +57,7 @@ CREATE TABLE wallet.issuer_profile (
   -- PROPOSED (PV-21, Q9-3): a batch is approved by a second member of the university's staff before anything is signed.
   batch_approval      text NOT NULL DEFAULT 'second-person' CHECK (batch_approval IN ('second-person')),
   -- PROPOSED (PV-22, Q9-3): rows per batch.
-  max_batch_rows      integer NOT NULL DEFAULT 5000 CHECK (max_batch_rows BETWEEN 1 AND 10000),
+  max_batch_rows      integer NOT NULL DEFAULT 2000 CHECK (max_batch_rows BETWEEN 1 AND 2000),  -- PV-22; 2,000 rows of about 250 bytes fit the 1 MiB body limit of the gateway (ADR-030)
   created_at          timestamptz NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE wallet.issuer_profile IS

@@ -98,7 +98,7 @@ describe('education issuers: wallet.issuer_profile, wallet.register_education_is
     assert.equal(p.ceremony_token_serial, 'SIM-0001');
     assert.equal(p.key_thumbprint, record.jwk_thumbprint_sha256);
     assert.equal(p.batch_approval, 'second-person');
-    assert.equal(p.max_batch_rows, 5000);
+    assert.equal(p.max_batch_rows, 2000);
     // No name from the record is in the database.
     const dump = JSON.stringify((await owner.query('select to_jsonb(p) as p from wallet.issuer_profile p')).rows);
     assert.ok(!dump.includes('Test operator') && !dump.includes('Test witness'));

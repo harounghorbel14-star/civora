@@ -68,7 +68,7 @@ describe('education issuers through the API (Phase 9 week 5)', { skip }, () => {
     assert.ok(!JSON.stringify(p).includes('Test operator') && !JSON.stringify(p).includes('Test witness'), 'no ceremony names');
     assert.deepEqual(p.credentialTypes.map((t: { vct: string }) => t.vct), ['urn:civora:tn:synthetic:diploma:1']);
     assert.ok(p.credentialTypes[0].claims.includes('diploma_number'));
-    assert.deepEqual(p.issuance, { batchApproval: 'second-person', maxBatchRows: 5000, proposed: true });
+    assert.deepEqual(p.issuance, { batchApproval: 'second-person', maxBatchRows: 2000, proposed: true });
     assert.equal((await http('GET', '/v1/issuers/demo-civil-registry')).status, 404, 'a demo issuer has no education profile');
     assert.equal((await http('GET', '/v1/issuers/nope')).status, 404);
     assert.equal((await http('GET', '/v1/issuers/..%2F..')).status, 404);

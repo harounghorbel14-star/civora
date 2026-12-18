@@ -56,7 +56,7 @@ const profile: IssuerProfileRow = {
   issuerId: '00000000-0000-4000-8000-000000000001', slug: 'sim-university', issuerUrl: 'https://wallet.civora-cell.invalid/issuers/sim-university',
   display: { ar: 'جامعة', fr: 'Université', en: 'University' }, status: 'active', kid: 'sim-university-1',
   publicJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, tenantId: '00000000-0000-4000-8000-0000000000aa', simulated: true, accreditationRef: null,
-  ceremonyAt: new Date('2026-12-18T09:00:00Z'), ceremonyWitnesses: 2, keyThumbprint: 'tp', batchApproval: 'second-person', maxBatchRows: 5000,
+  ceremonyAt: new Date('2026-12-18T09:00:00Z'), ceremonyWitnesses: 2, keyThumbprint: 'tp', batchApproval: 'second-person', maxBatchRows: 2000,
   types: [{ vct: 'urn:civora:tn:synthetic:diploma:1', display: { ar: 'شهادة', fr: 'Diplôme', en: 'Diploma' }, claims: [...DIPLOMA_CLAIMS], validityDays: 3650 }],
 };
 
@@ -70,7 +70,7 @@ describe('the published education issuer', () => {
     assert.deepEqual(v.keys[0].jwk, { kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'sim-university-1', alg: 'ES256', use: 'sig' });
     assert.deepEqual(v.keys[0].ceremony, { at: '2026-12-18T09:00:00.000Z', witnesses: 2 });
     assert.equal(v.credentialTypes[0].validityDays, 3650);
-    assert.deepEqual(v.issuance, { batchApproval: 'second-person', maxBatchRows: 5000, proposed: true });
+    assert.deepEqual(v.issuance, { batchApproval: 'second-person', maxBatchRows: 2000, proposed: true });
     assert.ok(!('tenantId' in v) && !('issuerId' in v), 'no internal ids');
   });
 });

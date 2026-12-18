@@ -133,7 +133,7 @@ The database and API tests check both sides: an officer still sees and revokes a
 | Id | Value | Decides |
 |---|---|---|
 | PV-21 | A diploma batch is approved by a second member of the university's staff (`diploma-approver`), never by the person who prepared it | Founder, universities (Q9-3) |
-| PV-22 | A batch holds at most 5,000 rows (the database allows 1 to 10,000) | Founder, universities |
+| PV-22 | A batch holds at most 2,000 rows, and the database allows no more: at about 250 bytes a row (more with Arabic names), 2,000 rows stay under the gateway's 1 MiB body limit for `/v1` routes (ADR-030) | Founder, universities |
 | PV-23 | The diploma's nine claims, the codes for levels and honours, the checks of §4, and a minimum age of 16 at award | Universities, counsel (Q9-2) |
 | PV-24 | A diploma is valid 3,650 days, with reminders 90 and 30 days before | Counsel (Q9-2, Q9-6), founder |
 
