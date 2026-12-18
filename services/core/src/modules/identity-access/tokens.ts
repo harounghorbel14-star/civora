@@ -16,3 +16,4 @@ export const CONTACT_RECOVERY = Symbol('CONTACT_RECOVERY');
 export const PERSON_CONTACTS = Symbol('PERSON_CONTACTS');
 export const STAFF_DIRECTORY = Symbol('STAFF_DIRECTORY');
 export const COUNTER_RECOVERY = Symbol('COUNTER_RECOVERY');
+export const MANDATE_AUTHORITY = Symbol('MANDATE_AUTHORITY');

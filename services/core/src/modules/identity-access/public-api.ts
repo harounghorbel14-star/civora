@@ -3,7 +3,8 @@ export { cleanupUnactivated, cleanupUnactivatedAccounts } from './cleanup-unacti
 export { IdentityAccessModule } from './identity-access.module';
 export { IdentityGuard, type Identity, type IdentifiedRequest } from './identity.guard';
 export { RequireStepUp, StepUpGuard } from './step-up.guard';
-export { PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STEP_UP_MAX_AGE } from './tokens';
+export { MANDATE_AUTHORITY, PERSON_CONTACTS, POLICY_ENGINE, STAFF_DIRECTORY, STEP_UP_MAX_AGE } from './tokens';
+export type { MandateAuthority } from './mandate-authority';
 export type { PersonContacts } from './person-contacts';
 export type { StaffDirectory, UnitRole } from './staff-directory';
 export type { StaffContext } from './iam.repository';

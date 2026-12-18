@@ -7,7 +7,7 @@
 | Roadmap | Phases 0 → 15 are unchanged, in their canonical order. Phase 9 keeps its full original scope, deliverables and acceptance criteria (P1-D4) |
 | Data | **Synthetic only** (ADR-025). No real diploma, student, graduate, claimant, minor, university or social fund. No university and no fund is connected. Every university and fund in Phase 9 is **SIMULATED** (class 4) until an agreement exists (ADR-028) |
 | Labelling | Every diploma, verification page, claim and claim timeline says it is a prototype with synthetic data. A synthetic diploma has no legal value, and its verification page says so |
-| Records | This record. [01](01-university-pilot-proposal.md) a draft letter proposing a pilot to private universities (E-01), not sent. In Phase 2's records: a row for Phase 9 in doc 10 §10.4, which had none, and a note on `StatusFeed` in doc 11 §11.2 (P9-A1). Nothing of Phase 9 is built |
+| Records | This record. [01](01-university-pilot-proposal.md) a draft letter proposing a pilot to private universities (E-01), not sent. [02](02-claim-status-design.md) week 1's design record. [03](03-registers-and-acceptance-record.md) the evidence, dependency, decision and review registers and the acceptance record, kept up to date by each pull request. [04](04-review-requests.md) requests to counsel and to native speakers, drafts not sent. In Phase 2's records: a row for Phase 9 in doc 10 §10.4, which had none, and a note on `StatusFeed` in doc 11 §11.2 (P9-A1). Week 1 (claim status against the SIMULATED fund) is built and under review in PR #60; nothing of Phase 9 is accepted |
 
 ## 1. Original Phase 9 specification (Phase 0 §19, word for word)
 
@@ -141,7 +141,7 @@ The plan follows option (a). Under (c), weeks 1 to 4 only, until E-01 exists. Un
 
 | Week | Work | Items |
 |---|---|---|
-| 1 | Design record. The inbound `StatusFeed` port, a SIMULATED fund adapter and their contract tests; the mode refused in pilot and production; `integrations.status_subscription` with row security; `GET /v1/benefits/claims`, mandate-aware (`benefits:read`) | P9-O1, D1, A1, DB1, API1 |
+| 1 | Design record. The inbound `StatusFeed` port, a SIMULATED fund adapter and their contract tests; the mode refused in pilot and production; `integrations.status_subscription` with row security; `GET /v1/benefits/claims`, mandate-aware (`benefits:read`). **Built, not accepted:** [02](02-claim-status-design.md) | P9-O1, D1, A1, DB1, API1 |
 | 2 | Status changes from the fund (signed callbacks and a scheduled read), the claim timeline, notifications to the person and to an agent, in each one's language; the citizen's pages in Arabic, French and English with the "acting on behalf of" banner | P9-F1, F2, F3, D2 |
 | 3 | J3 end to end in Chromium: the mandate at a counter, the daughter's acceptance, the claim reference, the timeline, "action needed", the payment notice; the PROPOSED anti-abuse step (Q9-8). Attestation case types in the pack (synthetic) | P9-T1, DB3 |
 | 4 | Parental mandate on synthetic data: a legal basis on mandates (parental, guardianship, voluntary), set at a counter after a document check, ending at majority; what is stored about a minor, kept to the minimum; PROPOSED DEFAULTS until Q9-1 | P9-SEC1 |

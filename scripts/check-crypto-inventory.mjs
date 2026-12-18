@@ -18,7 +18,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const SCOPE = ['services/health-bridge/src', 'apps/web/lib', 'apps/web/server', 'apps/web/app', 'apps/web/proxy.ts',
   // Phase 8: payments (webhook signatures, idempotency, card-data guard).
-  'services/core/src/modules/payments', 'services/core/src/modules/integrations/adapters/payment-provider', 'services/core/src/common/card-data.ts'];
+  'services/core/src/modules/payments', 'services/core/src/modules/integrations/adapters/payment-provider', 'services/core/src/common/card-data.ts',
+  // Phase 9: social funds (the simulated fund's holder checks and handles; followed claims).
+  'services/core/src/modules/integrations/adapters/status-feed', 'services/core/src/modules/integrations/benefits'];
 const INVENTORY = join(ROOT, 'scripts/crypto-inventory.json');
 
 /** What is looked for: a pattern, the primitive it names, and the algorithm (a capture group or a fixed name). */

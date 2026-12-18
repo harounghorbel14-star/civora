@@ -9,6 +9,7 @@ import { MessageNotSent, type MessagingChannel, type OutboundMessage } from '../
 import { NotificationsRepository } from './notifications.repository';
 import { Notifications } from './notifications.service';
 import type { PlannedMessage } from './planner';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 6 week 6, database level: the outbox relay (P6-A3) on the cases and appointments outboxes, the idempotent
@@ -49,8 +50,7 @@ describe('notifications schema and relay (Phase 6 week 6, P6-A3, P6-DB8, P6-DB9)
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
