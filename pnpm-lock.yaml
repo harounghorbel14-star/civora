@@ -157,6 +157,15 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/offline-verify:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.10
+        version: 26.6.10
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/policies:
     dependencies:
       '@cedar-policy/cedar-wasm':
@@ -292,6 +301,9 @@ importers:
       '@civora/holder':
         specifier: workspace:*
         version: link:../../packages/holder
+      '@civora/offline-verify':
+        specifier: workspace:*
+        version: link:../../packages/offline-verify
       '@seriousme/openapi-schema-validator':
         specifier: 2.12.0
         version: 2.12.0

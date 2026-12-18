@@ -22,7 +22,9 @@ const SCOPE = ['services/health-bridge/src', 'apps/web/lib', 'apps/web/server', 
   // Phase 9: social funds (the simulated fund's holder checks and handles; followed claims).
   'services/core/src/modules/integrations/adapters/status-feed', 'services/core/src/modules/integrations/benefits',
   // Phase 9 week 6: diplomas in batches (collection codes, batch digests; docs/phase-9/09).
-  'services/core/src/modules/wallet/diplomas.ts'];
+  'services/core/src/modules/wallet/diplomas.ts',
+  // Phase 9 week 7: checking diplomas (link tokens and their digests; the offline check of the employer's page; docs/phase-9/10).
+  'services/core/src/modules/wallet/diploma-verify.ts', 'packages/offline-verify/src'];
 const INVENTORY = join(ROOT, 'scripts/crypto-inventory.json');
 
 /** What is looked for: a pattern, the primitive it names, and the algorithm (a capture group or a fixed name). */

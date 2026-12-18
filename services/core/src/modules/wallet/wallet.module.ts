@@ -8,8 +8,9 @@ import { RECEIPT_CLAIMS, type ReceiptClaims } from '../payments/public-api';
 import { IntegrationsModule, MESSAGING, type MessagingChannel } from '../integrations/public-api';
 import { ExpiryReminders } from './reminders';
 import { DemoClaimSource } from './demo-source';
+import { DiplomaVerification } from './diploma-verify';
 import { DiplomaIssuance } from './diplomas';
-import { DiplomaBatchController, DiplomaPortalController, HeldDiplomasController } from './diplomas.controller';
+import { DiplomaBatchController, DiplomaCheckController, DiplomaPortalController, DiplomaSharingController, HeldDiplomasController } from './diplomas.controller';
 import { Issuance } from './issuance';
 import { CredentialOffersController, Oid4vciController, StatusListsController, WalletWellKnownController } from './oid4vci.controller';
 import { ContextsController } from './contexts.controller';
@@ -20,7 +21,7 @@ import { Oid4vpController } from './oid4vp.controller';
 import { Verification } from './verification';
 import { IssuerSigners, loadOfficerTenant, loadWalletConfig } from './wallet.config';
 import { WalletRepository } from './wallet.repository';
-import { DIPLOMAS, ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } from './tokens';
+import { DIPLOMA_VERIFY, DIPLOMAS, ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } from './tokens';
 import { resilientPool } from '../../common/pg-pool';
 
 /**
@@ -32,7 +33,7 @@ import { resilientPool } from '../../common/pg-pool';
   imports: [IdentityAccessModule, IntegrationsModule, CatalogueModule],
   controllers: [WalletWellKnownController, CredentialOffersController, Oid4vciController, StatusListsController, WalletEntriesController, Oid4vpController,
     HolderRevocationController, OfficerRevocationController, ContextsController, IssuersController, WorkspaceIssuerController,
-    DiplomaBatchController, DiplomaPortalController, HeldDiplomasController],
+    DiplomaBatchController, DiplomaPortalController, HeldDiplomasController, DiplomaSharingController, DiplomaCheckController],
   providers: [
     { provide: OFFICER_TENANT, useFactory: (): string | null => loadOfficerTenant() },
     {
@@ -76,6 +77,17 @@ import { resilientPool } from '../../common/pg-pool';
         if (!cfg || !repo) return null;
         const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'wallet', ...entry }) + '\n');
         return new DiplomaIssuance({ cfg, repo, signers: new IssuerSigners(cfg), policies, log });
+      },
+    },
+    {
+      // Phase 9 week 7: checking diplomas (docs/phase-9/10): links, the graduate's log, offline QR codes, the trust list.
+      provide: DIPLOMA_VERIFY,
+      inject: [WALLET_REPOSITORY, ISSUANCE, VERIFICATION],
+      useFactory: (repo: WalletRepository | null, issuance: Issuance | null, verification: Verification | null): DiplomaVerification | null => {
+        const cfg = loadWalletConfig();
+        if (!cfg || !repo || !issuance || !verification) return null;
+        const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'wallet', ...entry }) + '\n');
+        return new DiplomaVerification({ cfg, repo, issuance, verification, log });
       },
     },
     {
