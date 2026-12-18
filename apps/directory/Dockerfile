@@ -9,9 +9,7 @@ WORKDIR /repo
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json .npmrc ./
 COPY packages ./packages
 COPY apps/directory ./apps/directory
-RUN --mount=type=secret,id=proxy_ca,required=false \
-    export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; [ -f /run/secrets/proxy_ca ] || unset NODE_EXTRA_CA_CERTS; \
-    npm install --global --ignore-scripts pnpm@10.28.0 && \
+RUN npm install --global --ignore-scripts pnpm@10.28.0 && \
     pnpm install --frozen-lockfile --filter @civora/directory... \
  && pnpm --filter @civora/directory... run build \
  && pnpm deploy --filter @civora/directory --prod --legacy /out \
