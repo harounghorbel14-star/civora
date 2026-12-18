@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client, Pool } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
@@ -23,8 +24,7 @@ describe('recovery at a counter: iam.counter_recover', { skip: !adminUrl && 'TES
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

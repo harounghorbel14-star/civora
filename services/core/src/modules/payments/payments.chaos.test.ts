@@ -10,6 +10,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { PAYMENT_PROVIDER, type PaymentProvider, PaymentRequestRejected } from '../integrations/public-api';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 8 week 6: chaos tests of paying a fee (P8-AC1, P8-T2; docs/phase-8/01 §5), on the real application, as the
@@ -157,8 +158,7 @@ describe('payments under faults: no fee is charged twice (Phase 8 week 6, P8-AC1
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

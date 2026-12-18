@@ -10,6 +10,7 @@ import { CredentialError, parse, present, softwareKey, type SoftwareKey, STATUS,
 import { decryptBackup, type Fetch, Holder, MemoryCredentialStore, MemoryKeyStore } from '@civora/holder';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 4 week 2, end to end: OpenID4VCI 1.0 issuance (pre-authorised code, DPoP, key proof) on the real application,
@@ -58,8 +59,7 @@ describe('OpenID4VCI issuance, end to end (Phase 4 week 2)', { skip }, () => {
     // One fixed test-only password for every test file: the files run in parallel and share this role, so a
     // password per file would lock the others out mid-run.
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

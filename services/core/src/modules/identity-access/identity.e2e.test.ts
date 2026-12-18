@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 3 week 1, end to end: the real application on a real PostgreSQL, connected as the least-privilege role
@@ -34,8 +35,7 @@ describe('identity and mandates, end to end (Phase 3 week 1)', { skip: !adminUrl
     // One fixed test-only password for every test file: the files run in parallel and share this role, so a
     // password per file would lock the others out mid-run.
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query("create role civora_core_app login nobypassrls"); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
