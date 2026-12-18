@@ -14,6 +14,7 @@ import { EngineCaseStatusDirectory } from './case-status';
 import type { Cases } from './cases.service';
 import { dueAt, extendedDue } from './sla';
 import { CASES } from './tokens';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 6 weeks 1 and 2, end to end: the case API (P6-API1, P6-API4) on the real application, the core database as the
@@ -54,8 +55,7 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     await admin.connect();
     await admin.query(`create database ${dbName}`);
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;

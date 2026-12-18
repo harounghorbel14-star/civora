@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { softwareKey, STATUS, StatusList } from '@civora/credentials';
 import { Client } from 'pg';
+import { ensureAppRole } from '../../common/app-role.test.helper';
 
 /**
  * Phase 4 week 1: the wallet schema (P4-DB1..DB5) on a real PostgreSQL, used as the least-privilege role
@@ -33,8 +34,7 @@ describe('wallet schema (Phase 4, P4-DB1..DB5)', { skip: !adminUrl && 'TEST_DATA
     // One fixed test-only password for every test file: the files run in parallel and share this role, so a
     // password per file would lock the others out mid-run.
     const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
