@@ -288,6 +288,28 @@ describe('checking a diploma online and offline (Phase 9 week 7)', { skip }, () 
     assert.deepEqual((await http('GET', `/v1/wallet/diplomas/${g.id}/checks`, g.token)).body.checks.map((c: { outcome: string }) => c.outcome), ['expired']);
   });
 
+  it('P9-T3: a stored diploma that no longer verifies (altered) answers "invalid" by its link, shows nothing and is not counted as a check; offline too', async () => {
+    const g = await graduateWithDiploma();
+    const link = await http('POST', `/v1/wallet/diplomas/${g.id}:share`, g.token, { claims: SHOWN });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    // One character of the issuer's signature changed in the stored credential: what a corrupted or tampered row is.
+    const stored: string = (await cell.admin.query('select credential from wallet.diploma where id = $1', [g.id])).rows[0].credential;
+    const [jwt, ...rest] = stored.split('~');
+    const [h, p, sig] = jwt.split('.');
+    const at = Math.floor(sig.length / 2);
+    const altered = [`${h}.${p}.${sig.slice(0, at)}${sig[at] === 'A' ? 'B' : 'A'}${sig.slice(at + 1)}`, ...rest].join('~');
+    await cell.admin.query('update wallet.diploma set credential = $2 where id = $1', [g.id, altered]);
+    const seen = await http('GET', `/v1/verify/${link.body.token}`);
+    assert.equal(seen.status, 200);
+    assert.equal(seen.body.result, 'invalid');
+    assert.equal(seen.body.claims, undefined, 'nothing is shown from a diploma that does not verify');
+    assert.equal(seen.body.issuer, undefined);
+    assert.deepEqual((await http('GET', `/v1/wallet/diplomas/${g.id}/checks`, g.token)).body.checks, [], 'not recorded as a check of the diploma');
+    const qr = await http('POST', `/v1/wallet/diplomas/${g.id}:present`, g.token, { claims: SHOWN });
+    assert.equal(qr.status, 200, JSON.stringify(qr.body));
+    assert.equal((await verifyOffline(qr.body.presentation, await trustList())).outcome, 'invalid', 'the same result offline');
+  });
+
   it('a copy bound to the wallet\'s key: taken by the holder library (OpenID4VCI), presented to a registered verifier (OpenID4VP), logged for the graduate; revoking the diploma reaches it', async () => {
     const g = await graduateWithDiploma();
     assert.equal((await http('POST', `/v1/wallet/diplomas/${g.id}:offer`, await cell.sign(`citizen-${randomUUID()}`))).status, 404, 'another person\'s diploma');
