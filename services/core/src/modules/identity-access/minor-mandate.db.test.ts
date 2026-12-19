@@ -5,6 +5,7 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client, Pool } from 'pg';
+import { APP_ROLE_TEST_PASSWORD, ensureAppRole } from '../../common/app-role.test.helper';
 
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
@@ -35,9 +36,10 @@ describe('minors and revocation at a counter: iam.counter_grant_minor_mandate, i
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     await admin.query(`create database ${dbName}`);
-    const appPw = 'test-only-civora-core-app';
-    try { await admin.query('create role civora_core_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_core_app login nobypassrls password '${appPw}'`);
+    // One role for the whole server: set up behind the shared advisory lock, never with a bare ALTER ROLE (two at once
+    // fail one with "tuple concurrently updated"; see the helper).
+    const appPw = APP_ROLE_TEST_PASSWORD;
+    await ensureAppRole(admin, appPw);
     await admin.end();
     const u = new URL(adminUrl as string);
     u.pathname = `/${dbName}`;
