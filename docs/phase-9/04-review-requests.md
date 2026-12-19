@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10); week 6's the same day (§1.11, §2.11) |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10); week 6's the same day (§1.11, §2.11); week 7's on 19 December 2026 (§1.12, §2.12) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -173,7 +173,42 @@ list. No real university, graduate or diploma is involved. We ask:
    changed, fraud; final. Are these the right grounds (see also §1.10 question 6)? May "fraud" be recorded without a
    decision of a court or the university's council?
 
-### 1.12 What we ask back
+### 1.12 Week 7: checking a diploma by a link, offline and from a wallet app (Q9-2, Q9-4, Q9-6, Q9-7; PV-29 to PV-32)
+
+Week 7 lets a graduate show a diploma of the SIMULATED university to an employer in three ways
+([10](10-verification.md)). (1) A link: the graduate chooses what it shows and for how long, can switch it off, and
+anyone holding the link sees whether the diploma is valid now and those details. (2) A QR code: it carries the signed
+diploma with only the details the graduate chose, and an employer's page checks it on the employer's device, even with
+no network. (3) From a wallet app, to a registered verifier, with a copy bound to the wallet's key. Each check by a
+link or from a wallet app is written in the graduate's log. No real university, employer, graduate or diploma is
+involved. We ask:
+
+1. **On what basis may an employer check (Q9-4)?** Today anyone who holds a link or sees a QR code can check, without
+   asking the graduate again. Is the graduate's choice to make and send a link enough, or must the graduate agree to
+   each check (as with a wallet app)? May a university or a public body check without a link?
+2. **What a link shows, and for how long (PV-29).** The graduate ticks what it shows. By default the names, level,
+   degree, field and date awarded are shown; the date of birth and the diploma's number are not. A link works 1, 7, 30
+   or 90 days (30 by default) and can be switched off at any time. Is any of these defaults wrong? Must a link never
+   show the date of birth?
+3. **The graduate's log (PV-30).** For a link check we keep the time and the result, and nothing about who opened it
+   (no address, browser or name). For a wallet check we also keep the verifier's registered name. Is that the right
+   balance between telling the graduate and not tracking the employer? How long may the log be kept (Q9-6)?
+4. **An offline check cannot be logged.** P9-F5 asks that every use be shown to the holder; an offline check never
+   reaches CIVORA. The graduate is told so before making a QR code. Is offline checking acceptable on those terms?
+5. **A QR code can be shown again.** It is not bound to the graduate's key: whoever photographs it can show it
+   elsewhere until the diploma expires, with the details chosen. Must the QR code carry fewer details, expire sooner,
+   or carry a warning to the employer? Must a verifier be told that a diploma was shown this way rather than from a
+   wallet app?
+6. **How old may revocation information be offline (Q9-7)?** The employer's page uses the universities' signed
+   revocation lists until each list's own expiry, 24 hours by default; after that it says "status unknown", never
+   "valid". Is 24 hours right for diplomas, or should it be shorter or longer?
+7. **The list of trusted universities (Q9-2).** The employer's page trusts the universities on a list that CIVORA
+   publishes (today only the SIMULATED one). Who may keep that list for Tunisia, and must it be signed by that body?
+8. **Links, copies and checks after a revocation.** A link still works after the diploma is revoked and shows
+   "revoked" with the details chosen. Should it show nothing at all once revoked? How long may links, the log and the
+   record of copies be kept after the graduate deletes their account (Q9-6)?
+
+### 1.13 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real
@@ -437,7 +472,129 @@ approve the files are its readers, and graduates read the wallet's texts.
 | `dipl.notice.wrongCode` | لا توجد شهادة بهذا الرمز. تثبّتوا منه أو اتصلوا بجامعتكم. | Aucun diplôme n’a ce code. Vérifiez-le ou adressez-vous à votre université. | No diploma has this code. Check it, or ask your university. | — |
 | `dipl.notice.tooManyCodes` | رموز خاطئة كثيرة. أعيدوا المحاولة غدا أو اتصلوا بجامعتكم. | Trop de codes erronés. Réessayez demain ou adressez-vous à votre université. | Too many wrong codes. Try again tomorrow, or ask your university. | Clear that it is a wait of a day, not a block for ever? |
 
-### 2.12 What we ask back
+### 2.12 Texts added in week 7: the diploma page, the public check page and the employer's page
+
+The graduate's page for one diploma (share by a link, the links, a QR code for offline checks, a copy for a wallet
+app, who checked it), the page an employer opens from a link, and the employer's page that checks a QR code, with their
+notices, in `apps/web/lib/messages-verify.ts` ([10](10-verification.md)). `{claims}`, `{date}`, `{count}` and the other
+words in braces are filled in by the app and stay as they are. Every text is a draft by the engineering team. Graduates
+read the first part, employers and school staff the rest: plain words they would use matter more than legal terms.
+
+| Key | Arabic (draft) | French (draft) | English (source) | Question for the reviewer |
+|---|---|---|---|---|
+| `dipl.claim.given_name` | الاسم | Prénom | Given name | — |
+| `dipl.claim.family_name` | اللقب | Nom | Family name | — |
+| `dipl.claim.birth_date` | تاريخ الولادة | Date de naissance | Date of birth | — |
+| `dipl.claim.degree_level` | المستوى | Niveau | Level | — |
+| `dipl.claim.degree_title` | الشهادة | Diplôme | Degree | — |
+| `dipl.claim.field_of_study` | الاختصاص | Spécialité | Field of study | — |
+| `dipl.claim.award_date` | تاريخ الإحراز | Date d’obtention | Date awarded | — |
+| `dipl.claim.diploma_number` | رقم الشهادة | Numéro du diplôme | Diploma number | — |
+| `dipl.claim.honours` | الملاحظة | Mention | Honours | «الملاحظة» / «Mention»: the words on a Tunisian diploma? |
+| `dipl.wallet.open` | مشاركة هذه الشهادة أو التحقق منها | Partager ou faire vérifier ce diplôme | Share or check this diploma | — |
+| `dipl.share.back` | العودة إلى المحفظة | Retour au portefeuille | Back to your wallet | — |
+| `dipl.share.title` | المشاركة برابط | Partager par un lien | Share by a link | — |
+| `dipl.share.intro` | أنشئوا رابطا لمشغّل أو لمؤسسة. من يفتحه يرى إن كانت الشهادة صالحة الآن، مع المعلومات التي تختارونها فقط. يمكنكم إيقاف الرابط في أي وقت. | Créez un lien pour un employeur ou un établissement. Qui l’ouvre voit si le diplôme est valide maintenant, avec seulement les informations que vous choisissez. Vous pouvez désactiver le lien à tout moment. | Make a link for an employer or a school. Whoever opens it sees whether the diploma is valid now, with only the information you choose. You can switch the link off at any time. | «مشغّل» for an employer: the usual word, or «صاحب عمل» / «مؤجّر»? |
+| `dipl.share.claims` | ما يراه المشغّل | Ce que voit l’employeur | What the employer sees | — |
+| `dipl.share.days` | مدة صلاحية الرابط | Le lien fonctionne pendant | The link works for | — |
+| `dipl.share.days.1` | يوم واحد | 1 jour | 1 day | — |
+| `dipl.share.days.7` | 7 أيام | 7 jours | 7 days | — |
+| `dipl.share.days.30` | 30 يوما | 30 jours | 30 days | — |
+| `dipl.share.days.90` | 90 يوما | 90 jours | 90 days | — |
+| `dipl.share.hint` | لا يظهر تاريخ ولادتكم ولا رقم الشهادة إلا إذا اخترتموهما. | Votre date de naissance et le numéro du diplôme ne sont montrés que si vous les cochez. | Your date of birth and the diploma number are not shown unless you tick them. | Clear that the two are left out unless ticked? |
+| `dipl.share.submit` | إنشاء رابط | Créer un lien | Make a link | — |
+| `dipl.share.notValid` | هذه الشهادة غير صالحة حاليا: لا يمكن مشاركتها. | Ce diplôme n’est pas valide actuellement : il ne peut pas être partagé. | This diploma is not valid now: it cannot be shared. | — |
+| `dipl.share.newTitle` | رابطكم الجديد | Votre nouveau lien | Your new link | — |
+| `dipl.share.newOnce` | انسخوه الآن: لا يُعرض إلا هذه المرة. أرسلوه فقط إلى من عليه التحقق من شهادتكم. | Copiez-le maintenant : il n’est affiché qu’une seule fois. Envoyez-le seulement aux personnes qui doivent vérifier votre diplôme. | Copy it now: it is shown only this once. Send it only to the people who should check your diploma. | Clear that the link cannot be shown again, and why? |
+| `dipl.share.linkQrLabel` | رمز QR للرابط للتحقق من الشهادة | Code QR du lien pour vérifier le diplôme | QR code of the link to check the diploma | — |
+| `dipl.share.shows` | يُظهر: {claims}. | Montre : {claims}. | Shows: {claims}. | — |
+| `dipl.share.until` | صالح إلى غاية {date}. | Fonctionne jusqu’au {date}. | Works until {date}. | — |
+| `dipl.share.qrLabel` | رمز QR للشهادة، للتحقق دون اتصال | Code QR du diplôme, à vérifier hors ligne | QR code of the diploma, to check offline | — |
+| `dipl.links.title` | روابطكم | Vos liens | Your links | — |
+| `dipl.links.none` | لم تنشئوا أي رابط لهذه الشهادة. | Vous n’avez pas créé de lien pour ce diplôme. | You have not made a link for this diploma. | — |
+| `dipl.links.state.open` | يعمل | Actif | Working | — |
+| `dipl.links.state.stopped` | موقوف | Désactivé | Switched off | — |
+| `dipl.links.state.expired` | منتهي الصلاحية | Expiré | Expired | — |
+| `dipl.links.dates` | أُنشئ في {made}، صالح إلى غاية {until}. | Créé le {made}, fonctionne jusqu’au {until}. | Made {made}, works until {until}. | — |
+| `dipl.links.checks` | عدد عمليات التحقق: {count}. | Vérifications : {count}. | Checks: {count}. | — |
+| `dipl.links.stop` | إيقاف هذا الرابط | Désactiver ce lien | Switch off this link | «إيقاف» / «Désactiver»: understood as final for that link? |
+| `dipl.offline.title` | عرض رمز QR (يعمل دون اتصال) | Montrer un code QR (fonctionne hors ligne) | Show a QR code (works offline) | — |
+| `dipl.offline.intro` | يمكن للمشغّل التحقق من هذا الرمز دون شبكة، في صفحة المشغّلين على CIVORA. اختاروا ما يُظهره. | Un employeur peut vérifier ce code QR sans réseau, sur la page employeurs de CIVORA. Choisissez ce qu’il montre. | An employer can check this QR code without a network, on the CIVORA employer page. Choose what it shows. | — |
+| `dipl.offline.submit` | عرض رمز QR | Afficher le code QR | Show the QR code | — |
+| `dipl.offline.qrTitle` | رمز QR لشهادتكم | Le code QR de votre diplôme | Your diploma’s QR code | — |
+| `dipl.offline.anyone` | كل من يمسح هذا الرمز يرى ما اخترتموه. لا تُظهروه إلا لمن يتحقق من شهادتكم. | Toute personne qui scanne ce code voit ce que vous avez choisi. Ne le montrez qu’à la personne qui vérifie votre diplôme. | Anyone who scans this code sees what you chose. Show it only to the person checking your diploma. | Strong enough as a warning without alarming? |
+| `dipl.offline.notLogged` | يجري التحقق من رمز QR هذا على جهاز المشغّل: لا يظهر في قائمة عمليات التحقق أدناه. ومن يصوّر الرمز يمكنه أن يعرضه مجددا. | La vérification de ce code QR se fait sur l’appareil de l’employeur : elle n’apparaît pas dans votre liste de vérifications ci-dessous. Qui prend une photo du code peut la montrer de nouveau. | A check of this QR code happens on the employer’s device: it does not appear in your list of checks below. Whoever takes a photo of the code can show it again. | Clear that an offline check is not in the list, and that a photo of the code can be shown again? |
+| `dipl.offline.tooLong` | المعلومات كثيرة على رمز QR واحد. اختاروا عناصر أقل وأعيدوا المحاولة. | Trop d’informations pour un seul code QR. Choisissez moins d’éléments et réessayez. | Too much information for one QR code. Choose fewer items and try again. | — |
+| `dipl.copy.title` | الإضافة إلى تطبيق المحفظة | Ajouter à votre application portefeuille | Add to your wallet app | «تطبيق المحفظة» / «application portefeuille»: the words a Tunisian reader would use? |
+| `dipl.copy.intro` | نسخة من هذه الشهادة مرتبطة بتطبيق المحفظة في هاتفكم، لتقديمها إلى جهة تحقق لدى مشغّل. إذا علّقت الجامعة الشهادة أو ألغتها، تُظهر النسخة ذلك أيضا. | Une copie de ce diplôme liée à l’application portefeuille de votre téléphone, à présenter au vérificateur d’un employeur. Si l’université suspend ou révoque le diplôme, la copie l’indique aussi. | A copy of this diploma tied to your phone’s wallet app, to show to an employer’s verifier. If the university suspends or revokes the diploma, the copy shows it too. | Understandable to someone who has never used a wallet app? |
+| `dipl.copy.submit` | إضافة إلى تطبيق محفظتي | Ajouter à mon application portefeuille | Add to my wallet app | — |
+| `dipl.checks.title` | من تحقق من هذه الشهادة | Qui a vérifié ce diplôme | Who checked this diploma | — |
+| `dipl.checks.intro` | كل عملية تحقق بأحد روابطكم (الوقت والنتيجة فقط: لا نعرف من فتحه) وكل مرة قدّمتموها من تطبيق محفظتكم إلى جهة تحقق مسجّلة. | Chaque vérification par l’un de vos liens (date et résultat seulement : nous ne savons pas qui l’a ouvert) et chaque présentation depuis votre application portefeuille à un vérificateur enregistré. | Each check by one of your links (time and result only: we do not know who opened it) and each time you showed it from your wallet app to a registered verifier. | Clear that we do not know who opened a link? |
+| `dipl.checks.none` | لم يتحقق أحد من هذه الشهادة بعد. | Personne n’a encore vérifié ce diplôme. | Nobody has checked this diploma yet. | — |
+| `dipl.checks.caption` | عمليات التحقق من هذه الشهادة، الأحدث أولا | Vérifications de ce diplôme, les plus récentes d’abord | Checks of this diploma, newest first | — |
+| `dipl.checks.when` | متى | Quand | When | — |
+| `dipl.checks.how` | كيف | Comment | How | — |
+| `dipl.checks.result` | النتيجة | Résultat | Result | — |
+| `dipl.checks.byLink` | برابط | Par un lien | By a link | — |
+| `dipl.checks.byVerifier` | قُدّمت إلى {name} | Présenté à {name} | Shown to {name} | — |
+| `dipl.result.valid` | صالحة | Valide | Valid | — |
+| `dipl.result.suspended` | معلّقة | Suspendu | Suspended | — |
+| `dipl.result.revoked` | ملغاة | Révoqué | Revoked | — |
+| `dipl.result.expired` | منتهية الصلاحية | Expiré | Expired | — |
+| `dipl.result.invalid` | تعذّر التحقق منها | Impossible à vérifier | Cannot be checked | Not read as an accusation against the graduate? |
+| `dipl.notice.shared` | تمّ. | C’est fait. | Done. | — |
+| `dipl.notice.chooseClaims` | اختاروا عنصرا واحدا على الأقل لإظهاره (ومدة الصلاحية بالنسبة إلى الرابط). | Choisissez au moins un élément à montrer (et, pour un lien, sa durée). | Choose at least one item to show (and, for a link, how long it works). | — |
+| `dipl.notice.tooManyLinks` | لديكم 10 روابط تعمل لهذه الشهادة. أوقفوا أحدها أولا. | Vous avez 10 liens actifs pour ce diplôme. Désactivez-en un d’abord. | You have 10 working links for this diploma. Switch one off first. | — |
+| `dipl.notice.tooManyOffers` | نسخ كثيرة في انتظار الإضافة. انتظروا 30 دقيقة ثم أعيدوا المحاولة. | Trop de copies en attente d’ajout. Attendez 30 minutes puis réessayez. | Too many copies waiting to be added. Wait 30 minutes and try again. | — |
+| `dipl.notice.notShareable` | هذه الشهادة غير صالحة حاليا: لا يمكن مشاركتها. | Ce diplôme n’est pas valide actuellement : il ne peut pas être partagé. | This diploma is not valid now: it cannot be shared. | — |
+| `dipl.notice.linkStopped` | أُوقف الرابط. لم يعد بإمكان من يملكه التحقق من شهادتكم به. | Le lien est désactivé. Ceux qui l’ont ne peuvent plus vérifier votre diplôme avec. | The link is switched off. Whoever has it can no longer check your diploma with it. | — |
+| `dipl.notice.linkGone` | هذا الرابط كان موقوفا أو منتهي الصلاحية. | Ce lien était déjà désactivé ou expiré. | This link was already switched off or had expired. | — |
+| `verify.title` | التحقق من شهادة | Vérifier un diplôme | Check a diploma | — |
+| `verify.gone` | هذا الرابط لا يعمل: إما أنه خاطئ، أو أوقفه صاحب الشهادة، أو انتهت صلاحيته. اطلبوا رابطا جديدا من صاحب الشهادة. | Ce lien ne fonctionne pas : il est erroné, désactivé par le diplômé, ou expiré. Demandez-en un nouveau au diplômé. | This link does not work: it is wrong, switched off by the graduate, or expired. Ask the graduate for a new one. | One message for three causes: clear and neutral? |
+| `verify.unavailable` | يتعذّر التحقق من الشهادة حاليا. يرجى إعادة المحاولة لاحقا. | Le diplôme ne peut pas être vérifié pour le moment. Veuillez réessayer plus tard. | The diploma cannot be checked right now. Please try again later. | — |
+| `verify.explain.valid` | الجامعة التي أصدرت هذه الشهادة لم تعلّقها ولم تلغها، وتوقيعها صحيح. | l’université qui a délivré ce diplôme ne l’a ni suspendu ni révoqué, et sa signature est correcte. | the university that issued this diploma has not suspended or revoked it, and its signature is correct. | These sentences follow a result word on the page (lower case in French and English on purpose): natural? |
+| `verify.explain.suspended` | علّقت الجامعة هذه الشهادة مؤقتا. لا تعتمدوا عليها. | l’université a suspendu ce diplôme pour le moment. Ne vous y fiez pas. | the university has suspended this diploma for now. Do not rely on it. | — |
+| `verify.explain.revoked` | ألغت الجامعة هذه الشهادة. لا تعتمدوا عليها. | l’université a révoqué ce diplôme. Ne vous y fiez pas. | the university has revoked this diploma. Do not rely on it. | — |
+| `verify.explain.expired` | انتهت صلاحية هذه الشهادة. | la validité de ce diplôme a pris fin. | this diploma’s validity has ended. | — |
+| `verify.explain.invalid` | الجهة التي أصدرتها غير معترف بها هنا، أو توقيعها غير صحيح. لا تعتمدوا عليها. | son émetteur n’est pas reconnu ici, ou sa signature n’est pas correcte. Ne vous y fiez pas. | its issuer is not trusted here, or its signature is not correct. Do not rely on it. | — |
+| `verify.simulated` | جامعة محاكاة: هذه الشهادة اصطناعية ولا تثبت شيئا عن شخص حقيقي. | Université simulée : ce diplôme est fictif et ne prouve rien sur une personne réelle. | Simulated university: this diploma is synthetic and proves nothing about a real person. | «fictif» here, «synthétiques» in §2.11: which one throughout? |
+| `verify.issuer` | أصدرتها {issuer}. | Délivré par {issuer}. | Issued by {issuer}. | — |
+| `verify.checkedAt` | تمّ التحقق في {date}. | Vérifié le {date}. | Checked {date}. | — |
+| `verify.expiresAt` | صالحة إلى غاية {date}. | Valide jusqu’au {date}. | Valid until {date}. | — |
+| `verify.chosen` | لا تظهر إلا المعلومات التي اختار صاحب الشهادة مشاركتها. | Seules les informations que le diplômé a choisi de partager sont affichées. | Only the information the graduate chose to share is shown. | — |
+| `verify.linkUntil` | هذا الرابط صالح إلى غاية {date}. | Ce lien fonctionne jusqu’au {date}. | This link works until {date}. | — |
+| `employer.title` | التحقق من شهادة (للمشغّلين) | Vérifier un diplôme (employeurs) | Check a diploma (employers) | — |
+| `employer.simulated` | كل الجامعات هنا محاكاة في الوقت الحالي: شهاداتها اصطناعية ولا تثبت شيئا عن شخص حقيقي. | Toutes les universités ici sont simulées pour le moment : leurs diplômes sont fictifs et ne prouvent rien sur une personne réelle. | Every university here is simulated for now: its diplomas are synthetic and prove nothing about a real person. | — |
+| `employer.intro` | يُظهر لكم صاحب الشهادة رمز QR. اقرؤوه بهذه الصفحة: يجري التحقق على هذا الجهاز، ويعمل دون شبكة متى توفرت للصفحة قائمة الجامعات المعترف بها. | Le diplômé vous montre un code QR. Lisez-le avec cette page : la vérification se fait sur cet appareil, et fonctionne sans réseau dès que la page a sa liste d’universités reconnues. | The graduate shows you a QR code. Read it with this page: the check runs on this device, and works without a network once this page has its list of trusted universities. | — |
+| `employer.privacy` | لا يُرسَل أي شيء تتحققون منه هنا إلى أي مكان. لا تحتفظ هذه الصفحة إلا بالقائمة العامة للجامعات المعترف بها ومفاتيحها والشهادات التي ألغتها. | Rien de ce que vous vérifiez ici n’est envoyé nulle part. Cette page ne garde que la liste publique des universités reconnues, leurs clés et les diplômes qu’elles ont révoqués. | Nothing you check here is sent anywhere. This page keeps only the public list of trusted universities, their keys and which diplomas they have revoked. | Clear and accurate: nothing sent, only the public list kept? |
+| `employer.online` | عند توفر الشبكة، حدّثوا القائمة قبل التحقق لمعرفة الشهادات الملغاة. إذا أرسل لكم صاحب الشهادة رابطا، فافتحوه بدلا من ذلك: فهو يتحقق من الشهادة الآن. | Avec un réseau, mettez la liste à jour avant de vérifier, pour connaître les révocations. Si le diplômé vous a envoyé un lien, ouvrez-le plutôt : il vérifie le diplôme maintenant. | With a network, update the list before you check, so revocations are known. If the graduate sent you a link, open it instead: it checks the diploma now. | — |
+| `employer.trustTitle` | قائمة الجامعات المعترف بها | Liste des universités reconnues | List of trusted universities | — |
+| `employer.trustKept` | قائمة بتاريخ {date}: {count} جامعات. | Liste du {date} : {count} universités. | List from {date}: {count} universities. | — |
+| `employer.trustUntil` | الإلغاءات معروفة إلى غاية {date}. | Révocations connues jusqu’au {date}. | Revocations known until {date}. | — |
+| `employer.trustStale` | قديمة منذ {date}: ستكون النتيجة «الحالة غير معروفة». حدّثوا القائمة عند توفر الشبكة. | Trop ancienne depuis le {date} : le résultat sera « statut inconnu ». Mettez la liste à jour avec un réseau. | Too old since {date}: the result will be “status unknown”. Update the list with a network. | «الحالة غير معروفة» / «statut inconnu»: understood as "cannot tell", not "not valid"? |
+| `employer.trustNone` | لا توجد قائمة في هذه الصفحة بعد. حدّثوها مرة واحدة عند توفر الشبكة. | Cette page n’a pas encore de liste. Mettez-la à jour une fois avec un réseau. | This page has no list yet. Update it once with a network. | — |
+| `employer.trustSimulated` | الجامعات في هذه القائمة محاكاة. | Les universités de cette liste sont simulées. | The universities in this list are simulated. | — |
+| `employer.refresh` | تحديث القائمة | Mettre la liste à jour | Update the list | — |
+| `employer.updated` | تمّ تحديث القائمة. | La liste est à jour. | The list is updated. | — |
+| `employer.updateFailed` | يتعذّر تحديث القائمة الآن (لا شبكة؟). تُستعمل القائمة المحفوظة من قبل. | La liste ne peut pas être mise à jour maintenant (pas de réseau ?). La liste gardée auparavant reste utilisée. | The list cannot be updated now (no network?). The list kept before is still used. | — |
+| `employer.noTrustList` | حدّثوا قائمة الجامعات المعترف بها أولا (مرة واحدة، عند توفر الشبكة). | Mettez d’abord à jour la liste des universités reconnues (une fois, avec un réseau). | Update the list of trusted universities first (once, with a network). | — |
+| `employer.checkTitle` | التحقق من رمز QR | Vérifier un code QR | Check a QR code | — |
+| `employer.photo` | صورة رمز QR | Photo du code QR | Photo of the QR code | — |
+| `employer.photoUnreadable` | تعذّرت قراءة رمز QR في هذه الصورة. جرّبوا صورة أوضح، أقرب ومن الأمام. | Aucun code QR n’a pu être lu sur cette photo. Essayez une photo plus nette, plus proche et de face. | No QR code could be read in this photo. Try a sharper photo, closer and straight on. | — |
+| `employer.paste` | أو النص الذي قرأه الماسح | Ou le texte lu par votre lecteur | Or the text read by your scanner | — |
+| `employer.check` | تحقّق | Vérifier | Check | — |
+| `employer.issuer` | أصدرتها {issuer}. | Délivré par {issuer}. | Issued by {issuer}. | — |
+| `employer.simulated.mark` | (محاكاة) | (simulée) | (simulated) | — |
+| `employer.statusAsOf` | الإلغاءات كما هي معروفة في {date}. | Révocations connues au {date}. | Revocations as known on {date}. | — |
+| `employer.result.valid` | صالحة | Valide | Valid | — |
+| `employer.result.revoked` | ملغاة: لا تعتمدوا عليها | Révoqué : ne vous y fiez pas | Revoked: do not rely on it | — |
+| `employer.result.suspended` | معلّقة: لا تعتمدوا عليها حاليا | Suspendu : ne vous y fiez pas pour le moment | Suspended: do not rely on it for now | — |
+| `employer.result.expired` | منتهية الصلاحية | Expiré | Expired | — |
+| `employer.result.status-unavailable` | الحالة غير معروفة: حدّثوا القائمة عند توفر الشبكة | Statut inconnu : mettez la liste à jour avec un réseau | Status unknown: update the list with a network | Clear what to do next? |
+| `employer.result.not-trusted` | ليست صادرة عن جامعة معترف بها | Ne vient pas d’une université reconnue | Not from a trusted university | — |
+| `employer.result.invalid` | معدّلة أو ليست شهادة: لا تعتمدوا عليها | Modifié ou pas un diplôme : ne vous y fiez pas | Altered or not a diploma: do not rely on it | Not read as an accusation against the person showing the code? |
+
+### 2.13 What we ask back
 
 The reviewer's corrected text per row, with their name or role and the date, recorded in
 [03](03-registers-and-acceptance-record.md) §4. The code is changed only after that answer.

@@ -106,6 +106,7 @@ export default async function DiplomaPage({ params, searchParams }: { params: Pr
 
       <h2 id="offline">{t.t('dipl.offline.title')}</h2>
       <p>{t.t('dipl.offline.intro')}</p>
+      <p className="hint">{t.t('dipl.offline.notLogged')}</p>
       {qr && (qrCode ? (
         <section className="card" aria-labelledby="qr-title" data-testid="diploma-qr">
           <h3 id="qr-title">{t.t('dipl.offline.qrTitle')}</h3>
