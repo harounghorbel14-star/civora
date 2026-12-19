@@ -217,7 +217,7 @@ What must be true before a real university, graduate, employer or fund is involv
 | The edge masking (§5.2) applied to the cell's gateway; gateway error logs kept with access-log controls | Operations | Reference configuration done; cells not deployed |
 | Phase 4's endpoints at the edge (§6) | Founder | Proposed, not applied |
 | An independent security review before real diplomas | Founder | Recommended here; not requested |
-| Human code review of #66, #68 and #69 (which now carries week 8, #70); branch protection on `main` | People | Pending |
+| Human code review of #69 (weeks 7 and 8); #66 and #68 (weeks 5 and 6) were merged on 19 December with no review recorded; branch protection on `main` | People | Pending |
 
 ## 9. Acceptance checklist (for the founder)
 
