@@ -180,6 +180,9 @@ jobs:
           - { half: "health records (J6, break-glass)", parts: "health" }
           # Phase 9 week 3 (doc phase-9/06): J3, a mandate at a counter and a claim at the SIMULATED fund. Synthetic data only.
           - { half: "social security claims (J3)", parts: "j3" }
+          # Phase 9 week 8 (docs phase-9/09, phase-9/10, phase-9/11): a SIMULATED university's diplomas issued by two
+          # people, collected in the wallet, checked by link and offline from a QR code, revoked. Synthetic data only.
+          - { half: "diplomas (issuer portal, wallet, offline check)", parts: "diplomas" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
