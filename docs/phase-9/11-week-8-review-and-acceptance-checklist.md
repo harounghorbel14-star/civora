@@ -7,7 +7,7 @@
 | Status | **Phase 9 is NOT accepted.** This record prepares the founder's decision; it does not take it. Nothing here is a review by counsel, by native speakers or by an independent security reviewer: the privacy and security reviews below are engineering's own (§4, §5) |
 | Data | Synthetic only (ADR-025). The university is SIMULATED (P9-DEC1, option (a)); no real university, graduate, employer, minor, fund or claimant is involved or contacted |
 | Changes | A journey in Chromium (`infra/tests/keycloak-realms/diplomas.cjs`, part `diplomas`, its own nightly group); link tokens masked in the edge gateway's access log (`infra/tests/api-gateway/config.yaml`) with a gateway check; one line in the employer's page (it no longer tries to refresh its kept copy when the browser has no network, §2.1); this record and the registers. **No change to the core, the database or any text** |
-| Pull request | [#70](https://github.com/harounghorbel14-star/civora/pull/70), stacked on week 7's [#69](https://github.com/harounghorbel14-star/civora/pull/69); merged on 19 December 2026 by the repository owner into #69's branch (not `main`), so week 8 is reviewed with #69 |
+| Pull request | [#70](https://github.com/harounghorbel14-star/civora/pull/70), merged on 19 December 2026 by the repository owner into #69's branch; [#69](https://github.com/harounghorbel14-star/civora/pull/69) merged into `main` the same day (`8cc59b0`), before its checks had finished; no review recorded on either |
 
 ## 1. What week 8 adds
 
@@ -173,29 +173,29 @@ record, code, tests and state. "Built" never means accepted.
 | Id | Design | Code | Tests | State |
 |---|---|---|---|---|
 | P9-O1 | [02](02-claim-status-design.md) | `integrations` (StatusFeed port, SIMULATED fund) | contract 7; adapter; e2e | Built, merged |
-| P9-O2 | [08](08-education-issuer.md), [09](09-diploma-batches.md), [10](10-verification.md) | `wallet` (education issuer, diplomas, verification) | DB, e2e, unit; Chromium `diplomas` | Built, in review |
+| P9-O2 | [08](08-education-issuer.md), [09](09-diploma-batches.md), [10](10-verification.md) | `wallet` (education issuer, diplomas, verification) | DB, e2e, unit; Chromium `diplomas` | Built, on `main` (no review recorded) |
 | P9-D1 | [02](02-claim-status-design.md) §2, [05](05-claim-changes-and-notifications.md) §3 | `ports/status-feed.ts`, `simulated-fund.adapter.ts` | contract 7; callbacks e2e | Built, merged |
 | P9-D2 | [05](05-claim-changes-and-notifications.md) §6, [06](06-counter-mandate-and-j3.md) §4 | `apps/web/app/[lang]/benefits/` | web unit; Chromium `j3` | Built, merged |
-| P9-D3 | [09](09-diploma-batches.md) §1–§2 | `apps/web/app/[lang]/workspace/issuer/`, `issuer-batches`, `issuer-codes` | web unit 6; **Chromium `diplomas` steps 1–2, 6** | Built, in review |
-| P9-D4 | [10](10-verification.md) §2.2, §2.4 | `apps/web/app/[lang]/employer/`, `employer-sw.js`, `trust-list` | offline 4; web 7; e2e 2; **Chromium `diplomas` steps 5–6** | Built, in review |
+| P9-D3 | [09](09-diploma-batches.md) §1–§2 | `apps/web/app/[lang]/workspace/issuer/`, `issuer-batches`, `issuer-codes` | web unit 6; **Chromium `diplomas` steps 1–2, 6** | Built, on `main` (no review recorded) |
+| P9-D4 | [10](10-verification.md) §2.2, §2.4 | `apps/web/app/[lang]/employer/`, `employer-sw.js`, `trust-list` | offline 4; web 7; e2e 2; **Chromium `diplomas` steps 5–6** | Built, on `main` (no review recorded) |
 | P9-A1 | [02](02-claim-status-design.md) §2 | `integrations` inbound port | contract | Built, merged |
-| P9-A2 | [08](08-education-issuer.md) §1–§3 | `education.ts`, `issuers.controller.ts` | DB 7, e2e 4, unit 7 | Built, in review |
+| P9-A2 | [08](08-education-issuer.md) §1–§3 | `education.ts`, `issuers.controller.ts` | DB 7, e2e 4, unit 7 | Built, on `main` (no review recorded) |
 | P9-F1 | [05](05-claim-changes-and-notifications.md) §2 | `integrations.status_change` | DB 9; e2e 9–13 | Built, merged |
 | P9-F2 | [05](05-claim-changes-and-notifications.md) §4 | `planner.ts`, templates | planner; e2e 10 | Built, merged |
 | P9-F3 | [05](05-claim-changes-and-notifications.md) §6 | `mandate-authority.ts` | DB 9–11; e2e 5–7, 9; Chromium `j3` | Built, merged |
-| P9-F4 | [09](09-diploma-batches.md) | `wallet/diplomas.ts`, `diplomas.controller.ts` | DB 7, e2e 7, unit 4; **Chromium `diplomas`** | Built, in review |
-| P9-F5 | [10](10-verification.md) §2.1–§2.2 | `wallet/diploma-verify.ts`, the diploma page | DB 6, e2e 5; **Chromium `diplomas` steps 4–6** | Built, in review |
+| P9-F4 | [09](09-diploma-batches.md) | `wallet/diplomas.ts`, `diplomas.controller.ts` | DB 7, e2e 7, unit 4; **Chromium `diplomas`** | Built, on `main` (no review recorded) |
+| P9-F5 | [10](10-verification.md) §2.1–§2.2 | `wallet/diploma-verify.ts`, the diploma page | DB 6, e2e 5; **Chromium `diplomas` steps 4–6** | Built, on `main` (no review recorded) |
 | P9-DB1 | [02](02-claim-status-design.md) | migration `1767744000000` | DB 1–8 | Built, merged |
-| P9-DB2 | [08](08-education-issuer.md) §3 | migration `1768089600000` | DB 7 | Built, in review |
+| P9-DB2 | [08](08-education-issuer.md) §3 | migration `1768089600000` | DB 7 | Built, on `main` (no review recorded) |
 | P9-DB3 | [06](06-counter-mandate-and-j3.md) §3 | TN pack case types | `case-types.test.ts` | Built, merged |
 | P9-API1 | [02](02-claim-status-design.md) §5 | `benefits.controller.ts` | e2e 1–13 | Built, merged |
-| P9-API2 | [09](09-diploma-batches.md) §1 | `POST /v1/issuers/{id}/credentials:batch` | e2e 1–3 | Built, in review |
-| P9-API3 | [10](10-verification.md) §2.1 | `GET /v1/verify/{credentialId}`, edge route | e2e 1, 3, 4; gateway 12; **Chromium step 4** | Built, in review |
+| P9-API2 | [09](09-diploma-batches.md) §1 | `POST /v1/issuers/{id}/credentials:batch` | e2e 1–3 | Built, on `main` (no review recorded) |
+| P9-API3 | [10](10-verification.md) §2.1 | `GET /v1/verify/{credentialId}`, edge route | e2e 1, 3, 4; gateway 12; **Chromium step 4** | Built, on `main` (no review recorded) |
 | P9-SEC1 | [07](07-minor-mandate-and-counter-revocation.md) §2; §4.1 here | `minor-mandate.ts`, `counter-revocation.ts` | unit 10, DB 12; Chromium `j3` steps 5–6 | Built on PROPOSED defaults, merged; Q9-1 |
-| P9-SEC2 | [08](08-education-issuer.md) §5, [09](09-diploma-batches.md) §4; §5.1 here | `education.cedar`, realm roles | policies 22/22; DB, e2e; **Chromium steps 1–2** | Built, in review; Q9-3 |
+| P9-SEC2 | [08](08-education-issuer.md) §5, [09](09-diploma-batches.md) §4; §5.1 here | `education.cedar`, realm roles | policies 22/22; DB, e2e; **Chromium steps 1–2** | Built, on `main` (no review recorded); Q9-3 |
 | P9-T1 | [06](06-counter-mandate-and-j3.md) §4, [07](07-minor-mandate-and-counter-revocation.md) §4 | `j3.cjs` | nightly group `j3` | Built, merged |
-| P9-T2 | [09](09-diploma-batches.md) §8 | batch tests | DB 7, e2e 7, unit 4, web 6; **Chromium** | Built, in review |
-| P9-T3 | [10](10-verification.md) §5 | verification tests | DB 6, e2e 5, offline 4, web 7; **Chromium** | Built, in review |
+| P9-T2 | [09](09-diploma-batches.md) §8 | batch tests | DB 7, e2e 7, unit 4, web 6; **Chromium** | Built, on `main` (no review recorded) |
+| P9-T3 | [10](10-verification.md) §5 | verification tests | DB 6, e2e 5, offline 4, web 7; **Chromium** | Built, on `main` (no review recorded) |
 | P9-AC1 | [09](09-diploma-batches.md) §5; §3 here | — | e2e `P9-AC1` in CI | Measured; not judged |
 | P9-AC2 | [10](10-verification.md) §5; §2 here | — | e2e 2; **Chromium step 5 with no network** | Shown; not judged |
 | P9-DEP, P9-TIME, P9-RISK, P9-BUD | [00](00-phase-9-start-and-specification-audit.md) §1.1, §2, §5 | — | — | Recorded; E-01 NOT STARTED |
@@ -217,7 +217,7 @@ What must be true before a real university, graduate, employer or fund is involv
 | The edge masking (§5.2) applied to the cell's gateway; gateway error logs kept with access-log controls | Operations | Reference configuration done; cells not deployed |
 | Phase 4's endpoints at the edge (§6) | Founder | Proposed, not applied |
 | An independent security review before real diplomas | Founder | Recommended here; not requested |
-| Human code review of #69 (weeks 7 and 8); #66 and #68 (weeks 5 and 6) were merged on 19 December with no review recorded; branch protection on `main` | People | Pending |
+| Human code review of Phase 9 as it is on `main` (#60 to #70 were merged with no review recorded); branch protection on `main` | People | Pending |
 
 ## 9. Acceptance checklist (for the founder)
 
@@ -229,7 +229,7 @@ The founder judges each line. A tick from engineering means only that the eviden
 | Verification works offline/online | §2 (steps 4–6); [10](10-verification.md) §5; e2e 2 | Online by link and wallet app; offline in Chromium with no network; revoked shown after a list refresh. Q9-4 and Q9-7 open |
 | Testing: E2E J3; diploma batch tests; verification tests | §7; nightly groups `j3` and `diplomas` | All three exist; J3's agent SMS, voice updates and revocation by phone not built ([06](06-counter-mandate-and-j3.md) §4) |
 | Security: minors' data protections (parental mandate); issuer authentication | §4.1, §5.1; [07](07-minor-mandate-and-counter-revocation.md); [08](08-education-issuer.md) §5 | The parental mandate rests on PROPOSED defaults and cannot be judged before Q9-1; M1 is new and open; issuer authentication built, roles PROPOSED (Q9-3) |
-| Deliverables P9-D1 to P9-D4 | §7 | Built; D1, D2 merged; D3, D4 in review |
+| Deliverables P9-D1 to P9-D4 | §7 | Built and on `main`; none reviewed or accepted |
 | Human reviews ([03](03-registers-and-acceptance-record.md) §4) | Review register | All pending |
 | Every required check green on the head that is merged | CI on that head | The Medplum check fails on every head (S7-14, inherited, not waived) |
 
