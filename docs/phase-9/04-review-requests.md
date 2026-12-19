@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10); week 6's the same day (§1.11, §2.11); week 7's on 19 December 2026 (§1.12, §2.12) |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10); week 6's the same day (§1.11, §2.11); week 7's on 19 December 2026 (§1.12, §2.12); week 8's the same day (§1.13; week 8 adds no text for native speakers) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -208,7 +208,25 @@ involved. We ask:
    "revoked" with the details chosen. Should it show nothing at all once revoked? How long may links, the log and the
    record of copies be kept after the graduate deletes their account (Q9-6)?
 
-### 1.13 What we ask back
+### 1.13 Week 8: a minor sharing a diploma, and the gateway's record of who checks (Q9-1, Q9-4, Q9-6)
+
+Week 8 drove the whole diploma journey in a browser and reviewed it for privacy ([11](11-week-8-review-and-acceptance-checklist.md)
+§4). Two points need you. No real university, graduate, employer or minor is involved. We ask:
+
+1. **A graduate aged 16 or 17 (Q9-1).** The diploma rules we propose allow a diploma awarded at 16 (PV-23), so a
+   graduate can be a minor. Today such a graduate collects their diploma, makes a link to it and shows a QR code of it
+   alone; a parent who holds a parental mandate for them neither sees their diplomas nor is asked (mandates cover
+   cases, documents, appointments, payments and benefits, not the wallet). May a minor share their own diploma? Must a
+   parent agree, or be able to see and stop a link? Or must sharing wait until 18?
+2. **The gateway's record of who checks (Q9-4, Q9-6).** The core records nothing about who opens a link. The edge
+   gateway, like every web server, writes a line for each request with the requester's IP address, the time and the
+   page asked for; since week 8 the link's secret part is masked in that line. Is keeping the address of whoever checks
+   a diploma acceptable, and for how long? Must it be dropped for these pages?
+3. **An error line can hold the link.** When the core cannot be reached, the gateway's own error line holds the whole
+   address of the request, the link's secret included; it cannot be masked. Is it enough that error logs are kept
+   under the same restrictions as other logs, and that the graduate can switch the link off?
+
+### 1.14 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real

@@ -38,9 +38,9 @@ trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
-# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3 (all by default; the nightly workflow runs them in parallel groups)
+# PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3,diplomas (all by default; the nightly workflow runs them in parallel groups)
 # and health (Phase 7: only when named, as it starts the health cluster).
-part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3}," == *",$1,"* ]]; }
+part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3,diplomas}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
 echo "Realm files (Git):"
@@ -120,16 +120,16 @@ stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready
 # Phase 4 (doc phase-4/09): the wallet on, for the citizen web app's digital documents page. The demo issuer's key is
 # made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
 wallet_env=(); catalogue_env=()
-if part wallet || part editor || part workspace; then
-  hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1)
+if part wallet || part editor || part workspace || part diplomas; then
+  hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1 || true)
   [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
   mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
   hsm_pin=$(rnd 12); hsm_so=$(rnd 12)
 fi
 # Phase 8 week 4 (P8-F2): the wallet is also on for the Workspace part, where fees are paid, so that a receipt can be
 # taken into the wallet; the receipt credential has its own demo issuer and key (on the same token), and its claims come
-# from the payments module (wallet.set_claim_source).
-if part wallet || part workspace; then
+# from the payments module (wallet.set_claim_source). Phase 9 week 8: also for the diplomas part (the token is made here).
+if part wallet || part workspace || part diplomas; then
   SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
     --module "$hsm_module" --token-label civora-wallet --key-label demo-civil-registry-1 --key-id 01 --kid demo-civil-registry-1 \
     --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
@@ -159,6 +159,21 @@ select wallet.set_claim_source(wallet.register_credential_type(
 SQL
   wallet_env=(WALLET_PUBLIC_URL=https://wallet.civora-cell.invalid WALLET_HSM_MODULE="$hsm_module" SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
   stamp "wallet on: demo issuer keys made on SoftHSM by the ceremony script, issuers, a synthetic credential type and the receipt type registered"
+fi
+# Phase 9 week 8 (docs phase-9/09, phase-9/10): the SIMULATED university, an education issuer whose key is made on the same
+# token by the ceremony script and registered from its ceremony record; its institution is its own (not the test tenant),
+# so only its staff issue diplomas. Synthetic diplomas only.
+university=""
+if part diplomas; then
+  university=0e5d7c3a-9b1f-4c2e-8d4a-6b7c8d9e0f1a
+  SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
+    --module "$hsm_module" --token-label civora-wallet --key-label sim-university-1 --key-id 0a --kid sim-university-1 \
+    --out "$work/ceremony" --operator "Test operator" --witness "Test witness" >/dev/null
+  docker exec -i kr-db psql -qU civora_core -d civora_core -v ON_ERROR_STOP=1 -v record="$(cat "$work/ceremony/sim-university-1.ceremony.json")" -v tenant="$university" >/dev/null <<'SQL'
+select wallet.register_diploma_type(wallet.register_education_issuer('sim-university', 'https://wallet.civora-cell.invalid/issuers/sim-university',
+  '{"ar":"جامعة محاكاة (SIMULATED)","fr":"Université simulée (SIMULATED)","en":"Simulated University (SIMULATED)"}', :'tenant'::uuid, :'record'::jsonb));
+SQL
+  stamp "the SIMULATED university registered: its key made on SoftHSM by the ceremony script, the diploma type"
 fi
 # Phase 5 (doc phase-5/07): the services directory for the editors' journey. Its own database with its own migrations
 # (pg-public in a cell), the application role reading it; the cell's content key made on SoftHSM by the same ceremony
@@ -315,7 +330,7 @@ if part health; then
   health_env=(HEALTH_URL="$bridge")
   stamp "health cluster up (Medplum, the bridge, the SIMULATED record source; synthetic data only); the bridge trusts these realms"
 fi
-if part web || part negative || part wallet || part workspace || part j3 || part health; then
+if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
     WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
@@ -339,8 +354,9 @@ if part editor; then
   stamp "staff web app (editor mode) up at $editor"
 fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
-# realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9).
-if part workspace || part j3; then
+# realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9) and the
+# university's issuer portal (Phase 9 week 8).
+if part workspace || part j3 || part diplomas; then
   workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
@@ -437,6 +453,10 @@ if part j3; then
     else echo "  FAIL counter mandate attempts not recorded ($attempts)"; fail=1; fi
   else echo "  FAIL the J3 journey did not reach the counter (no marker)"; fail=1; fi
 fi
+part diplomas && echo "Diplomas (Phase 9 week 8, P9-D3, P9-D4, P9-AC2): a SIMULATED university's file sent and approved by two people, collected in the wallet, checked by link and offline from a QR code, revoked, axe-core audit:"
+part diplomas && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
+  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 UNIVERSITY_TENANT="$university" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/diplomas.cjs" || fail=1; }
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \
   REPO_DIR="$repo" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" \

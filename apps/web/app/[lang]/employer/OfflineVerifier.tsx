@@ -37,6 +37,8 @@ export function OfflineVerifier({ lang, text, claimNames, results }: {
     // The page and its scripts are kept by a service worker so the page opens with no network (public/employer-sw.js).
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/employer-sw.js', { scope: `/${lang}/employer` }).then(async () => {
+        // With no network there is nothing newer to keep, and the page asks nothing of the server (week 8, doc 11 §2.1).
+        if (!navigator.onLine) return;
         const own = (u: string) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
         const assets = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => own(u) && new URL(u).pathname.startsWith('/_next/static/'));
         const cache = await caches.open(CACHE);
