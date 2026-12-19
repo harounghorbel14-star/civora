@@ -179,11 +179,11 @@ check "9. a directory page: HTML from the directory, its strict CSP, HSTS from t
 check "9. one address per page: /fr/services answers 301 to /fr/services/" \
   "[ \"\$(gw -o /dev/null -w '%{http_code} %{redirect_url}' http://gw-apisix:9080/fr/services)\" = '301 http://gw-apisix:9080/fr/services/' ]"
 check "9. the stylesheet (text/css), the sitemap and robots.txt come from the directory" \
-  "gw -D - -o /dev/null http://gw-apisix:9080/assets/directory.css | grep -qi '^content-type: text/css' && [ \$(code http://gw-apisix:9080/sitemap.xml) = 200 ] && gw http://gw-apisix:9080/robots.txt | grep -q '^Sitemap: https://www.civora-cell.invalid/sitemap.xml'"
+  "css=\$(gw -D - -o /dev/null http://gw-apisix:9080/assets/directory.css); robots=\$(gw http://gw-apisix:9080/robots.txt); echo \"\$css\" | grep -qi '^content-type: text/css' && [ \$(code http://gw-apisix:9080/sitemap.xml) = 200 ] && echo \"\$robots\" | grep -q '^Sitemap: https://www.civora-cell.invalid/sitemap.xml'"
 check "9. search goes to the web app, not to the static files, and keeps its referrer policy (same-origin)" \
   "out=\$(gw -D - 'http://gw-apisix:9080/fr/services/search?q=acte' | tr -d '\r'); echo \"\$out\" | grep -q '^web app: GET /fr/services/search?q=acte' && echo \"\$out\" | grep -qi '^referrer-policy: same-origin'"
 check "9. the report page and the web app's static files go to the web app" \
-  "gw 'http://gw-apisix:9080/ar/services/report?code=TN-CIV-001&v=1&slug=x' | grep -q '^web app: GET /ar/services/report' && gw http://gw-apisix:9080/_next/static/chunks/app.js | grep -q '^web app: GET /_next/static/'"
+  "report=\$(gw 'http://gw-apisix:9080/ar/services/report?code=TN-CIV-001&v=1&slug=x'); chunk=\$(gw http://gw-apisix:9080/_next/static/chunks/app.js); echo \"\$report\" | grep -q '^web app: GET /ar/services/report' && echo \"\$chunk\" | grep -q '^web app: GET /_next/static/'"
 check "9. the static pages take no POST (404 at the gateway)" "[ \$(code -X POST http://gw-apisix:9080/fr/services/) = 404 ]"
 check "9. error reports are anonymous but limited per client: 10 in 10 minutes, the 11th gets 429" \
   "n=0; for i in \$(seq 1 15); do c=\$(code -X POST -d 'message=une erreur' http://gw-apisix:9080/fr/services/report); [ \$c = 429 ] && break; [ \$c = 200 ] || { echo \"request \$i: \$c\"; exit 1; }; n=\$((n+1)); done; echo \"passed on: \$n\"; [ \$n = 10 ]"
