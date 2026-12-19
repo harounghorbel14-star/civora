@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "typescript": "5.9.3",
-    "@types/node": "26.6.10"
+    "@types/node": "26.6.11"
   },
   "files": [
     "dist",
