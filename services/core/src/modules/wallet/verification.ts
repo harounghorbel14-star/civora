@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { CredentialError, peekJws, signJws, STATUS, statusFromToken, verifyCredential } from '@civora/credentials';
+import { CredentialError, peekJws, signJws, STATUS, statusFromToken, verifyCredential, type VerifiedCredential } from '@civora/credentials';
 import type { JWK } from 'jose';
 import type { Issuance } from './issuance';
 import { OAuthError } from './issuance';
@@ -141,19 +141,13 @@ export class Verification {
   }
 
   /** Checks one presentation for a request; returns the requested claims, or throws with a reason code. */
-  private async check(presentation: string, req: { clientId: string; nonce: string; vct: string; claims: string[] }): Promise<{ claims: Record<string, unknown>; names: string[] }> {
+  private async check(presentation: string, req: { clientId: string; nonce: string; vct: string; claims: string[] }, verified?: (v: VerifiedCredential) => void): Promise<{ claims: Record<string, unknown>; names: string[] }> {
     if (typeof presentation !== 'string' || presentation.length > 32_768) throw new CredentialError('malformed', 'presentation too large or not a string');
     const v = await verifyCredential(presentation, {
       issuerKey: (h, p) => this.issuerKeyFor(h, p), keyBinding: { aud: req.clientId, nonce: req.nonce }, acceptedVct: [req.vct],
     });
-    if (v.status) {
-      const issuer = await this.d.repo.issuerByUrl(v.iss);
-      const token = await this.statusToken(v.status.status_list.uri);
-      const st = await statusFromToken(token, issuer!.publicJwk, v.status.status_list.uri, v.status.status_list.idx);
-      if (st.status === STATUS.INVALID) throw new CredentialError('revoked', 'the credential has been revoked');
-      if (st.status === STATUS.SUSPENDED) throw new CredentialError('suspended', 'the credential is suspended');
-      if (st.status !== STATUS.VALID) throw new CredentialError('revoked', 'the credential is not valid');
-    }
+    verified?.(v);
+    await this.checkStatus(v);
     // Keep exactly the requested claims (data minimisation): anything else the wallet sent is dropped, not stored.
     const out: Record<string, unknown> = {};
     const names: string[] = [];
@@ -168,10 +162,60 @@ export class Verification {
     return { claims: out, names };
   }
 
+  /** The status of a verified credential, from its issuer's list (with the offline grace); throws revoked or suspended. */
+  private async checkStatus(v: VerifiedCredential): Promise<void> {
+    if (!v.status) return;
+    const issuer = await this.d.repo.issuerByUrl(v.iss);
+    const token = await this.statusToken(v.status.status_list.uri);
+    const st = await statusFromToken(token, issuer!.publicJwk, v.status.status_list.uri, v.status.status_list.idx);
+    if (st.status === STATUS.INVALID) throw new CredentialError('revoked', 'the credential has been revoked');
+    if (st.status === STATUS.SUSPENDED) throw new CredentialError('suspended', 'the credential is suspended');
+    if (st.status !== STATUS.VALID) throw new CredentialError('revoked', 'the credential is not valid');
+  }
+
+  /**
+   * Phase 9 week 7 (P9-API3; docs/phase-9/10): a credential presented without key binding, as a verification link
+   * shows the holder's diploma: issuer trusted for the type, signature, expiry and status, the same checks as a wallet
+   * presentation except key binding (an unbound diploma, PV-25). Answers the outcome and, once the signature holds,
+   * the disclosed claims; any other defect throws.
+   */
+  async checkUnbound(presentation: string, acceptedVct: string[]): Promise<{ outcome: 'valid' | 'suspended' | 'revoked' | 'expired'; verified: VerifiedCredential | null }> {
+    let v: VerifiedCredential;
+    try {
+      v = await verifyCredential(presentation, { issuerKey: (h, p) => this.issuerKeyFor(h, p), acceptedVct });
+    } catch (e) {
+      if (e instanceof CredentialError && e.code === 'expired') return { outcome: 'expired', verified: null };
+      throw e;
+    }
+    try {
+      await this.checkStatus(v);
+    } catch (e) {
+      if (e instanceof CredentialError && (e.code === 'revoked' || e.code === 'suspended')) return { outcome: e.code, verified: v };
+      throw e;
+    }
+    return { outcome: 'valid', verified: v };
+  }
+
+  /**
+   * Phase 9 week 7 (PV-30): a diploma presented from the wallet goes in its holder's log of checks, with the verifier's
+   * registered name, once the issuer's signature held and the status was read (accepted, suspended or revoked).
+   */
+  private async logDiplomaPresentation(v: VerifiedCredential | undefined, verifier: string, outcome: { result: string; reason?: string }): Promise<void> {
+    if (!v?.status) return;
+    const result = outcome.result === 'accepted' ? 'valid' : outcome.reason === 'revoked' || outcome.reason === 'suspended' ? outcome.reason : null;
+    if (!result) return;
+    const prefix = this.url('/v1/status-lists/');
+    if (!v.status.status_list.uri.startsWith(prefix)) return;
+    if ((await this.d.repo.typeByVct(v.vct))?.claimSource !== 'issuer-batch') return;
+    await this.d.repo.recordDiplomaPresentation(v.status.status_list.uri.slice(prefix.length), v.status.status_list.idx, verifier, result)
+      .catch((e: unknown) => this.d.log({ event: 'wallet.diploma.check.unlogged', error: (e as Error).message }));
+  }
+
   private async decide(requestId: string, req: { clientId: string; nonce: string; vct: string; claims: string[] }, presentation: unknown): Promise<{ result: 'accepted' | 'rejected'; reason?: string }> {
     let outcome: { result: 'accepted' | 'rejected'; reason?: string; claims?: Record<string, unknown>; names?: string[] };
+    let verified: VerifiedCredential | undefined;
     try {
-      const c = await this.check(presentation as string, req);
+      const c = await this.check(presentation as string, req, (v) => { verified = v; });
       outcome = { result: 'accepted', claims: c.claims, names: c.names };
     } catch (e) {
       const code = e instanceof CredentialError && ['revoked', 'suspended', 'missing-claims', 'issuer-untrusted'].includes(e.code) ? e.code : reasonOf(e);
@@ -179,6 +223,7 @@ export class Verification {
     }
     const recorded = await this.d.repo.recordPresentation(requestId, outcome.result, outcome.reason ?? null, [req.vct], outcome.names ?? [], outcome.claims ?? null);
     if (!recorded) throw new OAuthError(400, 'invalid_request', 'the request was already answered or has expired');
+    await this.logDiplomaPresentation(verified, req.clientId, outcome);
     this.d.log({ event: 'wallet.presentation.verified', request: requestId, result: outcome.result, reason: outcome.reason });
     return { result: outcome.result, reason: outcome.reason };
   }

@@ -2255,6 +2255,22 @@
         ],
         "type": "object"
       },
+      "PresentDto": {
+        "properties": {
+          "claims": {
+            "description": "The claims the QR code shows (PV-32)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "type": "array"
+          }
+        },
+        "required": [
+          "claims"
+        ],
+        "type": "object"
+      },
       "PrincipalNotifiedDto": {
         "properties": {
           "email": {
@@ -2549,6 +2565,39 @@
           "startedAt",
           "lastAccessAt",
           "applications"
+        ],
+        "type": "object"
+      },
+      "ShareDto": {
+        "properties": {
+          "claims": {
+            "description": "The claims the link shows (the graduate chooses; PV-29)",
+            "example": [
+              "degree_level",
+              "degree_title",
+              "field_of_study",
+              "award_date"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
+          "days": {
+            "default": 30,
+            "description": "How many days the link works (PROPOSED, PV-29)",
+            "enum": [
+              1,
+              7,
+              30,
+              90
+            ],
+            "type": "number"
+          }
+        },
+        "required": [
+          "claims"
         ],
         "type": "object"
       },
@@ -6723,6 +6772,21 @@
         ]
       }
     },
+    "/v1/trust-list": {
+      "get": {
+        "operationId": "getTrustList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The issuers an employer's page trusts offline: keys, types and signed status lists (all SIMULATED; PV-31)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/v1/verify": {
       "post": {
         "operationId": "Oid4vpController_verify",
@@ -6748,6 +6812,30 @@
           }
         ],
         "summary": "Verify a presentation scanned by the verifier's device for one of its requests (QR presentation)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/verify/{credentialId}": {
+      "get": {
+        "operationId": "verifyDiplomaLink",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credentialId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Check a diploma by its verification link: result now, the issuer (SIMULATED) and the claims its holder chose; one 404 for unknown, switched-off and expired links",
         "tags": [
           "wallet"
         ]
@@ -6847,6 +6935,35 @@
         ]
       }
     },
+    "/v1/wallet/diploma-links/{id}:stop": {
+      "post": {
+        "operationId": "stopDiplomaLink",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Switched off"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch off one of your verification links now",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/v1/wallet/diplomas": {
       "get": {
         "operationId": "listMyDiplomas",
@@ -6862,6 +6979,171 @@
           }
         ],
         "summary": "Your diplomas: issuer (SIMULATED), claims, status, and the signed credential you present",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas/{id}/checks": {
+      "get": {
+        "operationId": "listDiplomaChecks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Who checked one of your diplomas and when: link checks (time and result only) and wallet presentations (the registered verifier), PV-30",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas/{id}/links": {
+      "get": {
+        "operationId": "listDiplomaLinks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The verification links of one of your diplomas (never the links themselves: only you saw them, once)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas/{id}:offer": {
+      "post": {
+        "operationId": "offerDiplomaCopy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An offer (OpenID4VCI) of a copy of one of your valid diplomas bound to your wallet's key; same claims, status and expiry",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas/{id}:present": {
+      "post": {
+        "operationId": "presentDiploma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of your valid diplomas with only the claims you choose, for the QR code an employer checks offline (PV-32)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas/{id}:share": {
+      "post": {
+        "operationId": "shareDiploma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Make a verification link for one of your valid diplomas, with the claims it shows; the link is returned once (PV-29)",
         "tags": [
           "wallet"
         ]

@@ -172,6 +172,29 @@ routes:
       client-control: { max_body_size: 16384 }   # 16 KiB
       limit-count: { count: 300, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
     upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
+  # Diploma checks by link (Phase 9 week 7, P9-API3; docs/phase-9/10 §2). An employer has no CIVORA account: the link's
+  # 256-bit token is the only key, and the core answers one 404 for unknown, switched-off and expired links. GET and
+  # HEAD only (the OID4VP answers on POST /v1/verify keep the API route); limited per client address, generous enough
+  # for an employer's office behind one address.
+  - id: diploma-checks
+    uri: /v1/verify/*
+    methods: [GET, HEAD]
+    vars: [["uri", "~~", "^/v1/verify/[A-Za-z0-9_-]{43}$"]]
+    priority: 20
+    plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
+      limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
+  # The trust list for offline checks (Phase 9 week 7, P9-AC2; docs/phase-9/10 §2.4): public by design, the same for
+  # everyone, cached five minutes by the core's own Cache-Control.
+  - id: trust-list
+    uri: /v1/trust-list
+    methods: [GET, HEAD]
+    priority: 20
+    plugins:
+      client-control: { max_body_size: 1048576 }   # 1 MiB
+      limit-count: { count: 60, time_window: 60, key_type: var, key: remote_addr, rejected_code: 429, policy: local }
+    upstream: { type: roundrobin, nodes: { "@CORE@": 1 } }
   - id: api-v1
     uri: /v1/*
     methods: [GET, POST, PUT, PATCH, DELETE]

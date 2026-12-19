@@ -22,14 +22,23 @@
       ]
     },
     {
+      "primitive": "curve",
+      "algorithm": "P-256",
+      "purpose": "Phase 9 week 7: the curve of the issuer keys (ES256) the employer's page imports from the trust list to check a diploma's signature offline (Web Crypto, verify only).",
+      "files": [
+        "packages/offline-verify/src/index.ts"
+      ]
+    },
+    {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency).",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29).",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-page.ts",
         "services/core/src/modules/payments/payments.service.ts",
+        "services/core/src/modules/wallet/diploma-verify.ts",
         "services/core/src/modules/wallet/diplomas.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/bridge.ts",
@@ -41,9 +50,11 @@
     {
       "primitive": "jws",
       "algorithm": "ES256",
-      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline.",
       "files": [
         "apps/web/lib/oidc.ts",
+        "packages/offline-verify/src/index.ts",
+        "services/core/src/modules/wallet/diploma-verify.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts",
@@ -160,12 +171,13 @@
     {
       "primitive": "random",
       "algorithm": "randomBytes",
-      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password; Phase 8 payments: simulated provider references (pay_, evt_, ref_) in the simulated gateway only; Phase 9 week 6: diploma collection codes (100 random bits, shown once).",
+      "purpose": "Session ids, PKCE verifiers, state and nonce, GCM nonces, eID attempt states, Medplum client password; Phase 8 payments: simulated provider references (pay_, evt_, ref_) in the simulated gateway only; Phase 9 week 6: diploma collection codes (100 random bits, shown once); Phase 9 week 7: the 256-bit token of a diploma verification link (shown once to its holder, PV-29).",
       "files": [
         "apps/web/app/auth/callback/route.ts",
         "apps/web/lib/oidc.ts",
         "apps/web/lib/session.ts",
         "services/core/src/modules/integrations/adapters/payment-provider/simulated-card/simulated-card-gateway.ts",
+        "services/core/src/modules/wallet/diploma-verify.ts",
         "services/core/src/modules/wallet/diplomas.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/field-crypto.ts",
@@ -201,6 +213,30 @@
         "services/health-bridge/src/fhir/store.ts",
         "services/health-bridge/src/http.ts",
         "services/health-bridge/src/maintenance.ts"
+      ]
+    },
+    {
+      "primitive": "webcrypto",
+      "algorithm": "digest",
+      "purpose": "Phase 9 week 7: SHA-256 of each disclosure of a diploma presented offline, compared with the digests the issuer signed (RFC 9901), in the employer's browser.",
+      "files": [
+        "packages/offline-verify/src/index.ts"
+      ]
+    },
+    {
+      "primitive": "webcrypto",
+      "algorithm": "importKey",
+      "purpose": "Phase 9 week 7: imports an issuer's public key (JWK, P-256, verify only, not extractable) from the trust list the employer's page kept.",
+      "files": [
+        "packages/offline-verify/src/index.ts"
+      ]
+    },
+    {
+      "primitive": "webcrypto",
+      "algorithm": "verify",
+      "purpose": "Phase 9 week 7: ECDSA P-256 with SHA-256 checks of a diploma's and its status list's signatures, offline in the employer's browser.",
+      "files": [
+        "packages/offline-verify/src/index.ts"
       ]
     }
   ]

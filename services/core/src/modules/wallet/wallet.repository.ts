@@ -419,6 +419,75 @@ export class WalletRepository {
     return x && x.batch_id ? { batchId: x.batch_id, preparedBy: x.prepared_by, issuerSlug: x.issuer_slug } : null;
   }
 
+  // Phase 9 week 7: verification links, the holder's log of checks, key-bound copies, the trust list (docs/phase-9/10).
+
+  async createDiplomaLink(personId: string, diplomaId: string, tokenDigest: Buffer, claims: string[], days: number): Promise<{ outcome: 'created' | 'unknown' | 'not-valid' | 'too-many' | 'bad-claims'; linkId: string | null; expiresAt: Date | null }> {
+    const x = (await this.pool.query('select * from wallet.create_diploma_link($1, $2, $3, $4, $5)', [personId, diplomaId, tokenDigest, claims, days])).rows[0];
+    return { outcome: x.outcome, linkId: x.link_id, expiresAt: x.expires_at };
+  }
+
+  async diplomaLinks(personId: string, diplomaId: string): Promise<DiplomaLinkRow[]> {
+    return (await this.pool.query('select * from wallet.diploma_links($1, $2)', [personId, diplomaId])).rows.map((x) => ({
+      id: x.id, claims: x.claims, createdAt: x.created_at, expiresAt: x.expires_at, stoppedAt: x.stopped_at, checks: Number(x.checks), lastCheck: x.last_check,
+    }));
+  }
+
+  async stopDiplomaLink(personId: string, linkId: string): Promise<boolean> {
+    return (await this.pool.query('select wallet.stop_diploma_link($1, $2) as ok', [personId, linkId])).rows[0].ok === true;
+  }
+
+  async diplomaByLink(tokenDigest: Buffer): Promise<{ linkId: string; diplomaId: string; claims: string[]; credential: string; linkExpiresAt: Date } | null> {
+    const x = (await this.pool.query('select * from wallet.diploma_by_link($1)', [tokenDigest])).rows[0];
+    return x ? { linkId: x.link_id, diplomaId: x.diploma_id, claims: x.claims, credential: x.credential, linkExpiresAt: x.link_expires_at } : null;
+  }
+
+  async recordDiplomaLinkCheck(linkId: string, outcome: DiplomaCheckOutcome): Promise<void> {
+    await this.pool.query('select wallet.record_diploma_link_check($1, $2)', [linkId, outcome]);
+  }
+
+  async recordDiplomaPresentation(statusListId: string, statusIdx: number, verifier: string, outcome: DiplomaCheckOutcome): Promise<boolean> {
+    if (!/^[0-9]{1,18}$/.test(statusListId)) return false;
+    return (await this.pool.query('select wallet.record_diploma_presentation($1, $2, $3, $4) as ok', [statusListId, statusIdx, verifier, outcome])).rows[0].ok === true;
+  }
+
+  async diplomaChecks(personId: string, diplomaId: string, limit: number): Promise<DiplomaCheckRow[]> {
+    return (await this.pool.query('select * from wallet.diploma_checks($1, $2, $3)', [personId, diplomaId, limit])).rows.map((x) => ({
+      at: x.at, channel: x.channel, outcome: x.outcome, linkId: x.link_id, verifier: x.verifier, verifierDisplay: x.verifier_display,
+    }));
+  }
+
+  async createDiplomaOffer(personId: string, diplomaId: string, codeDigest: Buffer, txDigest: Buffer, ttlSeconds: number): Promise<{ offerId: string; expiresAt: Date } | 'unknown' | 'not-valid' | 'too-many'> {
+    try {
+      const x = (await this.pool.query('select * from wallet.create_diploma_offer($1, $2, $3, $4, $5)', [personId, diplomaId, codeDigest, txDigest, ttlSeconds])).rows[0];
+      return { offerId: x.offer_id, expiresAt: x.expires_at };
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === 'P0002') return 'unknown';
+      if (code === '55000') return 'not-valid';
+      if (code === '54000') return 'too-many';
+      throw e;
+    }
+  }
+
+  async issueDiplomaCopy(tokenDigest: Buffer, holderJkt: string): Promise<{ copyId: string; diplomaId: string; claims: Record<string, string>; statusListId: string; statusIdx: number; expiresAt: Date } | 'token' | 'not-valid'> {
+    try {
+      const x = (await this.pool.query('select * from wallet.issue_diploma_copy($1, $2)', [tokenDigest, holderJkt])).rows[0];
+      return { copyId: x.copy_id, diplomaId: x.diploma_id, claims: x.claims, statusListId: String(x.status_list_id), statusIdx: x.status_idx, expiresAt: x.expires_at };
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === '28000') return 'token';
+      if (code === '55000' || code === '22023') return 'not-valid';
+      throw e;
+    }
+  }
+
+  async trustList(): Promise<TrustListIssuerRow[]> {
+    return (await this.pool.query('select * from wallet.trust_list()')).rows.map((x) => ({
+      slug: x.slug, issuerUrl: x.issuer_url, display: x.display, simulated: x.simulated, kid: x.kid, publicJwk: x.public_jwk, vct: x.vct,
+      statusLists: (x.status_lists as (string | number)[]).map(String),
+    }));
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }
@@ -476,4 +545,19 @@ export interface HeldDiploma {
   id: string; issuerSlug: string; issuerDisplay: Record<'ar' | 'fr' | 'en', string>; simulated: boolean; vct: string; claims: Record<string, string>;
   status: 'valid' | 'suspended' | 'revoked'; statusReason: string | null; issuedAt: Date; expiresAt: Date; collectedAt: Date; credential: string;
   statusListId: string; statusIdx: number;
+}
+
+/** Phase 9 week 7: a diploma's verification link, as its holder sees it (never the token). */
+export interface DiplomaLinkRow {
+  id: string; claims: string[]; createdAt: Date; expiresAt: Date; stoppedAt: Date | null; checks: number; lastCheck: Date | null;
+}
+
+export type DiplomaCheckOutcome = 'valid' | 'suspended' | 'revoked' | 'expired';
+
+export interface DiplomaCheckRow {
+  at: Date; channel: 'link' | 'wallet'; outcome: DiplomaCheckOutcome; linkId: string | null; verifier: string | null; verifierDisplay: Record<'ar' | 'fr' | 'en', string> | null;
+}
+
+export interface TrustListIssuerRow {
+  slug: string; issuerUrl: string; display: Record<'ar' | 'fr' | 'en', string>; simulated: boolean; kid: string; publicJwk: Record<string, unknown>; vct: string[]; statusLists: string[];
 }

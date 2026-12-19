@@ -58,6 +58,14 @@ export interface Session {
   diplomaUpload?: { at: number; notice: string; rows?: { row: number; problems: string[] }[]; total?: number; duplicates?: string[]; unknown?: string[]; missing?: string[] };
   /** Phase 9 week 6: the collection codes of the last approval (or replacement), downloaded once as a CSV file, then removed. */
   diplomaCodes?: { batchId: string; at: number; codes: { diploma: string; row: number; diplomaNumber: string; code: string }[] };
+  /**
+   * Phase 9 week 7 (docs/phase-9/10): what the graduate asked for on a diploma's page, shown there once and never in a
+   * URL: a new verification link (its token is shown once, PV-29), the offline QR code's presentation (PV-32), or the
+   * offer of a copy bound to their wallet's key (its QR and six-digit code).
+   */
+  diplomaShare?: { diploma: string; token: string; claims: string[]; expiresAt: string };
+  diplomaQr?: { diploma: string; presentation: string; claims: string[] };
+  diplomaOffer?: { diploma: string; offerUri: string; txCode: string; expiresAt: string };
   /** A change of e-mail address or phone number waiting for the code sent to the new one (doc phase-3/16). */
   contactChange?: { id: string; channel: 'email' | 'phone'; target: string; expiresAt: string };
   /** A credential offer (P4-F1): its QR and six-digit code are shown once on the wallet page, never in a URL. */

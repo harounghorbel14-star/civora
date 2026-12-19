@@ -12,8 +12,10 @@
   },
   "dependencies": {
     "@civora/i18n": "workspace:*",
+    "@civora/offline-verify": "workspace:*",
     "@civora/qr": "workspace:*",
     "jose": "6.2.15",
+    "jsqr": "1.4.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"

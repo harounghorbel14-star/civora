@@ -1,0 +1,22 @@
+{
+  "name": "@civora/offline-verify",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Checks a diploma (SD-JWT VC) offline against a trust list kept beforehand: issuer keys, credential types and signed status lists (Phase 9 week 7, P9-AC2). Web Crypto and Compression Streams only, so the same code runs in the employer's browser and in Node.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"dist/**/*.test.js\""
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "26.6.10"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ]
+}

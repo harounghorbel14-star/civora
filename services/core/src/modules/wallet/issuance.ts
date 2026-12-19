@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { issueCredential, signStatusList, StatusList, supportedFormat, type SupportedFormat } from '@civora/credentials';
 import type { ReceiptClaims } from '../payments/public-api';
 import type { ClaimSource } from './demo-source';
+import { DiplomaError } from './diplomas';
+import { DIPLOMA_CLAIMS, diplomaClaims } from './education';
 import { ProofError, verifyDpop, verifyKeyProof } from './proofs';
 import type { IssuerSigners, WalletConfig } from './wallet.config';
 import type { CredentialTypeRow, IssuerRow, WalletRepository } from './wallet.repository';
@@ -170,6 +172,34 @@ export class Issuance {
     return { credentialOffer, offerUri: `openid-credential-offer://?credential_offer=${encodeURIComponent(JSON.stringify(credentialOffer))}`, txCode: tx, expiresAt: r.expiresAt };
   }
 
+  /**
+   * Phase 9 week 7 (docs/phase-9/10 §4): an offer of a copy of the signed-in graduate's own diploma, bound to the key of
+   * the wallet that takes it (OpenID4VCI, pre-authorised code and transaction code, as P4-API1). The copy has the
+   * diploma's claims, status entry and expiry: suspending or revoking the diploma reaches it.
+   */
+  async createDiplomaOffer(personId: string, diplomaId: string): Promise<{ credentialOffer: Record<string, unknown>; offerUri: string; txCode: string; expiresAt: Date }> {
+    const held = UUID.test(diplomaId) ? (await this.d.repo.diplomasOf(personId)).find((h) => h.id === diplomaId) : undefined;
+    if (!held) throw new DiplomaError(404, 'no-such-diploma', 'no such diploma of yours');
+    if (held.status !== 'valid') throw new DiplomaError(409, 'diploma-not-valid', 'only a valid diploma can be copied to a wallet');
+    const i = await this.issuerOrThrow(held.issuerSlug).catch((e: unknown) => {
+      throw e instanceof OAuthError ? new DiplomaError(409, 'issuer-not-active', 'the university that issued this diploma is not issuing now') : e;
+    });
+    const code = randomBytes(32).toString('base64url');
+    const tx = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const r = await this.d.repo.createDiplomaOffer(personId, diplomaId, digest('pre-auth', code), txDigest(code, tx), this.d.cfg.offerTtlSeconds);
+    if (r === 'unknown') throw new DiplomaError(404, 'no-such-diploma', 'no such diploma of yours');
+    if (r === 'not-valid') throw new DiplomaError(409, 'diploma-not-valid', 'only a valid diploma can be copied to a wallet');
+    if (r === 'too-many') throw new DiplomaError(429, 'too-many-offers', 'at most 5 open offers per person');
+    const configId = configurationId(held.vct);
+    const credentialOffer = {
+      credential_issuer: i.issuerUrl,
+      credential_configuration_ids: [configId],
+      grants: { [PRE_AUTH_GRANT]: { 'pre-authorized_code': code, tx_code: { input_mode: 'numeric', length: 6 } } },
+    };
+    this.d.log({ event: 'wallet.offer.created', issuer: i.slug, configuration: configId, offer: r.offerId, diplomaCopy: true });
+    return { credentialOffer, offerUri: `openid-credential-offer://?credential_offer=${encodeURIComponent(JSON.stringify(credentialOffer))}`, txCode: tx, expiresAt: r.expiresAt };
+  }
+
   /** P4-API2: token endpoint (pre-authorised code grant; DPoP-bound token). */
   async token(form: Record<string, unknown>, dpopProof: string | undefined): Promise<Record<string, unknown>> {
     if (form.grant_type !== PRE_AUTH_GRANT) throw new OAuthError(400, 'unsupported_grant_type', 'only the pre-authorised code grant is supported');
@@ -229,6 +259,7 @@ export class Issuance {
       if (e instanceof ProofError) throw new OAuthError(400, e.code, e.message);
       throw e;
     }
+    if (type.claimSource === 'issuer-batch') return this.diplomaCopy(tokenDigest, holder, type, issuer);
     const claims = await this.claimsOf(type, grant.subjectPersonId, grant.subjectRef);
     if (!claims) throw new OAuthError(400, 'invalid_credential_request', 'the receipt is no longer available');
     const exp = Math.floor(Date.now() / 1000) + type.validityDays * 86400;
@@ -247,6 +278,22 @@ export class Issuance {
       await this.d.repo.revokeIssuedInError(rec.issuedCredentialId).catch(() => undefined);
       throw e;
     }
+  }
+
+  /** The credential step for a diploma copy (week 7): the diploma's own claims, status entry and expiry, bound to the wallet's key. */
+  private async diplomaCopy(tokenDigest: Buffer, holder: Awaited<ReturnType<typeof verifyKeyProof>>, type: CredentialTypeRow, issuer: IssuerRow): Promise<Record<string, unknown>> {
+    const copy = await this.d.repo.issueDiplomaCopy(tokenDigest, holder.jkt);
+    if (copy === 'token') throw new OAuthError(401, 'invalid_token', 'unknown, expired or used access token', true);
+    if (copy === 'not-valid') throw new OAuthError(400, 'invalid_credential_request', 'the diploma is no longer valid, or no longer yours');
+    const claims = diplomaClaims(copy.claims);
+    const issued = await issueCredential(await this.d.signers.forIssuer(issuer), {
+      iss: issuer.issuerUrl, vct: type.vct, holderJwk: holder.jwk, exp: Math.floor(copy.expiresAt.getTime() / 1000),
+      status: { status_list: { idx: copy.statusIdx, uri: this.url(`/v1/status-lists/${copy.statusListId}`) } },
+      claims, selectivelyDisclosable: DIPLOMA_CLAIMS.filter((c) => c in claims), decoys: 2,
+    });
+    // A copy that could not be signed is only a row in wallet.diploma_copy: it shares the diploma's status, nothing to revoke.
+    this.d.log({ event: 'wallet.diploma.copy.issued', issuer: issuer.slug, diploma: copy.diplomaId, copy: copy.copyId });
+    return { credentials: [{ credential: issued.sdJwt }] };
   }
 
   /** P4-API6: the signed status list (statuslist+jwt), cached per list version for the list's ttl. */

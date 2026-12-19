@@ -82,6 +82,8 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--
    (scanners need the contrast), large enough to scan from a screen, with its quiet zone inside the SVG. */
 .qr { margin: 1rem 0; padding: 0; width: min(100%, 18rem); background: #fff; }
 .qr svg { display: block; width: 100%; height: auto; }
+/* Phase 9 week 7: a diploma's offline QR code holds about 1,700 bytes (version 30 or more): shown larger so a phone reads it. */
+.qr-large { width: min(100%, 30rem); }
 .card { border: 1px solid var(--border, #ccc); border-radius: var(--radius); padding: .75rem 1rem; margin-block: .75rem; }
 ul.plain { list-style: none; padding: 0; }
 code.code { font-size: 1.5rem; letter-spacing: .25em; }

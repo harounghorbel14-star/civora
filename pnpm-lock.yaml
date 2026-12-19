@@ -58,12 +58,18 @@ importers:
       '@civora/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@civora/offline-verify':
+        specifier: workspace:*
+        version: link:../../packages/offline-verify
       '@civora/qr':
         specifier: workspace:*
         version: link:../../packages/qr
       jose:
         specifier: 6.2.15
         version: 6.2.15
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       next:
         specifier: 16.4.6
         version: 16.4.6(@opentelemetry/api@1.10.0)(@types/node@26.6.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -149,6 +155,15 @@ importers:
         version: 5.9.3
 
   packages/i18n:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.10
+        version: 26.6.10
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/offline-verify:
     devDependencies:
       '@types/node':
         specifier: 26.6.10
@@ -292,6 +307,9 @@ importers:
       '@civora/holder':
         specifier: workspace:*
         version: link:../../packages/holder
+      '@civora/offline-verify':
+        specifier: workspace:*
+        version: link:../../packages/offline-verify
       '@seriousme/openapi-schema-validator':
         specifier: 2.12.0
         version: 2.12.0

@@ -8,6 +8,20 @@ apisix:
   node_listen: 9080
   enable_server_tokens: false      # "Server: APISIX" without a version
   enable_ipv6: false
+nginx_config:
+  # Phase 9 week 8 (docs/phase-9/10 §6.1, doc phase-9/11): a diploma link's token is the key to the diploma and is in
+  # the path (the core's /v1/verify/{token}, and the web app's /{lang}/verify/{token} should it be routed here), so it
+  # is never written to the access log: the line has the path with the token masked, no query string,
+  # no referrer, no user agent and no upstream URI (APISIX's default line has each of these, the token twice). The
+  # request id finds the core's own records.
+  http_configuration_snippet: |
+    map $uri $civora_logged_path {
+      "~^/v1/verify/[A-Za-z0-9_-]{43}$" "/v1/verify/{token}";
+      "~^/(?<civora_lang>ar|fr|en)/verify/[A-Za-z0-9_-]{43}$" "/$civora_lang/verify/{token}";
+      default $uri;
+    }
+  http:
+    access_log_format: '$remote_addr [$time_iso8601] "$request_method $civora_logged_path" $status $body_bytes_sent $request_time $upstream_status $upstream_response_time "$apisix_request_id"'
 plugins:                           # only what CIVORA uses is loaded (smaller attack surface)
   - client-control
   - request-id

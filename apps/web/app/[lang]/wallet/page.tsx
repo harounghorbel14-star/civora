@@ -79,6 +79,7 @@ export default async function Wallet({ params, searchParams }: { params: Promise
               <p><strong>{d.claims.degree_title}</strong> — {t.t(`wallet.status.${d.status}`)}</p>
               <p>{d.claims.given_name} {d.claims.family_name} · <span dir="ltr">{d.claims.diploma_number}</span></p>
               <p>{t.t('dipl.wallet.issuer', { issuer: d.issuer.name[lang] ?? d.issuer.name.en ?? d.issuer.id, date: date(d.issuedAt) })}{d.issuer.simulated ? ` ${t.t('dipl.wallet.simulated')}` : ''}</p>
+              <p><a href={`/${lang}/wallet/diplomas/${d.id}`} data-testid={`diploma-open-${d.id}`}>{t.t('dipl.wallet.open')}</a></p>
             </li>
           ))}
         </ul>

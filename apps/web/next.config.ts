@@ -23,6 +23,15 @@ const nextConfig: NextConfig = {
         { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
       ],
+    }, {
+      // Phase 9 week 7: a diploma's verification link (the token is in the path; docs/phase-9/10). It has no form, so
+      // no referrer at all; never stored by a cache or listed by a search engine.
+      source: '/:lang(ar|fr|en)/verify/:token',
+      headers: [
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+        { key: 'Cache-Control', value: 'no-store' },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      ],
     }];
   },
 };
