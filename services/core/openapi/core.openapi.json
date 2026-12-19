@@ -155,6 +155,23 @@
         ],
         "type": "object"
       },
+      "BatchDto": {
+        "properties": {
+          "rows": {
+            "description": "One row per diploma (PROPOSED claims, PV-23; at most 2,000 rows, PV-22)",
+            "items": {
+              "$ref": "#/components/schemas/DiplomaRowDto"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
       "BookDto": {
         "properties": {
           "caseId": {
@@ -607,6 +624,19 @@
         "required": [
           "phoneEnding",
           "expiresAt"
+        ],
+        "type": "object"
+      },
+      "CollectDto": {
+        "properties": {
+          "code": {
+            "description": "The collection code the university gave the graduate (20 letters and digits; spaces and hyphens ignored)",
+            "example": "K7Q2M-9XH4T-B3N8P-W5R1D",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -1127,6 +1157,63 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DiplomaRowDto": {
+        "properties": {
+          "award_date": {
+            "format": "date",
+            "type": "string"
+          },
+          "birth_date": {
+            "format": "date",
+            "type": "string"
+          },
+          "degree_level": {
+            "enum": [
+              "licence",
+              "master",
+              "ingenieur",
+              "doctorat"
+            ],
+            "type": "string"
+          },
+          "degree_title": {
+            "type": "string"
+          },
+          "diploma_number": {
+            "pattern": "^[A-Z0-9][A-Z0-9/-]{3,39}$",
+            "type": "string"
+          },
+          "family_name": {
+            "type": "string"
+          },
+          "field_of_study": {
+            "type": "string"
+          },
+          "given_name": {
+            "type": "string"
+          },
+          "honours": {
+            "enum": [
+              "passable",
+              "assez-bien",
+              "bien",
+              "tres-bien"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "given_name",
+          "family_name",
+          "birth_date",
+          "degree_level",
+          "degree_title",
+          "field_of_study",
+          "award_date",
+          "diploma_number"
+        ],
         "type": "object"
       },
       "DocumentUploadDto": {
@@ -2337,6 +2424,23 @@
         ],
         "type": "object"
       },
+      "RejectDto": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "errors-in-rows",
+              "not-ours",
+              "sent-twice",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "RequestDto": {
         "properties": {
           "claims": {
@@ -2593,6 +2697,25 @@
         },
         "required": [
           "reference"
+        ],
+        "type": "object"
+      },
+      "StatusDto": {
+        "properties": {
+          "reason": {
+            "description": "suspend: under-review; reinstate: review-cleared; revoke: issued-in-error, data-changed or fraud",
+            "enum": [
+              "under-review",
+              "review-cleared",
+              "issued-in-error",
+              "data-changed",
+              "fraud"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -4232,6 +4355,102 @@
         "summary": "Complete a link attempt with the code and state the eID returned",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/v1/issuers": {
+      "get": {
+        "operationId": "listEducationIssuers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The cell's education issuers (SIMULATED only): keys, ceremony facts, credential types, PROPOSED issuance rules",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/issuers/{id}": {
+      "get": {
+        "operationId": "getEducationIssuer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One education issuer by its slug",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/issuers/{id}/credentials:batch": {
+      "post": {
+        "operationId": "sendDiplomaBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "16 to 64 letters, digits, - or _: the same key with the same rows is the same batch (200); with other rows, 409",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same batch, already sent with this key"
+          },
+          "201": {
+            "description": "Batch kept, waiting for approval"
+          },
+          "409": {
+            "description": "This key was used for other rows"
+          },
+          "422": {
+            "description": "Rows with problems, too many rows, or diploma numbers sent twice or already issued: nothing kept"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a batch of diplomas (diploma-officer of the issuer's institution): checked, kept for a second person's approval, not signed",
+        "tags": [
+          "wallet"
         ]
       }
     },
@@ -6628,6 +6847,56 @@
         ]
       }
     },
+    "/v1/wallet/diplomas": {
+      "get": {
+        "operationId": "listMyDiplomas",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your diplomas: issuer (SIMULATED), claims, status, and the signed credential you present",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/wallet/diplomas:collect": {
+      "post": {
+        "operationId": "collectDiploma",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Collect a diploma with the code your university gave you (10 wrong codes a day at most, PV-27)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/v1/wallet/issued": {
       "get": {
         "operationId": "HolderRevocationController_list",
@@ -6984,6 +7253,333 @@
         "summary": "Figures of the caller's offices over the last days: open cases by state, received, closed, processing time, deadlines met, reason codes; the work per officer for supervisors (P6-F9, P6-D6; Cedar WD1, WD2)",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/v1/workspace/issuer": {
+      "get": {
+        "operationId": "getMyEducationIssuer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The education issuer of your institution, and what you may do for it (staff with diploma-officer or diploma-approver)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/batches": {
+      "get": {
+        "operationId": "listDiplomaBatches",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Your institution's diploma batches, newest first (diploma-officer or diploma-approver)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/batches/{id}": {
+      "get": {
+        "operationId": "getDiplomaBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One batch with its diplomas: claims as sent, status, collected or not (your institution's staff)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/batches/{id}:approve": {
+      "post": {
+        "operationId": "approveDiplomaBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collection codes, once: one per diploma signed now (give each to its graduate; only their digest is kept)"
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a batch another member of staff sent (diploma-approver; never your own, PV-21): every diploma is signed; the collection codes are returned once",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/batches/{id}:new-collection-codes": {
+      "post": {
+        "operationId": "replaceDiplomaBatchCodes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collection codes, once: one per diploma signed now (give each to its graduate; only their digest is kept)"
+          },
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "New collection codes for the batch's diplomas not yet collected (the codes were lost); decided as approval is",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/batches/{id}:reject": {
+      "post": {
+        "operationId": "rejectDiplomaBatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a batch another member of staff sent (diploma-approver): its rows are deleted",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/diplomas/{id}:new-collection-code": {
+      "post": {
+        "operationId": "replaceDiplomaCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A new collection code for one diploma not yet collected; decided as approval of its batch is",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/diplomas/{id}:reinstate": {
+      "post": {
+        "operationId": "reinstateDiploma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reinstate a suspended diploma (diploma-approver; reason review-cleared)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/diplomas/{id}:revoke": {
+      "post": {
+        "operationId": "revokeDiploma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a diploma (diploma-approver; issued-in-error, data-changed or fraud); final",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/v1/workspace/issuer/diplomas/{id}:suspend": {
+      "post": {
+        "operationId": "suspendDiploma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "No valid access token, or no recent sign-in (WWW-Authenticate: error=\"insufficient_user_authentication\", max_age)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suspend a diploma for a review (diploma-approver; reason under-review)",
+        "tags": [
+          "wallet"
         ]
       }
     },

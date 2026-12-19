@@ -102,3 +102,19 @@ export async function submitScanned(form: FormData): Promise<void> {
   if (r.status === 200 && outcomeOf(r.body)) store().update(s.id, { verifierOutcome: { id, body: r.body } });
   redirect(`/${lang}/verifier/requests/${id}`);
 }
+
+/**
+ * Phase 9 week 6 (PV-26, PV-27; docs/phase-9/09): the signed-in graduate collects a diploma with the code their
+ * university gave them. The code goes to the core in the body only; the core counts wrong codes (10 a day).
+ */
+export async function collectDiploma(form: FormData): Promise<void> {
+  const lang = langOf(form);
+  const s = await signedIn(lang, 'wallet');
+  if (config().appMode !== 'citizen') redirect(`/${lang}`);
+  const code = str(form, 'code').slice(0, 40);
+  const r = await core(s, '/v1/wallet/diplomas:collect', `/${lang}/wallet`, { method: 'POST', body: { code } });
+  const outcome = r.status === 200 && r.body && typeof (r.body as { outcome?: unknown }).outcome === 'string' ? (r.body as { outcome: string }).outcome : null;
+  const notice = outcome === 'collected' ? 'diplomaCollected' : outcome === 'already-yours' ? 'diplomaAlreadyYours'
+    : r.status === 400 || r.status === 404 ? 'diplomaWrongCode' : r.status === 429 ? 'diplomaTooManyCodes' : 'diplomaUnavailable';
+  redirect(`/${lang}/wallet?notice=${notice}#diplomas`);
+}

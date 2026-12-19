@@ -51,6 +51,13 @@ export interface Session {
   minorMandate?: { mandateId: string; basis: string; scopes: string[]; endsOn: string; sms: boolean; email: boolean; others: number };
   /** Phase 9 week 4: the last revocation at the counter, for the next page only. */
   counterRevocation?: { revoked: string[]; sms: boolean; email: boolean };
+  /**
+   * Phase 9 week 6: a diploma file the page or the core refused (the rows and fixed problems the core listed, or the
+   * columns that do not fit), shown once on the sending page (`at`, epoch ms). Never in a URL.
+   */
+  diplomaUpload?: { at: number; notice: string; rows?: { row: number; problems: string[] }[]; total?: number; duplicates?: string[]; unknown?: string[]; missing?: string[] };
+  /** Phase 9 week 6: the collection codes of the last approval (or replacement), downloaded once as a CSV file, then removed. */
+  diplomaCodes?: { batchId: string; at: number; codes: { diploma: string; row: number; diplomaNumber: string; code: string }[] };
   /** A change of e-mail address or phone number waiting for the code sent to the new one (doc phase-3/16). */
   contactChange?: { id: string; channel: 'email' | 'phone'; target: string; expiresAt: string };
   /** A credential offer (P4-F1): its QR and six-digit code are shown once on the wallet page, never in a URL. */

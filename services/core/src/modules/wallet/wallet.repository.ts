@@ -1,5 +1,6 @@
 import type { JWK } from 'jose';
 import type { Pool, PoolClient } from 'pg';
+import type { IssuerProfileRow } from './education';
 
 export interface IssuerRow {
   id: string;
@@ -23,7 +24,8 @@ export interface CredentialTypeRow {
   validityDays: number;
   renewalServiceSlug: string | null;
   /** Where the claims come from (Phase 8 week 4): the demo source, or one receipt of the payments module. */
-  claimSource: 'demo' | 'payment-receipt';
+  /** Phase 9 week 5: 'issuer-batch', the issuer's own batch (a diploma); never offered on a person's request. */
+  claimSource: 'demo' | 'payment-receipt' | 'issuer-batch';
 }
 
 export interface VerifierRow {
@@ -116,6 +118,23 @@ export class WalletRepository {
   async issuerById(id: string): Promise<IssuerRow | null> {
     const r = await this.pool.query('select * from wallet.issuer where id = $1', [id]);
     return r.rows[0] ? issuer(r.rows[0]) : null;
+  }
+
+  /** Phase 9 week 5 (P9-DB2): education issuers with their profile and types (published data), one or all. */
+  async educationIssuers(where: { slug?: string; tenantId?: string } = {}): Promise<IssuerProfileRow[]> {
+    const r = await this.pool.query(
+      `select i.id, i.slug, i.issuer_url, i.display, i.status, i.kid, i.public_jwk, p.tenant_id, p.simulated, p.accreditation_ref, p.ceremony_at,
+              p.ceremony_witnesses, p.key_thumbprint, p.batch_approval, p.max_batch_rows,
+              coalesce((select jsonb_agg(jsonb_build_object('vct', t.vct, 'display', t.display, 'claims', t.claims, 'validityDays', t.validity_days) order by t.vct)
+                          from wallet.credential_type t where t.issuer_id = i.id), '[]'::jsonb) as types
+         from wallet.issuer i join wallet.issuer_profile p on p.issuer_id = i.id
+        where i.kind = 'education' and ($1::text is null or i.slug = $1) and ($2::uuid is null or p.tenant_id = $2)
+        order by i.slug`, [where.slug ?? null, where.tenantId ?? null]);
+    return r.rows.map((x) => ({
+      issuerId: x.id, slug: x.slug, issuerUrl: x.issuer_url, display: x.display, status: x.status, kid: x.kid, publicJwk: x.public_jwk as JWK,
+      tenantId: x.tenant_id, simulated: x.simulated, accreditationRef: x.accreditation_ref, ceremonyAt: x.ceremony_at, ceremonyWitnesses: x.ceremony_witnesses,
+      keyThumbprint: x.key_thumbprint, batchApproval: x.batch_approval, maxBatchRows: x.max_batch_rows, types: x.types,
+    }));
   }
 
   async typesOf(issuerId: string): Promise<CredentialTypeRow[]> {
@@ -328,6 +347,78 @@ export class WalletRepository {
     return (await this.pool.query('select wallet.mark_reminded($1, $2) as ok', [entryId, threshold])).rows[0].ok === true;
   }
 
+  // Phase 9 week 6: diploma batches of an education issuer (docs/phase-9/09). Every check of institution, second
+  // person and state is made again by the wallet schema's functions.
+
+  async prepareDiplomaBatch(slug: string, tenantId: string, actor: string, key: string, digest: Buffer, rows: Record<string, string>[]):
+    Promise<{ batchId: string | null; outcome: 'created' | 'same' | 'conflict' | 'duplicate'; duplicates: string[] }> {
+    const r = (await this.pool.query('select * from wallet.prepare_diploma_batch($1, $2, $3, $4, $5, $6)', [slug, tenantId, actor, key, digest, JSON.stringify(rows)])).rows[0];
+    return { batchId: r.batch_id, outcome: r.outcome, duplicates: r.duplicates ?? [] };
+  }
+
+  async approveDiplomaBatch(batchId: string, tenantId: string, actor: string): Promise<DiplomaToSign[]> {
+    const r = await this.pool.query('select * from wallet.approve_diploma_batch($1, $2, $3)', [batchId, tenantId, actor]);
+    return r.rows.map((x) => ({ diplomaId: x.diploma_id, rowNo: x.row_no, diplomaNumber: x.diploma_number, claims: x.claims, statusListId: String(x.status_list_id), statusIdx: x.status_idx, expiresAt: x.expires_at }));
+  }
+
+  async storeSignedDiplomas(batchId: string, actor: string, items: { id: string; credential: string; collectionDigest: Buffer }[]): Promise<number> {
+    const json = JSON.stringify(items.map((i) => ({ id: i.id, credential: i.credential, collection_digest: i.collectionDigest.toString('hex') })));
+    return (await this.pool.query('select wallet.store_signed_diplomas($1, $2, $3) as n', [batchId, actor, json])).rows[0].n;
+  }
+
+  async rejectDiplomaBatch(batchId: string, tenantId: string, actor: string, reason: string): Promise<void> {
+    await this.pool.query('select wallet.reject_diploma_batch($1, $2, $3, $4)', [batchId, tenantId, actor, reason]);
+  }
+
+  async setDiplomaStatus(diplomaId: string, tenantId: string, status: 'valid' | 'suspended' | 'revoked', reason: string, actor: string): Promise<'done' | 'unknown' | 'conflict' | 'invalid'> {
+    try {
+      await this.pool.query('select wallet.set_diploma_status($1, $2, $3, $4, $5)', [diplomaId, tenantId, status, reason, actor]);
+      return 'done';
+    } catch (e) {
+      return statusError(e);
+    }
+  }
+
+  async newCollectionCodes(tenantId: string, actor: string, items: { id: string; digest: Buffer }[]): Promise<{ diplomaId: string; outcome: 'done' | 'unknown' | 'collected' }[]> {
+    const json = JSON.stringify(items.map((i) => ({ id: i.id, collection_digest: i.digest.toString('hex') })));
+    return (await this.pool.query('select * from wallet.new_collection_codes($1, $2, $3)', [tenantId, actor, json])).rows.map((x) => ({ diplomaId: x.diploma_id, outcome: x.outcome }));
+  }
+
+  async collectDiploma(personId: string, digest: Buffer): Promise<{ outcome: 'collected' | 'already-yours' | 'unknown' | 'locked'; diplomaId: string | null }> {
+    const r = (await this.pool.query('select * from wallet.collect_diploma($1, $2)', [personId, digest])).rows[0];
+    return { outcome: r.outcome, diplomaId: r.diploma_id };
+  }
+
+  async diplomasOf(personId: string): Promise<HeldDiploma[]> {
+    return (await this.pool.query('select * from wallet.diplomas_of($1)', [personId])).rows.map((x) => ({
+      id: x.id, issuerSlug: x.issuer_slug, issuerDisplay: x.issuer_display, simulated: x.simulated, vct: x.vct, claims: x.claims, status: x.status, statusReason: x.status_reason,
+      issuedAt: x.issued_at, expiresAt: x.expires_at, collectedAt: x.collected_at, credential: x.credential, statusListId: String(x.status_list_id), statusIdx: x.status_idx,
+    }));
+  }
+
+  async diplomaBatches(slug: string, tenantId: string, limit: number): Promise<DiplomaBatchRow[]> {
+    return (await this.pool.query('select * from wallet.diploma_batches($1, $2, $3)', [slug, tenantId, limit])).rows.map((x) => ({
+      ...batchRow(x), issued: x.issued, collected: x.collected, revoked: x.revoked,
+    }));
+  }
+
+  async diplomaBatch(batchId: string, tenantId: string): Promise<DiplomaBatchRow | null> {
+    const x = (await this.pool.query('select * from wallet.diploma_batch_one($1, $2)', [batchId, tenantId])).rows[0];
+    return x ? batchRow(x) : null;
+  }
+
+  async diplomaBatchRows(batchId: string, tenantId: string): Promise<BatchDiplomaRow[]> {
+    return (await this.pool.query('select * from wallet.diploma_batch_rows($1, $2)', [batchId, tenantId])).rows.map((x) => ({
+      id: x.id, rowNo: x.row_no, diplomaNumber: x.diploma_number, claims: x.claims, status: x.status, statusReason: x.status_reason,
+      issuedAt: x.issued_at, expiresAt: x.expires_at, collected: x.collected,
+    }));
+  }
+
+  async diplomaBatchOf(diplomaId: string, tenantId: string): Promise<{ batchId: string; preparedBy: string; issuerSlug: string } | null> {
+    const x = (await this.pool.query('select * from wallet.diploma_batch_of($1, $2)', [diplomaId, tenantId])).rows[0];
+    return x && x.batch_id ? { batchId: x.batch_id, preparedBy: x.prepared_by, issuerSlug: x.issuer_slug } : null;
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }
@@ -349,4 +440,40 @@ function statusError(e: unknown): 'unknown' | 'conflict' | 'invalid' {
   if (code === '55000') return 'conflict';
   if (code === '22023' || code === '22P02') return 'invalid';
   throw e;
+}
+
+/** Phase 9 week 6: a diploma batch as the university's staff see it. */
+export interface DiplomaBatchRow {
+  id: string;
+  status: 'prepared' | 'approved' | 'issued' | 'rejected';
+  rowCount: number;
+  preparedBy: string;
+  preparedAt: Date;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  issuedAt: Date | null;
+  rejectReason: string | null;
+  issued?: number;
+  collected?: number;
+  revoked?: number;
+}
+
+const batchRow = (x: Record<string, any>): DiplomaBatchRow => ({
+  id: x.id, status: x.status, rowCount: x.row_count, preparedBy: x.prepared_by, preparedAt: x.prepared_at, decidedBy: x.decided_by, decidedAt: x.decided_at,
+  issuedAt: x.issued_at, rejectReason: x.reject_reason,
+});
+
+export interface BatchDiplomaRow {
+  id: string; rowNo: number; diplomaNumber: string; claims: Record<string, string>; status: string; statusReason: string | null;
+  issuedAt: Date | null; expiresAt: Date | null; collected: boolean;
+}
+
+export interface DiplomaToSign {
+  diplomaId: string; rowNo: number; diplomaNumber: string; claims: Record<string, string>; statusListId: string; statusIdx: number; expiresAt: Date;
+}
+
+export interface HeldDiploma {
+  id: string; issuerSlug: string; issuerDisplay: Record<'ar' | 'fr' | 'en', string>; simulated: boolean; vct: string; claims: Record<string, string>;
+  status: 'valid' | 'suspended' | 'revoked'; statusReason: string | null; issuedAt: Date; expiresAt: Date; collectedAt: Date; credential: string;
+  statusListId: string; statusIdx: number;
 }

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8) |
+| Date | 17 December 2026; week 3's requests added on 18 December 2026 (§1.7, §2.5, §2.6); week 4's the same day (§1.8, §2.7, §2.8); week 5's the same day (§1.10, §2.10); week 6's the same day (§1.11, §2.11) |
 | State | **Drafts, not sent.** The founder sends them and chooses the reviewers. No answer has been received; nothing in the code or the records may be described as reviewed until the reviewer's written answer is recorded in [03](03-registers-and-acceptance-record.md) §4 |
 | Data | Everything described here runs on synthetic data and a SIMULATED fund. No real person's data has been processed |
 | Why now | The founder asked for legal review of the retention and anti-abuse requirements, and native-speaker review of the Arabic and French texts, while Phase 9 is built (17 December 2026) |
@@ -121,7 +121,59 @@ We ask:
 6. Revocation at a counter (PV-20): the principal shows their identity document; one mandate or all; the principal is
    told at once by SMS and e-mail. Is that a valid way to revoke? Must the principal sign anything?
 
-### 1.9 What we ask back
+### 1.10 Week 5: a university as an issuer of diplomas (Q9-2, Q9-3, Q9-6; PV-21 to PV-24)
+
+Week 5 adds a SIMULATED university to the wallet as an issuer of diplomas ([08](08-education-issuer.md)). Its signing
+key is made at a witnessed key ceremony, as for Phase 4's demo issuers, and its key is published with the ceremony's
+date and number of witnesses. The database refuses any accreditation reference and any issuer that is not marked
+SIMULATED until these questions are answered. A diploma carries nine claims (§4 of [08](08-education-issuer.md)), each
+of which the holder may show or withhold, and is valid ten years. A diploma is issued only from a batch prepared by one
+member of the university's staff and approved by another (week 6); a person cannot ask for one. No real university,
+student or diploma is involved. We ask:
+
+1. What legal value may a diploma issued as a verifiable credential have in Tunisia, beside the paper diploma? Which
+   texts govern the form of a university diploma, and must anything else appear on it (for example the decree of
+   accreditation, the signatory's function, the year of the session)? (PV-23)
+2. Who accredits a private university to award national diplomas, and who should keep the list of issuers that an
+   employer is told to trust (Q9-2)? May CIVORA keep that list, and on what basis?
+3. Inside a university, who may issue and who may revoke a diploma (Q9-3)? Is a second person's approval of each batch
+   (PV-21) right, and should revocation need two people as well?
+4. Should a diploma expire (PV-24: ten years), or must it stay verifiable for life? If for life, what must CIVORA keep,
+   and for how long, after a university leaves the platform or closes (Q9-6)?
+5. The diploma carries the holder's names and date of birth. Is that the minimum, given that the holder may withhold
+   any claim when showing it? Should it carry a national identity number? (Week 5 refuses one.)
+6. Revocation of a diploma: on which grounds (fraud, an error in the diploma, a court decision), and must the holder be
+   told, heard first, or able to appeal?
+
+### 1.11 Week 6: diplomas issued in bulk, collection codes, revocation (Q9-2, Q9-3, Q9-6; PV-25 to PV-28)
+
+Week 6 lets the SIMULATED university issue diplomas in bulk ([09](09-diploma-batches.md)). One member of staff sends a
+file of up to 2,000 diplomas. Another approves it with a fresh sign-in, and each diploma is then signed with the
+university's key. The approver receives, once, one collection code per diploma (100 random bits); CIVORA keeps only a
+digest of each code. The graduate signs in and enters the code, and the diploma is in their wallet. The university's
+staff can suspend, reinstate or revoke a diploma, with a reason, and a verifier sees the change in the signed status
+list. No real university, graduate or diploma is involved. We ask:
+
+1. **What is kept, and for how long (Q9-6).** CIVORA keeps each diploma's claims (names, date of birth, degree, number,
+   honours) beside the signed diploma, so the university's staff see what they sent and the graduate's wallet lists
+   it. It also keeps an append-only log of who sent, approved, revoked and collected each diploma, and the digest of
+   each code. How long may each be kept: after collection, after a revocation, after the university leaves the
+   platform? Must the claims be removed once the graduate holds the signed diploma?
+2. **A rejected file.** When a file is rejected, its diplomas are deleted; only the count, the decision, the reason and
+   who decided are kept. Is that enough as a record, or must the rows be kept for a time?
+3. **Collection codes (PV-26).** The approving member of staff receives every code of the file and gives them to the
+   graduates. Is it acceptable that one person holds all the codes, or must each graduate receive theirs by another
+   route (which needs their contact details)? May the university send codes by e-mail or SMS?
+4. **Wrong codes (PV-27).** After 10 wrong codes in 24 hours, a person cannot collect a diploma for a day. Failures are
+   kept 24 hours per person. Is this proportionate? Must the person be told why?
+5. **A diploma not bound to a key (PV-25).** A diploma is signed before the graduate has a wallet, so it is not bound
+   to the graduate's key: whoever holds the file can show it. Week 7 plans a copy bound to a key. Is an unbound
+   diploma acceptable while a paper diploma exists, and should a verifier be told which kind it was shown?
+6. **Reasons (PV-28).** Suspension: under review. Reinstatement: review cleared. Revocation: issued in error, data
+   changed, fraud; final. Are these the right grounds (see also §1.10 question 6)? May "fraud" be recorded without a
+   decision of a court or the university's council?
+
+### 1.12 What we ask back
 
 A written answer per question, naming the provisions relied on, which we will record word for word in
 [03](03-registers-and-acceptance-record.md) §4 and act on. Until then, every value above stays PROPOSED and no real
@@ -250,7 +302,142 @@ with your identity document" (`counter-mandate.ts`).
 | Principal, revocation e-mail | On {date}, at a counter and after your identity document was checked, {count} mandate(s) you gave were revoked (numbers: {ids}). No one can act for you under them any more. … | French plural forms «mandat(s) … révoqué(s)»: acceptable, or write singular and plural texts? |
 | Week 3 principal e-mail (changed) | … You can revoke the mandate at any time in the app (Mandates) or at a counter with your identity document. … | — |
 
-### 2.9 What we ask back
+### 2.10 Texts added in week 5: the diploma (synthetic)
+
+The diploma credential type's name, in the migration `1768089600000_wallet-education-issuer.sql`
+(`wallet.register_diploma_type`); it is shown in the wallet and in the issuer's published profile. The levels and
+honours are codes in week 5 (`wallet/education.ts`); weeks 6 and 7 show them to people, so we ask now which words to use.
+"(synthetic)" marks every Phase 9 test document; week 2 used «اصطناعية» for it.
+
+| Text | Arabic (draft) | French (draft) | English (source) | Question for the reviewer |
+|---|---|---|---|---|
+| The diploma type | شهادة جامعية (اصطناعية) | Diplôme universitaire (synthétique) | University diploma (synthetic) | «شهادة جامعية»: the usual name? Is «اصطناعية» understood as "for testing, not real"? |
+| Level `licence` | الإجازة | Licence | Bachelor's degree (licence) | The names used on Tunisian diplomas? |
+| Level `master` | الماجستير | Mastère | Master's degree (mastère) | «Mastère» or «Master»? «الماجستير» or «الماستر»? |
+| Level `ingenieur` | شهادة مهندس | Diplôme national d'ingénieur | Engineering degree | — |
+| Level `doctorat` | الدكتوراه | Doctorat | Doctorate | — |
+| Honours `passable`, `assez-bien`, `bien`, `tres-bien` | مقبول، قريب من الحسن، حسن، حسن جدّا | Passable, Assez bien, Bien, Très bien | Pass, Fairly good, Good, Very good | The words printed on Tunisian diplomas, in each language? |
+
+### 2.11 Texts added in week 6: the issuer portal and the diplomas in the wallet
+
+The university staff's pages in the Workspace (the issuer, the files of diplomas sent, one file with its diplomas,
+sending a file), the "Diplomas" section of the citizen's wallet, and their notices, in
+`apps/web/lib/messages-diplomas.ts` ([09](09-diploma-batches.md)). `{name}`, `{rows}`, `{max}` and the other words in
+braces are filled in by the app and stay as they are. The levels' and honours' words are asked about in §2.10. Every
+text is a draft by the engineering team. A university office's own words are what we want: the staff who send and
+approve the files are its readers, and graduates read the wallet's texts.
+
+| Key | Arabic (draft) | French (draft) | English (source) | Question for the reviewer |
+|---|---|---|---|---|
+| `nav.issuer` | الشهادات | Diplômes | Diplomas | — |
+| `dipl.title` | شهادات جامعتكم | Diplômes de votre université | Diplomas of your university | — |
+| `dipl.simulated` | جامعة محاكاة: الشهادات اصطناعية ولا تثبت شيئا عن شخص حقيقي. | Université simulée : les diplômes sont synthétiques et ne prouvent rien sur une personne réelle. | Simulated university: the diplomas are synthetic and prove nothing about a real person. | Is it clear that nothing here is a real diploma? |
+| `dipl.notAllowed` | هذه الصفحة مخصّصة لموظفي جامعة تُصدر الشهادات (أعوان الشهادات والمصادقون عليها). | Cette page est réservée au personnel d’une université qui délivre des diplômes (agents et approbateurs des diplômes). | This page is for the staff of a university that issues diplomas (diploma officers and approvers). | — |
+| `dipl.issuer` | الجهة المُصدِرة: {name} | Émetteur : {name} | Issuer: {name} | — |
+| `dipl.intro` | يرسل عون الشهادات ملفا بالشهادات. ثم يتثبّت منه موظف آخر ويصادق عليه: عندها فقط تُوقَّع كل شهادة بمفتاح الجامعة ويُنشأ رمز استلام لكل متخرّج. | Un agent des diplômes envoie un fichier de diplômes. Un autre membre du personnel le vérifie et l’approuve : c’est seulement alors que chaque diplôme est signé avec la clé de l’université et qu’un code de retrait est créé pour chaque diplômé. | A diploma officer sends a file of diplomas. Another member of staff checks and approves it: only then is each diploma signed with the university’s key, and a collection code made for each graduate. | — |
+| `dipl.may.prepare` | يمكنكم إرسال ملفات الشهادات. | Vous pouvez envoyer des fichiers de diplômes. | You may send files of diplomas. | — |
+| `dipl.may.approve` | يمكنكم المصادقة على ملف أرسله موظف آخر أو رفضه (لا ملفكم أبدا). | Vous pouvez approuver ou rejeter un fichier envoyé par un autre membre du personnel (jamais le vôtre). | You may approve or reject a file another member of staff sent (never your own). | — |
+| `dipl.may.revoke` | يمكنكم تعليق شهادة أو إعادة تفعيلها أو إلغاؤها. | Vous pouvez suspendre, rétablir ou révoquer un diplôme. | You may suspend, reinstate or revoke a diploma. | — |
+| `dipl.new.link` | إرسال ملف شهادات | Envoyer un fichier de diplômes | Send a file of diplomas | — |
+| `dipl.list.title` | الملفات المرسلة | Fichiers envoyés | Files sent | A batch of diplomas is called a "file" (ملف / fichier) throughout. Is it better said as «دفعة» / «lot» than «ملف» / «fichier» for a university office? |
+| `dipl.list.empty` | لم يُرسل أي ملف بعد. | Aucun fichier n’a encore été envoyé. | No file has been sent yet. | — |
+| `dipl.list.caption` | ملفات الشهادات، الأحدث أولا | Fichiers de diplômes, du plus récent au plus ancien | Files of diplomas, newest first | — |
+| `dipl.col.sent` | تاريخ الإرسال | Envoyé le | Sent | — |
+| `dipl.col.status` | الحالة | État | Status | — |
+| `dipl.col.rows` | الشهادات | Diplômes | Diplomas | — |
+| `dipl.col.collected` | المستلَمة / الصادرة | Retirés / délivrés | Collected / issued | — |
+| `dipl.col.revoked` | الملغاة | Révoqués | Revoked | — |
+| `dipl.col.open` | الملف | Fichier | File | — |
+| `dipl.batch.prepared` | في انتظار المصادقة | En attente d’approbation | Waiting for approval | — |
+| `dipl.batch.approved` | التوقيع جارٍ | Signature en cours | Being signed | — |
+| `dipl.batch.issued` | صادر | Délivré | Issued | — |
+| `dipl.batch.rejected` | مرفوض | Rejeté | Rejected | — |
+| `dipl.open` | فتح الملف ({rows} شهادة) | Ouvrir le fichier ({rows} diplômes) | Open the file ({rows} diplomas) | — |
+| `dipl.back` | العودة إلى الشهادات | Retour aux diplômes | Back to the diplomas | — |
+| `dipl.new.title` | إرسال ملف شهادات | Envoyer un fichier de diplômes | Send a file of diplomas | — |
+| `dipl.new.notAllowed` | إرسال الملفات مخصّص لأعوان الشهادات بالجامعة. | L’envoi d’un fichier est réservé aux agents des diplômes de l’université. | Sending a file is for the university’s diploma officers. | — |
+| `dipl.new.intro` | ملف CSV، سطر لكل شهادة، {max} سطرا على الأكثر. يُفحص كل سطر؛ وإن كان في أحدها خلل لا يُحفظ شيء وتُعرض الأخطاء هنا. | Un fichier CSV, une ligne par diplôme, {max} lignes au plus. Chaque ligne est vérifiée ; si l’une pose problème, rien n’est conservé et les problèmes sont listés ici. | A CSV file, one line per diploma, at most {max} lines. Every line is checked; if one has a problem, nothing is kept and the problems are listed here. | — |
+| `dipl.new.columns` | أعمدة الملف | Les colonnes du fichier | The columns of the file | — |
+| `dipl.new.optional` | اختياري | facultative | optional | — |
+| `dipl.new.template` | تنزيل النموذج | Télécharger le modèle | Download the template | — |
+| `dipl.new.file` | الملف (CSV) | Fichier (CSV) | File (CSV) | — |
+| `dipl.new.hint` | إعادة إرسال الملف نفسه من هذه الصفحة لا تُنشئ دفعة ثانية. | Renvoyer le même fichier depuis cette page ne crée pas un second lot. | Sending the same file again from this page does not make a second batch. | — |
+| `dipl.new.submit` | إرسال للمصادقة | Envoyer pour approbation | Send for approval | — |
+| `dipl.problems.count` | {total} سطرا لا يمكن توقيعها. لم يُحفظ شيء: صحّحوا الملف وأعيدوا إرساله. | {total} lignes ne peuvent pas être signées. Rien n’a été conservé : corrigez le fichier et renvoyez-le. | {total} lines cannot be signed. Nothing was kept: correct the file and send it again. | — |
+| `dipl.problems.row` | السطر {row}: | Ligne {row} : | Line {row}: | — |
+| `dipl.problems.more` | تُعرض أول {shown} أسطر فيها أخطاء فقط. | Seules les {shown} premières lignes en erreur sont listées. | Only the first {shown} lines with problems are listed. | — |
+| `dipl.problems.duplicates` | أرقام الشهادات هذه وردت مرتين في الملف، أو سبق أن أصدرتها الجامعة: | Ces numéros de diplôme figurent deux fois dans le fichier, ou l’université les a déjà délivrés : | These diploma numbers are in the file twice, or the university has already issued them: | — |
+| `dipl.columns.unknown` | أعمدة ليست من بيانات الشهادة: | Colonnes qui ne font pas partie d’un diplôme : | Columns that are not part of a diploma: | — |
+| `dipl.columns.missing` | أعمدة ناقصة: | Colonnes manquantes : | Missing columns: | — |
+| `dipl.batch.title` | ملف الشهادات | Fichier de diplômes | File of diplomas | — |
+| `dipl.codes.ready` | {count} رمز استلام جاهزة. سلّموا كل متخرّج رمزه الخاص. | {count} codes de retrait sont prêts. Remettez à chaque diplômé son propre code. | {count} collection codes are ready. Give each graduate their own code. | — |
+| `dipl.codes.download` | تنزيل الرموز (CSV) | Télécharger les codes (CSV) | Download the codes (CSV) | — |
+| `dipl.codes.once` | لا يمكن تنزيل الرموز إلا مرة واحدة: CIVORA لا تحتفظ بها. إن ضاعت، يمكن لمصادق أن يستبدل رموز الشهادات التي لم تُستلم بعد. | Les codes ne peuvent être téléchargés qu’une fois : CIVORA ne les conserve pas. S’ils sont perdus, un approbateur peut remplacer les codes des diplômes pas encore retirés. | The codes can be downloaded once: CIVORA does not keep them. If they are lost, an approver can replace the codes of the diplomas not yet collected. | Clear that the file can be downloaded only once? |
+| `dipl.codes.replaceHint` | ضاعت رموز قبل أن تصل إلى المتخرّجين؟ استبدلوا رموز الشهادات التي لم تُستلم بعد؛ وتتوقف الرموز القديمة عن العمل. | Des codes perdus avant d’arriver aux diplômés ? Remplacez les codes des diplômes pas encore retirés ; les anciens codes ne fonctionnent plus. | Codes lost before they reached the graduates? Replace the codes of the diplomas not yet collected; the old codes stop working. | — |
+| `dipl.codes.replaceAll` | استبدال الرموز غير المستعملة | Remplacer les codes non utilisés | Replace the codes not yet used | — |
+| `dipl.issuedAt` | تاريخ الإصدار | Délivré le | Issued | — |
+| `dipl.decide.title` | قراركم | Votre décision | Your decision | — |
+| `dipl.decide.intro` | تثبّتوا من الأسطر أدناه. المصادقة توقّع كل شهادة بمفتاح الجامعة؛ والشهادة الموقّعة لا يمكن بعد ذلك إلا إلغاؤها. | Vérifiez les lignes ci-dessous. L’approbation signe chaque diplôme avec la clé de l’université ; un diplôme signé ne peut ensuite qu’être révoqué. | Check the lines below. Approving signs every diploma with the university’s key; a signed diploma can then only be revoked. | — |
+| `dipl.stepUpHint` | سيُطلب منكم تأكيد هويتكم من جديد. | Il vous sera demandé de confirmer à nouveau votre identité. | You will be asked to confirm your identity again. | — |
+| `dipl.decide.approve` | المصادقة على {rows} شهادة وتوقيعها | Approuver et signer {rows} diplômes | Approve and sign {rows} diplomas | — |
+| `dipl.decide.reason` | سبب الرفض | Motif du rejet | Reason for rejecting | — |
+| `dipl.decide.reject` | رفض الملف | Rejeter le fichier | Reject the file | — |
+| `dipl.reject.errors-in-rows` | أخطاء في الأسطر | Erreurs dans les lignes | Errors in the lines | — |
+| `dipl.reject.not-ours` | ليسوا من متخرّجينا | Pas nos diplômés | Not our graduates | — |
+| `dipl.reject.sent-twice` | أُرسل مرتين | Envoyé deux fois | Sent twice | — |
+| `dipl.reject.other` | سبب آخر | Autre motif | Another reason | — |
+| `dipl.rows.caption` | شهادات هذا الملف | Les diplômes de ce fichier | The diplomas of this file | — |
+| `dipl.rows.number` | رقم الشهادة | Numéro du diplôme | Diploma number | — |
+| `dipl.rows.name` | المتخرّج | Diplômé | Graduate | — |
+| `dipl.rows.degree` | الشهادة | Diplôme | Degree | — |
+| `dipl.rows.actions` | الإجراءات | Actions | Actions | — |
+| `dipl.rows.collected` | مستلَمة | retiré | collected | — |
+| `dipl.status.prepared` | غير موقّعة | Non signé | Not signed | — |
+| `dipl.status.signing` | التوقيع جارٍ | Signature en cours | Being signed | — |
+| `dipl.status.valid` | صالحة | Valide | Valid | — |
+| `dipl.status.suspended` | معلّقة | Suspendu | Suspended | — |
+| `dipl.status.revoked` | ملغاة | Révoqué | Revoked | — |
+| `dipl.action.suspend` | تعليق للتثبّت | Suspendre pour vérification | Suspend for a review | «تعليق» / «Suspendre»: understood as temporary? |
+| `dipl.action.reinstate` | إعادة التفعيل | Rétablir | Reinstate | — |
+| `dipl.action.reason` | سبب الإلغاء | Motif de la révocation | Reason for revoking | — |
+| `dipl.action.revoke` | إلغاء | Révoquer | Revoke | «سحب» or «إلغاء» for revoking a diploma? «Retirer» or «Révoquer»? |
+| `dipl.action.newCode` | رمز استلام جديد | Nouveau code de retrait | New collection code | — |
+| `dipl.revoke.issued-in-error` | صدرت عن خطأ | Délivré par erreur | Issued in error | — |
+| `dipl.revoke.data-changed` | تغيّرت بياناتها | Ses informations ont changé | Its details changed | — |
+| `dipl.revoke.fraud` | تحيّل | Fraude | Fraud | Is this word right on a page a university officer reads, and not an accusation in itself? |
+| `dipl.wallet.title` | الشهادات | Diplômes | Diplomas | — |
+| `dipl.wallet.intro` | تسلّمكم جامعتكم رمز استلام لشهادتكم. أدخلوه هنا: فتصبح الشهادة التي وقّعتها جامعتكم في محفظتكم. | Votre université vous remet un code de retrait pour votre diplôme. Saisissez-le ici : le diplôme signé par votre université est alors dans votre portefeuille. | Your university gives you a collection code for your diploma. Enter it here: the diploma signed by your university is then in your wallet. | — |
+| `dipl.wallet.code` | رمز الاستلام | Code de retrait | Collection code | The usual word for a one-time code that a graduate types: «رمز الاستلام» / «code de retrait»? |
+| `dipl.wallet.collect` | استلام شهادتي | Retirer mon diplôme | Collect my diploma | — |
+| `dipl.wallet.none` | لا توجد شهادة بعد. | Aucun diplôme pour le moment. | No diploma yet. | — |
+| `dipl.wallet.issuer` | أصدرتها {issuer} بتاريخ {date}. | Délivré par {issuer} le {date}. | Issued by {issuer} on {date}. | — |
+| `dipl.wallet.simulated` | (جامعة محاكاة: ليست شهادة حقيقية.) | (Université simulée : ce n’est pas un vrai diplôme.) | (Simulated university: not a real diploma.) | — |
+| `dipl.notice.sent` | أُرسل الملف. يجب أن يصادق عليه موظف آخر قبل توقيع أي شيء. | Le fichier a été envoyé. Un autre membre du personnel doit l’approuver avant toute signature. | The file was sent. Another member of staff must approve it before anything is signed. | — |
+| `dipl.notice.same` | سبق إرسال هذا الملف: إنها الدفعة نفسها. | Ce fichier avait déjà été envoyé : c’est le même lot. | This file had already been sent: it is the same batch. | — |
+| `dipl.notice.keyReused` | أُرسل ملف مختلف من الصفحة نفسها. افتحوا صفحة الإرسال من جديد. | Un autre fichier a été envoyé depuis la même page. Rouvrez la page d’envoi. | A different file was sent from the same page. Open the sending page again. | — |
+| `dipl.notice.problems` | بعض الأسطر لا يمكن توقيعها. لم يُحفظ شيء. | Certaines lignes ne peuvent pas être signées. Rien n’a été conservé. | Some lines cannot be signed. Nothing was kept. | — |
+| `dipl.notice.duplicates` | بعض أرقام الشهادات مكرّرة أو سبق إصدارها. لم يُحفظ شيء. | Certains numéros de diplôme sont répétés ou déjà délivrés. Rien n’a été conservé. | Some diploma numbers are repeated or already issued. Nothing was kept. | — |
+| `dipl.notice.tooMany` | في الملف أسطر أكثر من اللازم. | Le fichier a trop de lignes. | The file has too many lines. | — |
+| `dipl.notice.fileMissing` | اختاروا ملف CSV فيه شهادة واحدة على الأقل. | Choisissez un fichier CSV contenant au moins un diplôme. | Choose a CSV file with at least one diploma. | — |
+| `dipl.notice.fileTooLarge` | حجم الملف يتجاوز 1 ميغابايت. | Le fichier dépasse 1 Mo. | The file is larger than 1 MB. | — |
+| `dipl.notice.fileUnreadable` | تعذّرت قراءة الملف بصيغة CSV. | Le fichier ne peut pas être lu comme un CSV. | The file cannot be read as CSV. | — |
+| `dipl.notice.fileColumns` | أعمدة الملف غير مطابقة. انظروا أدناه. | Les colonnes du fichier ne conviennent pas. Voir ci-dessous. | The columns of the file do not fit. See below. | — |
+| `dipl.notice.approved` | تمّت المصادقة: وُقّعت كل الشهادات. نزّلوا رموز الاستلام الآن. | Approuvé : chaque diplôme est signé. Téléchargez maintenant les codes de retrait. | Approved: every diploma is signed. Download the collection codes now. | — |
+| `dipl.notice.rejected` | رُفض الملف. لم تُحفظ أسطره. | Le fichier a été rejeté. Ses lignes n’ont pas été conservées. | The file was rejected. Its lines were not kept. | — |
+| `dipl.notice.codesReplaced` | رموز استلام جديدة جاهزة. الرموز القديمة لم تعد تعمل. | De nouveaux codes de retrait sont prêts. Les anciens ne fonctionnent plus. | New collection codes are ready. The old ones no longer work. | — |
+| `dipl.notice.revoked` | أُلغيت الشهادة. يراها المتحقّقون كذلك من الآن. | Le diplôme est révoqué. Les vérificateurs le voient dès maintenant. | The diploma is revoked. Verifiers see it from now on. | — |
+| `dipl.notice.suspended` | عُلّقت الشهادة. | Le diplôme est suspendu. | The diploma is suspended. | — |
+| `dipl.notice.reinstated` | عادت الشهادة صالحة. | Le diplôme est de nouveau valide. | The diploma is valid again. | — |
+| `dipl.notice.conflict` | لم يتغيّر شيء: سبق اتخاذ هذا القرار. | Rien n’a changé : c’était déjà décidé. | Nothing changed: this was already decided. | — |
+| `dipl.notice.invalid` | الطلب غير صالح. | La demande n’était pas valide. | The request was not valid. | — |
+| `dipl.notice.notAllowed` | لا يمكنكم القيام بذلك (يصادق على الملف شخص غير الذي أرسله). | Vous ne pouvez pas faire cela (un fichier est approuvé par une autre personne que celle qui l’a envoyé). | You may not do this (a file is approved by someone other than the person who sent it). | — |
+| `dipl.notice.unavailable` | الخدمة غير متاحة حاليا. أعيدوا المحاولة لاحقا. | Le service n’est pas disponible pour le moment. Réessayez plus tard. | The service is not available right now. Try again later. | — |
+| `dipl.notice.collected` | شهادتكم في محفظتكم. | Votre diplôme est dans votre portefeuille. | Your diploma is in your wallet. | — |
+| `dipl.notice.alreadyYours` | هذه الشهادة في محفظتكم من قبل. | Ce diplôme est déjà dans votre portefeuille. | This diploma is already in your wallet. | — |
+| `dipl.notice.wrongCode` | لا توجد شهادة بهذا الرمز. تثبّتوا منه أو اتصلوا بجامعتكم. | Aucun diplôme n’a ce code. Vérifiez-le ou adressez-vous à votre université. | No diploma has this code. Check it, or ask your university. | — |
+| `dipl.notice.tooManyCodes` | رموز خاطئة كثيرة. أعيدوا المحاولة غدا أو اتصلوا بجامعتكم. | Trop de codes erronés. Réessayez demain ou adressez-vous à votre université. | Too many wrong codes. Try again tomorrow, or ask your university. | Clear that it is a wait of a day, not a block for ever? |
+
+### 2.12 What we ask back
 
 The reviewer's corrected text per row, with their name or role and the date, recorded in
 [03](03-registers-and-acceptance-record.md) §4. The code is changed only after that answer.

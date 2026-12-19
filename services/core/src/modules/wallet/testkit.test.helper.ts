@@ -30,21 +30,24 @@ export interface WalletCell {
   sign(sub: string, staff?: { tenantId: string; roles?: string[] }, extra?: Record<string, unknown>): Promise<string>;
   /** Makes a key on the token by the ceremony script; returns its public JWK. */
   ceremony(keyId: string, kid: string): Record<string, string>;
+  /** Phase 9 week 5: the same, returning the whole ceremony record (for wallet.register_education_issuer). */
+  ceremonyRecord(keyId: string, kid: string): Record<string, unknown>;
   close(): Promise<void>;
 }
 
-export async function startWalletCell(adminUrl: string, register: (admin: Client, ceremony: WalletCell['ceremony']) => Promise<void>): Promise<WalletCell> {
+export async function startWalletCell(adminUrl: string, register: (admin: Client, ceremony: WalletCell['ceremony'], ceremonyRecord: WalletCell['ceremonyRecord']) => Promise<void>): Promise<WalletCell> {
   const dir = mkdtempSync(join(tmpdir(), 'wallet-cell-'));
   writeFileSync(join(dir, 'softhsm2.conf'), `directories.tokendir = ${dir}\nobjectstore.backend = file\nlog.level = ERROR\n`);
   const hsmEnv = { ...process.env, SOFTHSM2_CONF: join(dir, 'softhsm2.conf'), CIVORA_HSM_PIN: '16180339', CIVORA_HSM_SO_PIN: '14142135' };
   let first = true;
-  const ceremony = (keyId: string, kid: string): Record<string, string> => {
+  const ceremonyRecord = (keyId: string, kid: string): Record<string, unknown> => {
     execFileSync(join(repoRoot, 'infra/scripts/issuer-key-ceremony.sh'), ['--module', MODULE!, '--token-label', 'civora-wallet', '--key-label', kid,
       '--key-id', keyId, '--kid', kid, '--out', join(dir, 'records'), '--operator', 'Test operator', '--witness', 'Test witness', ...(first ? ['--init-token'] : [])],
       { env: hsmEnv, stdio: 'pipe' });
     first = false;
-    return JSON.parse(readFileSync(join(dir, 'records', `${kid}.ceremony.json`), 'utf8')).public_jwk;
+    return JSON.parse(readFileSync(join(dir, 'records', `${kid}.ceremony.json`), 'utf8'));
   };
+  const ceremony = (keyId: string, kid: string): Record<string, string> => ceremonyRecord(keyId, kid).public_jwk as Record<string, string>;
 
   const dbName = `wallet_cell_${Date.now()}_${process.pid}`;
   const root = new Client({ connectionString: adminUrl });
@@ -61,7 +64,7 @@ export async function startWalletCell(adminUrl: string, register: (admin: Client
     { cwd: coreRoot, env: { ...process.env, DATABASE_URL: u.toString() }, stdio: 'pipe' });
   const admin = new Client({ connectionString: u.toString() });
   await admin.connect();
-  await register(admin, ceremony);
+  await register(admin, ceremony, ceremonyRecord);
   u.username = 'civora_core_app';
   u.password = appPw;
 
@@ -81,7 +84,7 @@ export async function startWalletCell(adminUrl: string, register: (admin: Client
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${(app.getHttpServer().address() as { port: number }).port}`;
   return {
-    app, base, admin, sign, ceremony,
+    app, base, admin, sign, ceremony, ceremonyRecord,
     close: async () => {
       await app.close();
       await admin.end();

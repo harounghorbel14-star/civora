@@ -17,7 +17,11 @@ export interface StatusReference {
 export interface CredentialInput {
   iss: string;
   vct: string;
-  holderJwk: JWK;
+  /**
+   * The holder's public key (cnf.jwk), or null for a credential signed before any holder key exists: a university's
+   * diploma signed in bulk at approval (Phase 9 week 6). Null must be passed on purpose; there is no default.
+   */
+  holderJwk: JWK | null;
   iat?: number;
   nbf?: number;
   exp: number;
@@ -34,12 +38,13 @@ export async function issueCredential(signer: Signer, input: CredentialInput): P
     if (NEVER_DISCLOSABLE.has(p.split('/')[0]!)) throw new CredentialError('claims', `${p} cannot be selectively disclosable`);
   }
   for (const k of Object.keys(input.claims)) if (NEVER_DISCLOSABLE.has(k) || k === 'iat') throw new CredentialError('claims', `${k} is set by the issuer, not a subject claim`);
-  if (input.holderJwk.d) throw new CredentialError('key', 'the holder key must be public');
+  if (input.holderJwk === undefined) throw new CredentialError('key', 'holderJwk is required (null for an unbound credential)');
+  if (input.holderJwk?.d) throw new CredentialError('key', 'the holder key must be public');
   if (!Number.isInteger(input.exp)) throw new CredentialError('claims', 'exp is required');
   const iat = input.iat ?? Math.floor(Date.now() / 1000);
   const payload = {
     iss: input.iss, iat, ...(input.nbf ? { nbf: input.nbf } : {}), exp: input.exp, vct: input.vct,
-    cnf: { jwk: input.holderJwk }, ...(input.status ? { status: input.status } : {}), ...input.claims,
+    ...(input.holderJwk ? { cnf: { jwk: input.holderJwk } } : {}), ...(input.status ? { status: input.status } : {}), ...input.claims,
   };
   return issueSdJwt(signer, VC_TYP, JSON.parse(JSON.stringify(payload)) as Parameters<typeof issueSdJwt>[2], input.selectivelyDisclosable, input.decoys ?? 0);
 }

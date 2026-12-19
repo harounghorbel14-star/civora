@@ -57,6 +57,18 @@ describe('SD-JWT VC (draft-ietf-oauth-sd-jwt-vc) and Token Status List (draft-ie
     assert.throws(() => StatusList.decode(1, 'not-zlib'), CredentialError);
   });
 
+  it('an unbound credential (a diploma signed in bulk, Phase 9 week 6): no cnf, only when asked for; it verifies without key binding and never with it', async () => {
+    await rejects(issueCredential(issuer, { ...base, holderJwk: undefined as never }), 'key');
+    const issued = await issueCredential(issuer, { ...base, holderJwk: null });
+    const payload = JSON.parse(Buffer.from(issued.sdJwt.split('~')[0]!.split('.')[1]!, 'base64url').toString());
+    assert.equal(payload.cnf, undefined);
+    const shown = await present(issued.sdJwt, [issued.disclosures.find((d) => d.path === 'family_name')!.encoded], null);
+    const v = await verifyCredential(shown, { issuerKey: async () => issuer.publicJwk });
+    assert.equal(v.claims.family_name, 'Person');
+    assert.equal(v.claims.given_name, undefined, 'only what was chosen');
+    await rejects(verifyCredential(shown, { issuerKey: async () => issuer.publicJwk, keyBinding: { aud: 'https://verifier.example.invalid', nonce: 'n-0001' } }), 'key-binding');
+  });
+
   it('a 1-bit list of 100 000 credentials stays small (a few bytes when nearly all are valid)', () => {
     const list = new StatusList(1, 100_000);
     list.set(42_000, STATUS.INVALID);

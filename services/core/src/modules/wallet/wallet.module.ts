@@ -1,22 +1,26 @@
 import { Inject, Module, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
-import { IdentityAccessModule, PERSON_CONTACTS, type PersonContacts } from '../identity-access/public-api';
+import type { PolicyEngine } from '@civora/policies';
+import { IdentityAccessModule, PERSON_CONTACTS, POLICY_ENGINE, type PersonContacts } from '../identity-access/public-api';
 import { CatalogueModule, SERVICE_PAGES, type ServicePages } from '../catalogue/public-api';
 import { RECEIPT_CLAIMS, type ReceiptClaims } from '../payments/public-api';
 import { IntegrationsModule, MESSAGING, type MessagingChannel } from '../integrations/public-api';
 import { ExpiryReminders } from './reminders';
 import { DemoClaimSource } from './demo-source';
+import { DiplomaIssuance } from './diplomas';
+import { DiplomaBatchController, DiplomaPortalController, HeldDiplomasController } from './diplomas.controller';
 import { Issuance } from './issuance';
 import { CredentialOffersController, Oid4vciController, StatusListsController, WalletWellKnownController } from './oid4vci.controller';
 import { ContextsController } from './contexts.controller';
+import { IssuersController, WorkspaceIssuerController } from './issuers.controller';
 import { WalletEntriesController } from './wallet-entries.controller';
 import { HolderRevocationController, OfficerRevocationController } from './revocation.controller';
 import { Oid4vpController } from './oid4vp.controller';
 import { Verification } from './verification';
 import { IssuerSigners, loadOfficerTenant, loadWalletConfig } from './wallet.config';
 import { WalletRepository } from './wallet.repository';
-import { ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } from './tokens';
+import { DIPLOMAS, ISSUANCE, OFFICER_TENANT, REMINDERS, VERIFICATION, WALLET_REPOSITORY } from './tokens';
 import { resilientPool } from '../../common/pg-pool';
 
 /**
@@ -27,7 +31,8 @@ import { resilientPool } from '../../common/pg-pool';
 @Module({
   imports: [IdentityAccessModule, IntegrationsModule, CatalogueModule],
   controllers: [WalletWellKnownController, CredentialOffersController, Oid4vciController, StatusListsController, WalletEntriesController, Oid4vpController,
-    HolderRevocationController, OfficerRevocationController, ContextsController],
+    HolderRevocationController, OfficerRevocationController, ContextsController, IssuersController, WorkspaceIssuerController,
+    DiplomaBatchController, DiplomaPortalController, HeldDiplomasController],
   providers: [
     { provide: OFFICER_TENANT, useFactory: (): string | null => loadOfficerTenant() },
     {
@@ -60,6 +65,17 @@ import { resilientPool } from '../../common/pg-pool';
         if (!cfg || !repo || !issuance) return null;
         const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'wallet', ...entry }) + '\n');
         return new Verification({ cfg, repo, signers: new IssuerSigners(cfg), issuance, log });
+      },
+    },
+    {
+      // Phase 9 week 6: diplomas in batches (docs/phase-9/09); same configuration and key store as the issuer endpoints.
+      provide: DIPLOMAS,
+      inject: [WALLET_REPOSITORY, POLICY_ENGINE],
+      useFactory: (repo: WalletRepository | null, policies: PolicyEngine): DiplomaIssuance | null => {
+        const cfg = loadWalletConfig();
+        if (!cfg || !repo) return null;
+        const log = (entry: Record<string, unknown>) => process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), service: 'civora-core', context: 'wallet', ...entry }) + '\n');
+        return new DiplomaIssuance({ cfg, repo, signers: new IssuerSigners(cfg), policies, log });
       },
     },
     {
