@@ -7,7 +7,7 @@
 | Status | **Phase 9 is NOT accepted.** This record prepares the founder's decision; it does not take it. Nothing here is a review by counsel, by native speakers or by an independent security reviewer: the privacy and security reviews below are engineering's own (§4, §5) |
 | Data | Synthetic only (ADR-025). The university is SIMULATED (P9-DEC1, option (a)); no real university, graduate, employer, minor, fund or claimant is involved or contacted |
 | Changes | A journey in Chromium (`infra/tests/keycloak-realms/diplomas.cjs`, part `diplomas`, its own nightly group); link tokens masked in the edge gateway's access log (`infra/tests/api-gateway/config.yaml`) with a gateway check; one line in the employer's page (it no longer tries to refresh its kept copy when the browser has no network, §2.1); this record and the registers. **No change to the core, the database or any text** |
-| Pull request | Stacked on week 7's [#69](https://github.com/harounghorbel14-star/civora/pull/69) |
+| Pull request | [#70](https://github.com/harounghorbel14-star/civora/pull/70), stacked on week 7's [#69](https://github.com/harounghorbel14-star/civora/pull/69); merged on 19 December 2026 by the repository owner into #69's branch (not `main`), so week 8 is reviewed with #69 |
 
 ## 1. What week 8 adds
 
@@ -70,6 +70,7 @@ the batch being sent to all 1,000 diplomas signed, each with its status entry an
 |---|---|---|
 | CI, both build jobs | #68, `f785076` (week 6) | 25.4 s and 17.8 s (runs 50363079860, 50363011310) |
 | CI, both build jobs | **#69, `16a5608` (week 7)** | **21.3 s and 22.2 s** (runs [50472488807](https://github.com/harounghorbel14-star/civora/actions/runs/50472488807), [50472446003](https://github.com/harounghorbel14-star/civora/actions/runs/50472446003)); whole core suite 586 tests, 586 pass |
+| CI, both build jobs | **[#70](https://github.com/harounghorbel14-star/civora/pull/70), `1980789` (week 8)** | **21.8 s and 25.2 s** (runs [50475993158](https://github.com/harounghorbel14-star/civora/actions/runs/50475993158), [50475989295](https://github.com/harounghorbel14-star/civora/actions/runs/50475989295)); whole core suite 586 tests, 586 pass |
 | Local, whole suite | week 7 | 17.0 s and 19.1 s |
 
 These are measurements, not a judgement. A production HSM's signing rate is unknown (Q4-2), and no real university
@@ -216,7 +217,7 @@ What must be true before a real university, graduate, employer or fund is involv
 | The edge masking (§5.2) applied to the cell's gateway; gateway error logs kept with access-log controls | Operations | Reference configuration done; cells not deployed |
 | Phase 4's endpoints at the edge (§6) | Founder | Proposed, not applied |
 | An independent security review before real diplomas | Founder | Recommended here; not requested |
-| Human code review of #66, #68, #69 and this pull request; branch protection on `main` | People | Pending |
+| Human code review of #66, #68 and #69 (which now carries week 8, #70); branch protection on `main` | People | Pending |
 
 ## 9. Acceptance checklist (for the founder)
 
@@ -224,7 +225,7 @@ The founder judges each line. A tick from engineering means only that the eviden
 
 | Criterion (original specification) | Evidence to look at | Engineering's note |
 |---|---|---|
-| A university can issue 1,000 synthetic diplomas in < 10 minutes | §3; [09](09-diploma-batches.md) §5; CI runs on #68 and #69 | Measured at 17.8 to 25.4 s in CI on SoftHSM 2 with a SIMULATED university. Definition of what is timed PROPOSED |
+| A university can issue 1,000 synthetic diplomas in < 10 minutes | §3; [09](09-diploma-batches.md) §5; CI runs on #68, #69 and #70 | Measured at 17.8 to 25.4 s in CI on SoftHSM 2 with a SIMULATED university. Definition of what is timed PROPOSED |
 | Verification works offline/online | §2 (steps 4–6); [10](10-verification.md) §5; e2e 2 | Online by link and wallet app; offline in Chromium with no network; revoked shown after a list refresh. Q9-4 and Q9-7 open |
 | Testing: E2E J3; diploma batch tests; verification tests | §7; nightly groups `j3` and `diplomas` | All three exist; J3's agent SMS, voice updates and revocation by phone not built ([06](06-counter-mandate-and-j3.md) §4) |
 | Security: minors' data protections (parental mandate); issuer authentication | §4.1, §5.1; [07](07-minor-mandate-and-counter-revocation.md); [08](08-education-issuer.md) §5 | The parental mandate rests on PROPOSED defaults and cannot be judged before Q9-1; M1 is new and open; issuer authentication built, roles PROPOSED (Q9-3) |
@@ -239,6 +240,7 @@ The founder judges each line. A tick from engineering means only that the eviden
 | `diplomas` part in Chromium (local Docker: Keycloak 26.8.1, PostgreSQL 16, SoftHSM 2, both web deployments) | **52 checks, 52 passed** (run five; the journey 104 s). Runs one to four failed for the reasons in §2.1 |
 | The gateway test in Docker, with section 12's new check | **45 checks, 45 passed**, the masking check included |
 | The web app (one line changed in the employer's page) | Type check clean; 142 of 142 unit tests; production build |
+| CI on #70's merged head `1980789` | 43 check runs: 41 passed; the Medplum image check failed twice (S7-14, inherited). The diplomas group 52 checks passed in Chromium; the gateway test passed; core 586 of 586; P9-AC1 21.8 s and 25.2 s. The first head `bbe5f75` failed the diplomas group for want of SoftHSM 2 on the runner, fixed in `1980789` ([03](03-registers-and-acceptance-record.md) §1.1) |
 | APISIX 3.19.0 trial of the masked access line | Both masks written, no token in the access log; the error line on an unreachable upstream holds the token (§5.2) |
 | QR picture trial (fractional versus whole-pixel scale) | Fractional: 2 of 3 sizes not decoded; whole pixels: 3 of 3 decoded (§2.1) |
 
