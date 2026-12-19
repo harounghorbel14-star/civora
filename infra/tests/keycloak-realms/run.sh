@@ -121,7 +121,7 @@ stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready
 # made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
 wallet_env=(); catalogue_env=()
 if part wallet || part editor || part workspace || part diplomas; then
-  hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1)
+  hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1 || true)
   [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
   mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
   hsm_pin=$(rnd 12); hsm_so=$(rnd 12)
