@@ -10,7 +10,8 @@ import { CASES } from './tokens';
 @Injectable()
 export class SlaSweeper implements OnApplicationBootstrap, OnApplicationShutdown {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  /** The sweep under way, if any: shutdown waits for it, so that it never runs on a closing database pool. */
+  private running: Promise<void> | null = null;
   private readonly log = new Logger('SlaSweeper');
 
   constructor(@Inject(CASES) private readonly cases: Cases | null) {}
@@ -24,20 +25,27 @@ export class SlaSweeper implements OnApplicationBootstrap, OnApplicationShutdown
     this.timer.unref();
   }
 
-  async sweep(): Promise<void> {
-    if (this.running || !this.cases) return;
-    this.running = true;
+  sweep(): Promise<void> {
+    if (this.running || !this.cases) return this.running ?? Promise.resolve();
+    // The callback of finally always runs after this assignment, so the slot is freed only by the sweep it holds.
+    const run: Promise<void> = this.escalate(this.cases).finally(() => { if (this.running === run) this.running = null; });
+    this.running = run;
+    return run;
+  }
+
+  private async escalate(cases: Cases): Promise<void> {
     try {
-      const n = await this.cases.escalateDue();
+      const n = await cases.escalateDue();
       if (n > 0) this.log.log(`escalated ${n} overdue case(s)`);
     } catch (e) {
       this.log.error(`deadline sweep failed: ${(e as Error).message}`);
-    } finally {
-      this.running = false;
     }
   }
 
-  onApplicationShutdown(): void {
+  /** Stops the timer and waits for a sweep under way (review of PR #35, CR-7). */
+  async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.running;
   }
 }

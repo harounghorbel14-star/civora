@@ -99,8 +99,8 @@ For a citizen who has lost every way to sign in and cannot use the national eID 
 | What it is compared with | An account linked to the national eID: its linked ID number only (the same keyed digest). A passport or the names are then not enough. Otherwise the names on the profile, compared as a person reads them (case, accents, Arabic diacritics and hyphens ignored; scripts never mixed). Nothing to compare is no match |
 | On a match | Every way to sign in is removed, every session ends, and a new activation link goes to the account's own address. The person must also hold that mailbox: e-mail alone or a document alone never recovers an account. A notice in their language says it was done at a counter, with the date |
 | What the agent learns | "Recovered", "no match" or "limit reached". No match does not say whether an account exists |
-| Limits | An agent: 10 attempts an hour. A person: 3 recoveries in 24 hours, counting the eID path |
-| Audit | Every attempt: the agent, the institution, the document type, a keyed digest of the number, what it was compared with, the outcome. Never the number or the names. Kept 400 days. The table has no grant: functions only |
+| Limits | An agent: 10 attempts an hour. A person: 3 recoveries in 24 hours, at a counter and by eID together. Attempts at the same time are counted one after the other, so the limits hold under concurrency (both since the review of PR #35, [10 §2](10-security-review-readiness-and-acceptance.md)) |
+| Audit | Every attempt: the agent, the institution, the document type, a keyed digest of the number, what it was compared with, the outcome. Never the number or the names. A match whose account Keycloak can no longer reset is recorded as `account-unavailable` and does not count towards the limit. Kept 400 days. The table has no grant: functions only |
 
 **Tests.** 7 unit tests and 7 database tests (above, all passing in the core suite). The Chromium journey, in Arabic:
 - a supervisor without the role is refused after the step-up;

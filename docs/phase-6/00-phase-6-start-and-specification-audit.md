@@ -6,7 +6,7 @@
 | Dependencies | "Dependencies: P3, P5" (Phase 0 §19). **P3** (identity): about 97 %. What remains does not block the case engine: the mobile app, and the counter-assisted flows that need this phase's Workspace. **P5** (catalogue): built; procedures not yet published. A case type names a catalogue service code, and the Workspace shows only published versions ([phase-5/13 §4](../phase-5/13-phase-5-close-out.md)) |
 | Roadmap | The 15 phases are unchanged (canonical order 0 → 15). Phase 6 keeps its full original scope, deliverables and acceptance criteria (P1-D4) |
 | Data | **Synthetic only** (ADR-025): a demo institution, synthetic citizens, synthetic case types. No real civil-status register, no real request and no real document is used. J7 needs "a contract: a real deployment" (Phase 0 §7), and there is none |
-| Status | **Built, not accepted** (4 Dec 2026). Weeks 1–10 are recorded in [01](01-case-types-and-workflow-engine.md)–[10](10-security-review-readiness-and-acceptance.md). Not built: push notifications and journey J1 (blocked on a source). The acceptance criteria are shown in tests on synthetic data; acceptance is the founder's decision ([10 §5](10-security-review-readiness-and-acceptance.md)) |
+| Status | **Built, not accepted** (4 Dec 2026). Weeks 1–10 are recorded in [01](01-case-types-and-workflow-engine.md)–[10](10-security-review-readiness-and-acceptance.md). Not built: push notifications and journey J1 (blocked on a source). The acceptance criteria are shown in tests on synthetic data; acceptance is the founder's decision ([10 §5](10-security-review-readiness-and-acceptance.md)). Close-out and carry-over: [11](11-phase-6-close-out.md) (5 Dec 2026) |
 
 ## 1. Original Phase 6 specification (Phase 0 §19, word for word)
 
