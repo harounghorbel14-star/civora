@@ -95,7 +95,7 @@ flowchart LR
 | Errors as RFC 9457 problem details. `title` is the standard reason phrase, never an exception message: the router's 404 message contained the full URL with its query string (defect found and fixed 20 Nov 2026). No stack traces; 5xx logged with request id only | `ProblemDetailsFilter` | e2e + log-privacy test |
 | Database failover does not stop the service: a dropped idle connection is logged with a fixed message and replaced. Before the fix (20 Nov 2026) the process exited on the first failover | `DatabaseProbe` | Unit test (fails without the fix) + database suite |
 | Database access: migrations as the schema owner, runtime as a `NOSUPERUSER NOBYPASSRLS` account, `verify-full` TLS to `pg-router` | Role `postgresql_ha`, charts | Database suite (R24/R25) |
-| Configuration validated at start (`CIVORA_ENV`, `PORT`); fail closed | `app-config.ts` | Unit tests |
+| Configuration validated at start (`CIVORA_ENV`, `PORT`); fail closed. **Correction (28 Dec 2026):** an unset `CIVORA_ENV` meant `dev`, and the image set `CIVORA_ENV=dev`, so a start with no configuration got every dev relaxation (the core ran so on Railway). Now required, with no default, checked in `main.ts` before any module is created (decision P9-RW2 (b)) | `config/environment.ts`, `app-config.ts`, `main.ts` | Unit tests; the process started with no variables exits 1 |
 | Country pack integrity and environment gate | `country-config.module.ts` | Unit + e2e; manual check: `CIVORA_ENV=prod` refuses to start |
 | Metrics not in the public API contract | `@ApiExcludeController` | e2e test |
 | Code owned by root and not writable by the process; runtime has no npm, npx, corepack or yarn | Dockerfile | Verified (`touch` denied; Trivy) |
