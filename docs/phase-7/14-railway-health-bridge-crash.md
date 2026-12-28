@@ -124,7 +124,7 @@ the defect. The dev cell, CI and the chart always set `CIVORA_ENV` explicitly, s
 |---|---|---|---|
 | Health gateway, Medplum and its provisioning, the record source, health OpenBao, `pg-health`, health Valkey, the migration | Not on Railway; the dev cell and CI only | Healthy in the health cluster (§8) | **No** |
 | `@civora/core` | Railway, same project | SUCCESS (20 Dec, merge of #36); about 195 MB held steadily over the last 24 h; **no log line in the 7 days kept**; no domain; no variables | Not a health service. **Same default**: `services/core/src/config/app-config.ts` reads `CIVORA_ENV ?? 'dev'` and its Dockerfile sets `CIVORA_ENV=dev`. With no variables on Railway it runs as `dev`. Not changed here (§7.4) |
-| `@civora/web` | Railway, same project | SUCCESS (19 Dec, merge of #69); about 136 MB; no log line in 7 days; no domain; no variables | Not a health service; not inspected further |
+| `@civora/web` | Railway, same project | SUCCESS (19 Dec, merge of #69); about 136 MB; no log line in 7 days; no domain; no variables | Not a health service; not inspected further. **Same default**: `apps/web/lib/config.ts` reads `CIVORA_ENV ?? 'dev'`; with no variables on Railway it runs as `dev`. Not changed: the founder's decision P9-RW2 (b) covered the core |
 | `@civora/directory` | Railway, same project | SUCCESS (18 Dec, after Railway's own fix, #63); about 95 MB; 2,017 log lines in 7 days, all `info`; no domain; no variables | Not a health service. Railway's bot opened #63, which removed the optional proxy-CA build secret from `apps/directory/Dockerfile` so that Railway could build it. The owner merged it on 18 Dec with no review recorded. It does not touch the health cluster |
 
 "SUCCESS" for core, web and directory means Railway kept a process running. With no domain, no variables and no logs
@@ -183,7 +183,7 @@ again, the bridge stops at once with the `CIVORA_ENV` message (S7-15).
 
 The core has the same `dev` default (§6). Making `CIVORA_ENV` required there too stops the core's Railway service at
 its next deployment, because it has no variables. The founder chose to do it now, in a separate pull request (P9-RW2
-(b), recorded in the Phase 9 decision register). It is not part of PR #73.
+(b), recorded in the Phase 9 decision register): [PR #74](https://github.com/harounghorbel14-star/civora/pull/74), not part of PR #73. Until `CIVORA_ENV` is set on the core's Railway service, its first deployment after #74 merges stops at start.
 
 ## 8. Verification
 
@@ -198,6 +198,7 @@ its next deployment, because it has no variables. The founder chose to do it now
 | The image started as Railway started the bridge (no configuration) | Exit 1: `CIVORA_ENV is not set (dev, test, staging, pilot, prod; there is no default)…` |
 | `CIVORA_ENV=production` | Exit 1: `CIVORA_ENV: production is not one of dev, test, staging, pilot, prod` |
 | The simulated source with no configuration | Exit 1, the same message |
+| CI on PR #73's head `3e3c548` | **23 check runs: 21 passed, 2 failed**: the Medplum image check, twice (CVE-2026-136270 in `libc6`, S7-14, inherited; no exception). Passed: the health cluster job (provisioning, store contract, T-48), the health-bridge image (scan, SBOM, signature, provenance), FHIR conformance, infrastructure as code, CodeQL, secret scan, the other images, ABAC conformance, and both build jobs: **the bridge 65 of 65, the core 600 of 600** (P9-AC1 23.7 s and 20.6 s) |
 
 The local image was built from the bridge's Dockerfile without its `apk upgrade` step, because Alpine's mirror is
 unreachable from this sandbox. CI builds the Dockerfile as it is, scans it and runs the same cluster test. The CI
