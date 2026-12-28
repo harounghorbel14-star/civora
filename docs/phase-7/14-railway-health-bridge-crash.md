@@ -5,7 +5,7 @@
 | Date | 28 Dec 2026 (investigation and fix). The crash itself: 18 Dec 2026, 13:23 to 13:33 UTC |
 | Where | Railway project `truthful-endurance`, environment `production`, service `@civora/health-bridge`, deployment `a1bdb528-8b13-471c-867e-e05576fbc8ea` (the merge of [PR #60](https://github.com/harounghorbel14-star/civora/pull/60), `69ae859`) |
 | Data | **None.** The bridge stopped at its first configuration value and never served a request, opened a database connection or held a key. Phase 7's rules stand: synthetic data only, no production deployment, no external health integration |
-| Status | **Root cause found.** Finding S7-15 (a fail-open default found by the inspection) is **fixed** by the pull request from `claude/health-bridge-railway-crash`. Finding S7-16 (the bridge deployed outside the health cluster) is **open**: what to do with the Railway service is the founder's decision (§7.3). **The bridge is not running on Railway, and it should not:** its only verified runtime is the health cluster (§8) |
+| Status | **Root cause found.** Finding S7-15 (a fail-open default found by the inspection) is **fixed** by [PR #73](https://github.com/harounghorbel14-star/civora/pull/73) (not merged). Finding S7-16 (the bridge deployed outside the health cluster) is **closed on Railway**: on the founder's instruction the service `@civora/health-bridge` was **deleted from the Railway project** on 28 Dec 2026 (§7.3). **The bridge does not run on Railway, and it should not:** its only verified runtime is the health cluster (§8) |
 
 ## 1. Summary
 
@@ -148,11 +148,12 @@ decision P9-RW1 (leave Railway as it is) covers them, and this investigation was
 ### 7.2 What it does not do
 
 It does not make the bridge run on Railway, and it does not change any security setting of the bridge, its image scan
-or the Medplum gate (S7-14 stays open, with no exception). **Nothing was changed on Railway:** no variable set, no
-setting changed, no restart and no redeploy there. Railway's logs already showed the same failure 25 times, and the
-cause was reproduced locally.
+or the Medplum gate (S7-14 stays open, with no exception). **On Railway nothing was restarted, redeployed or
+configured:** no variable set, no setting changed. Railway's logs already showed the same failure 25 times, and the
+cause was reproduced locally. The only change on Railway is the deletion of the bridge's service, on the founder's
+instruction, after the diagnosis (§7.3).
 
-### 7.3 Finding S7-16: the Railway service (founder decision)
+### 7.3 Finding S7-16: the Railway service (founder decision, taken)
 
 The bridge is deployed by Railway, outside the health cluster, into the core's project. Record 08 §5.3 said none of
 the health cluster was deployed anywhere (E-07). That stays true of the cluster, but not of the bridge's code: Railway
@@ -165,14 +166,24 @@ builds and starts it. The choices, for the founder:
 3. Leave it. Each change under `services/health-bridge/` starts it again, and it stops at once. After the fix it
    stops with the `CIVORA_ENV` message and stays crashed.
 
-**When the fix merges**, it changes `services/health-bridge/`, so Railway will build and start the bridge again unless
-the service has been removed or disconnected first. That deployment will crash too, by design.
+**Decision and action (28 Dec 2026).** The founder answered "Fix it", twice: the second time after being told that
+the only fixes are to remove or disconnect the service, and that running the bridge on Railway would breach ADR-012,
+P7-C8 and Phase 7's rule of no production deployment. Engineering took the recommended option, **1**:
+
+| Step | Result |
+|---|---|
+| Before: what the service held | Configuration only, read and kept here (§2): source `harounghorbel14-star/civora` `main`; Railpack; build `pnpm --filter @civora/health-bridge... run build`; start `pnpm --filter @civora/health-bridge start`; watch `/services/health-bridge/**`; one replica in `us-west2`; private name `civorahealth-bridge`. Variables: Railway's own `RAILWAY_*` only, none set by anyone. No volume, no domain, no TCP proxy. The environment: no volume, bucket or shared variable; nothing referred to the service |
+| Deleted | `delete-service`, project `truthful-endurance`, environment `production` (the project's only one), applied live: no volume detached |
+| After | The project lists three services: `@civora/core`, `@civora/web`, `@civora/directory`, each with the same latest deployment and status as before (SUCCESS: `984933a8`, `1282fa23`, `2da5308c`). The bridge's service id is no longer found |
+
+Merging PR #73 now starts nothing on Railway. Should Railway's repository connection ever add a service for the bridge
+again, the bridge stops at once with the `CIVORA_ENV` message (S7-15).
 
 ### 7.4 The core's default (not a health finding)
 
-The core has the same `dev` default (§6). Making `CIVORA_ENV` required there too would stop the core's Railway service
-at its next deployment, because it has no variables. That is a change to Railway the founder has not asked for, so it
-is recorded as a question in the Phase 9 decision register (P9-RW2), not made here.
+The core has the same `dev` default (§6). Making `CIVORA_ENV` required there too stops the core's Railway service at
+its next deployment, because it has no variables. The founder chose to do it now, in a separate pull request (P9-RW2
+(b), recorded in the Phase 9 decision register). It is not part of PR #73.
 
 ## 8. Verification
 
@@ -199,7 +210,7 @@ designed to run.
 
 | Item | Who |
 |---|---|
-| S7-16: the Railway service (§7.3) | Founder |
-| P9-RW2: the core's `dev` default on Railway (§7.4) | Founder |
+| S7-16: the Railway service (§7.3) | **Done** on 28 Dec 2026: deleted on the founder's instruction |
+| P9-RW2 (b): the core's `dev` default (§7.4) | Decided (separate pull request); its review and merge, then `CIVORA_ENV` on the core's Railway service: the founder |
 | Review and merge of the fix | A reviewer, then the repository owner |
 | S7-14, P7-C7 and every other Phase 7 gate: unchanged | As recorded in [07](07-security-review-readiness-and-acceptance.md) and [12](12-runbook-gaps-and-asvs-close-out.md) |

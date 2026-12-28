@@ -258,8 +258,8 @@ excludes the health rules. **None is synced anywhere**: no provider, no cluster 
 
 **Correction (28 Dec 2026).** None of the health cluster is deployed. The bridge's code was, though: Railway, connected
 to the repository for the core, built `main` on 18 Dec 2026 and started the bridge in the core's project with no
-configuration. It stopped at its first variable and never served. Findings S7-15 (fixed) and S7-16 (open, the founder's
-decision): [14](14-railway-health-bridge-crash.md).
+configuration. It stopped at its first variable and never served. On the founder's instruction the Railway service was
+deleted on 28 Dec 2026. Findings S7-15 (fixed) and S7-16 (closed on Railway): [14](14-railway-health-bridge-crash.md).
 
 ### 5.4 The test on Kubernetes
 
