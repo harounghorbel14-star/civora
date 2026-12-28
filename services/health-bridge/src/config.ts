@@ -1,5 +1,6 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
 import type { EidSettings } from './auth/eid';
+import { civoraEnvironment } from './environment';
 import type { OpenBaoSettings } from './keys/openbao';
 import { readFileSync } from 'node:fs';
 import type { TlsSettings } from './tls';
@@ -82,7 +83,7 @@ export type FileReader = (path: string) => string;
 const readFile: FileReader = (p) => readFileSync(p, 'utf8');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, read: FileReader = readFile): BridgeConfig {
-  const environment = env.CIVORA_ENV ?? 'dev';
+  const environment = civoraEnvironment(env);
   const need = (name: string): string => {
     const v = env[name];
     if (!v) throw new Error(`${name} is not set`);

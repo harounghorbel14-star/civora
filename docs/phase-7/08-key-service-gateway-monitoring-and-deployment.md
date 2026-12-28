@@ -256,6 +256,11 @@ credential for the health cluster and this one none for the core's (P7-C8, T-48)
 projects reach no core namespace, the core's projects no health namespace, and the core's monitoring application
 excludes the health rules. **None is synced anywhere**: no provider, no cluster (E-07).
 
+**Correction (28 Dec 2026).** None of the health cluster is deployed. The bridge's code was, though: Railway, connected
+to the repository for the core, built `main` on 18 Dec 2026 and started the bridge in the core's project with no
+configuration. It stopped at its first variable and never served. Findings S7-15 (fixed) and S7-16 (open, the founder's
+decision): [14](14-railway-health-bridge-crash.md).
+
 ### 5.4 The test on Kubernetes
 
 `infra/tests/health-k8s/run.sh` starts an air-gapped k3s 1.33 (images pinned by digest and imported), puts in its own

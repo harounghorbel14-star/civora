@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
+import { civoraEnvironment, isDevOrTest } from '../environment';
 import { type KeyService, LocalKeys } from '../keys/key-service';
 import { OpenBaoKeys } from '../keys/openbao';
 
@@ -13,7 +14,8 @@ import { OpenBaoKeys } from '../keys/openbao';
  *   HEALTH_KEYS=files (dev, test)    HEALTH_SIGNING_KEY_FILE, HEALTH_SIGNING_KEY_ID, HEALTH_FIELD_KEY_FILE and, for a
  *                                    rotation, HEALTH_FIELD_KEY_PREVIOUS_FILE (one base64 key per line)
  */
-const devOrTest = (env: NodeJS.ProcessEnv): boolean => (env.CIVORA_ENV ?? 'dev') === 'dev' || env.CIVORA_ENV === 'test';
+/** CIVORA_ENV is required (finding S7-15): an operator tool run without it is refused, not treated as dev. */
+const devOrTest = (env: NodeJS.ProcessEnv): boolean => isDevOrTest(civoraEnvironment(env));
 const file = (env: NodeJS.ProcessEnv, name: string): string => {
   const p = env[name];
   if (!p) throw new Error(`${name} is not set`);
