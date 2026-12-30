@@ -6,6 +6,7 @@ import { ContentError } from './corpus/content';
 import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
 import type { CorpusStore, SourceRecord } from './corpus/store';
+import type { Retrieval, Retriever } from './retrieval/retriever';
 
 /**
  * guide-ai's HTTP interface. Plain node:http, as the health bridge: a small surface to review.
@@ -13,6 +14,8 @@ import type { CorpusStore, SourceRecord } from './corpus/store';
  *   GET  /v1/admin/corpus/sources                     the corpus, for the admin console (P10-D7)
  *   POST /v1/admin/corpus/sources                     register a source (P10-API3)
  *   POST /v1/admin/corpus/sources/{id}:reindex        fetch, chunk and index it again (P10-API3)
+ *   POST /v1/admin/retrieval/search                   what retrieval finds for a question, for evaluators and editors
+ *                                                     (P10-D7; no model is called)
  * Admin routes: staff realm, the cell operator's tenant, role guide-editor. Errors are RFC 9457 problem details with a
  * fixed title; request input is never echoed. Logs carry the route, status and request id, never a body.
  */
@@ -22,6 +25,7 @@ const MAX_BODY = 4 * 1024;
 export interface Deps {
   store: CorpusStore;
   pipeline: CorpusPipeline;
+  retriever: Retriever;
   verifier: StaffVerifier;
   operatorTenant: string;
   ready: () => Promise<boolean>;
@@ -66,10 +70,22 @@ export function view(s: SourceRecord): Record<string, unknown> {
   };
 }
 
+export function retrievalView(r: Retrieval): Record<string, unknown> {
+  return {
+    language: r.analysis.detected.language, language_confidence: r.analysis.detected.confidence, intents: r.analysis.intents,
+    terms: r.analysis.terms.map((t) => ({ term: t.term, weight: Math.round(t.weight * 1000) / 1000, via: t.via })),
+    mode: r.mode, corpus_version: r.corpusVersion, coverage: r.coverage, margin: r.margin, confidence: r.confidence,
+    procedures: r.procedures.map((p) => ({ code: p.code, source_id: p.sourceId, review_status: p.reviewStatus, title: p.title, score: p.score })),
+    passages: r.passages.map((p) => ({ chunk_id: p.chunkId, procedure_code: p.procedureCode, language: p.language, section: p.section,
+      position: p.position, text: p.text, source_urls: p.sourceUrls, score: p.score })),
+  };
+}
+
 export function createGuideServer(d: Deps): Server {
   const log = d.log ?? ((l) => process.stdout.write(`${JSON.stringify(l)}\n`));
 
-  async function staff(req: IncomingMessage, role: string): Promise<Staff> {
+  async function staff(req: IncomingMessage, role: string | string[]): Promise<Staff> {
+    const roles = Array.isArray(role) ? role : [role];
     const h = req.headers.authorization ?? '';
     const m = /^Bearer ([A-Za-z0-9._~+/=-]{20,8192})$/.exec(h);
     if (!m?.[1]) throw new Problem(401, 'a staff access token is required');
@@ -80,7 +96,7 @@ export function createGuideServer(d: Deps): Server {
       if (e instanceof TokenError) throw new Problem(401, 'the access token is not valid');
       throw e;
     }
-    if (s.tenantId !== d.operatorTenant || !s.roles.includes(role)) throw new Problem(403, 'this needs the cell operator\'s guide role');
+    if (s.tenantId !== d.operatorTenant || !roles.some((r) => s.roles.includes(r))) throw new Problem(403, 'this needs the cell operator\'s guide role');
     return s;
   }
 
@@ -109,6 +125,15 @@ export function createGuideServer(d: Deps): Server {
         return 'corpus-register';
       }
       throw new Problem(405, 'method not allowed');
+    }
+    if (path === '/v1/admin/retrieval/search') {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.evaluator, ROLES.editor]);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'question') throw new Problem(400, 'the body is {question}');
+      if (typeof b.question !== 'string' || !b.question.trim() || b.question.length > 1000) throw new Problem(400, 'question is 1 to 1000 characters');
+      send(res, 200, retrievalView(await d.retriever.search(b.question)));
+      return 'retrieval-search';
     }
     const m = new RegExp(`^/v1/admin/corpus/sources/${UUID}:reindex$`).exec(path);
     if (m?.[1]) {

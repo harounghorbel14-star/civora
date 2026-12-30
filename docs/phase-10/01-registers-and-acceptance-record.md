@@ -13,7 +13,8 @@
 | Work package | Branch, pull request, head | What | Evidence | State |
 |---|---|---|---|---|
 | 1 | `claude/phase-10-start` | Start record, specification audit, decisions, registers | Documents only; no code | Open, awaiting review. Not acceptance |
-| 2 | `claude/phase-10-wp2-corpus` (stacked on work package 1) | guide-ai service, `guide` schema on `pg-public`, corpus pipeline, admin corpus routes ([02](02-corpus-design.md)) | Unit 11 / 11; PostgreSQL 10 / 10 on pgvector 0.6.0 and on the pinned 0.8.7 image; the 26 drafts give 520 chunks, no embeddings (no model yet); `arch:check` rule 6 | Open, awaiting review. Not acceptance |
+| 2 | `claude/phase-10-wp2-corpus` (stacked on work package 1) | guide-ai service, `guide` schema on `pg-public`, corpus pipeline, admin corpus routes ([02](02-corpus-design.md)) | Unit 11 / 11; PostgreSQL 10 / 10 on pgvector 0.6.0 and on the pinned 0.8.7 image; the 26 drafts give 520 chunks, no embeddings (no model yet); `arch:check` rule 6 | PR #76. CI on `90f366f`: 23 of 25, the 2 Medplum checks as on `main`; the guide job 21 / 21 on both runs. Open, awaiting review. Not acceptance |
+| 3 | `claude/phase-10-wp3-retrieval` (stacked on work package 2) | Retrieval: analyser v2, language and dialect, Arabizi skeletons, BM25 + vectors, fusion, re-ranking, confidence, a staff search route ([03](03-retrieval-design.md)) | Unit 30 / 30; PostgreSQL 18 / 18; 48 / 48 five times on the CI image and once on 0.6.0. 26 of 26 developer checks first (BM25), which is **not** accuracy. A test hang found and fixed (§7 of 03) | Open, awaiting review. Not acceptance |
 
 ## 2. Dependency register
 
@@ -45,6 +46,8 @@
 | P10-PV2 | The generation and embedding models, chosen when their files can be read (OSI-approved licence, about 1–2 billion parameters, 4-bit GGUF) | P10-DEC1 | Founder (Q10-8) |
 | P10-PV3 | No-account conversations kept 30 days, redacted, then aggregates only | DI-38 | Counsel (Q10-1) |
 | P10-PV4 | The disclaimer's wording | Needed to build | Counsel (Q10-5) |
+| P10-PV5 | The question word lists: Tunisian markers, function words, intents, request words, English to French, Tunisian to Modern Standard Arabic ([03](03-retrieval-design.md) §3.2) | Written from general knowledge, no procedure facts | Native speakers (Q10-3) |
+| P10-PV6 | Retrieval numbers: BM25 k1 1.2, b 0.75; 50 candidates; fusion k 60, equal weights; re-ranking +0.5 title, +0.3 intent, +0.1 language; confidence formula ([03](03-retrieval-design.md) §4) | Common defaults | The golden sets (work package 6); the fusion weight with the real model (work package 7) |
 
 ### 3.3 Open questions
 
@@ -55,7 +58,7 @@ Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4.
 | Review | Who | State |
 |---|---|---|
 | Code review of each pull request | A person | Pending |
-| Golden sets, in each language, by native speakers (Derja and Arabizi included) | Founder to appoint (Q10-3) | Not started |
+| Golden sets and the question word lists (P10-PV5), in each language, by native speakers (Derja and Arabizi included) | Founder to appoint (Q10-3) | Not started |
 | Human evaluation panel (P10-T4) | Founder to appoint (Q10-3) | Not started |
 | Model licence | Founder (Q10-8) | Not started |
 | Security review of the Guide before any public exposure | Independent reviewer | Not started |

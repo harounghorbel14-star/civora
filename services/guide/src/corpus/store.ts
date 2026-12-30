@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import type { Chunk } from './chunker';
-import { termFrequencies } from '../text/normalise';
+import { ANALYSER, termFrequencies } from '../text/normalise';
 import type { ProcedureContent } from './content';
 
 /** What the corpus records about a source (P10-DB1; Phase 0 §8.6 provenance). */
@@ -74,9 +74,9 @@ export class CorpusStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const existing = (await client.query('SELECT id, checksum, indexed_at FROM guide.source WHERE kind = $1 AND procedure_code = $2 FOR UPDATE', [s.kind, p.code])).rows[0] as
-        { id: string; checksum: string; indexed_at: Date | null } | undefined;
-      if (existing && existing.checksum === s.checksum && existing.indexed_at) {
+      const existing = (await client.query('SELECT id, checksum, indexed_at, analyser FROM guide.source WHERE kind = $1 AND procedure_code = $2 FOR UPDATE', [s.kind, p.code])).rows[0] as
+        { id: string; checksum: string; indexed_at: Date | null; analyser: string } | undefined;
+      if (existing && existing.checksum === s.checksum && existing.indexed_at && existing.analyser === ANALYSER) {
         await client.query("UPDATE guide.source SET status = 'active', retrieved_at = now() WHERE id = $1", [existing.id]);
         await client.query('COMMIT');
         return { id: existing.id, changed: false };
@@ -86,17 +86,17 @@ export class CorpusStore {
       const values = [
         s.kind, p.code, p.slug, p.version, p.category, JSON.stringify(p.title), JSON.stringify(p.institution), publishers, JSON.stringify(p.sources),
         p.online_url, p.last_verified_on, s.checksum, draft ? null : `catalogue four-eyes approval, version ${p.version}`,
-        draft ? 'unreviewed-draft' : 'approved-published', LICENCE[s.kind], draft ? 'dev-test' : 'all', s.registeredBy, version,
+        draft ? 'unreviewed-draft' : 'approved-published', LICENCE[s.kind], draft ? 'dev-test' : 'all', s.registeredBy, version, ANALYSER,
       ];
       const id = existing
         ? (await client.query(`UPDATE guide.source SET kind = $1, procedure_code = $2, procedure_slug = $3, procedure_version = $4, category = $5, title = $6,
             institution = $7, publisher = $8, official_sources = $9, online_url = $10, retrieved_at = now(), last_verified_on = $11, checksum = $12,
             human_reviewer = $13, review_status = $14, licence_status = $15, served_in = $16, registered_by = $17, status = 'active', indexed_at = now(),
-            indexed_corpus_version = $18 WHERE id = $19 RETURNING id`, [...values, existing.id])).rows[0].id as string
+            indexed_corpus_version = $18, analyser = $19 WHERE id = $20 RETURNING id`, [...values, existing.id])).rows[0].id as string
         : (await client.query(`INSERT INTO guide.source (kind, procedure_code, procedure_slug, procedure_version, category, title, institution, publisher,
             official_sources, online_url, retrieved_at, last_verified_on, checksum, human_reviewer, review_status, licence_status, served_in, registered_by,
-            indexed_at, indexed_corpus_version)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), $11, $12, $13, $14, $15, $16, $17, now(), $18) RETURNING id`, values)).rows[0].id as string;
+            indexed_at, indexed_corpus_version, analyser)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), $11, $12, $13, $14, $15, $16, $17, now(), $18, $19) RETURNING id`, values)).rows[0].id as string;
       await client.query('DELETE FROM guide.chunk WHERE source_id = $1', [id]);
       const ids = await insertChunks(client, id, chunks);
       if (embed && chunks.length) {

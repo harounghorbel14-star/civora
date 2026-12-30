@@ -26,6 +26,7 @@ const STOP = new Set([
   'le', 'la', 'les', 'de', 'des', 'du', 'un', 'une', 'et', 'ou', 'en', 'au', 'aux', 'a', 'est', 'sont', 'pour', 'par',
   'sur', 'dans', 'avec', 'que', 'qui', 'quoi', 'ce', 'cet', 'cette', 'ces', 'son', 'sa', 'ses', 'se', 'ne', 'pas', 'il',
   'elle', 'on', 'je', 'j', 'l', 'd', 'qu', 's', 'n', 'c', 'y', 'mon', 'ma', 'mes', 'votre', 'vos', 'comment', 'faire',
+  'quel', 'quels', 'quelle', 'quelles', 'pourquoi', 'dont', 'si', 'nous', 'vous', 'leur', 'leurs',
   // English
   'the', 'of', 'and', 'or', 'to', 'in', 'on', 'for', 'is', 'are', 'be', 'by', 'with', 'what', 'how', 'do', 'does',
   'can', 'i', 'my', 'me', 'an', 'it', 'at', 'from', 'this', 'that', 'which', 'who', 'get',
@@ -34,13 +35,49 @@ const STOP = new Set([
   'ماذا', 'هل', 'لا', 'كل', 'بعد', 'قبل', 'عند', 'حسب', 'لدي', 'او',
 ]);
 
-/** Terms of a text: normalised words of two characters or more, numbers kept, stop words dropped. */
+/**
+ * The term analyser's version. Stored with every indexed source: a source indexed with another version is indexed again
+ * even when its content has not changed (store.ts).
+ *   v1  normalised words (work package 2);
+ *   v2  v1 with light stemming (work package 3): see `stem`.
+ */
+export const ANALYSER = 'v2';
+
+const ARABIC = /^[\u0621-\u064A]+$/;
+const LATIN = /^[a-z]+$/;
+
+/**
+ * Light stemming, the same for the corpus and for questions, so that singular and plural, or a word with and without a
+ * pronoun, meet. Deliberately small (no dictionary): a rule that collapses two unrelated words costs a little ranking,
+ * which BM25 and the re-ranker absorb; a missed plural costs a whole match.
+ *   Latin:  a final -s or -x after four letters or more (certificats -> certificat, impots -> impot); not -ss.
+ *   Arabic: a leading conjunction or preposition joined without the article (و، ف، ب، ل، ك: لشهادة) before five
+ *           letters or more; then a final ات، ون، ين before three letters or more;
+ *           then a final ه (taa marbuta after normalisation, or a pronoun) before three letters or more.
+ */
+export function stem(w: string): string {
+  if (LATIN.test(w)) return w.length > 4 && /[sx]$/.test(w) && !w.endsWith('ss') ? w.slice(0, -1) : w;
+  if (!ARABIC.test(w)) return w;
+  let x = w;
+  if (x.length >= 6 && /^[وفبلك]/.test(x)) x = x.slice(1);
+  if (x.length >= 5 && /(ات|ون|ين)$/.test(x)) x = x.slice(0, -2);
+  if (x.length >= 4 && x.endsWith('ه')) x = x.slice(0, -1);
+  return x;
+}
+
+/** The normalised words of a text, before stop words and stemming. */
+export function words(text: string): string[] {
+  return normalise(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2 || /^\p{N}$/u.test(w));
+}
+
+export const isStopWord = (w: string): boolean => STOP.has(w);
+
+/** Terms of a text: normalised words of two characters or more, numbers kept, stop words dropped, stemmed. */
 export function terms(text: string): string[] {
   const out: string[] = [];
-  for (const w of normalise(text).split(/[^\p{L}\p{N}]+/u)) {
-    if (w.length < 2 && !/^\p{N}$/u.test(w)) continue;
+  for (const w of words(text)) {
     if (STOP.has(w)) continue;
-    out.push(w.slice(0, 80));
+    out.push(stem(w).slice(0, 80));
   }
   return out;
 }

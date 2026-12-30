@@ -4,8 +4,8 @@
 |---|---|
 | Original roadmap | Workspace created in **Phase 2** (O-D4). Built in **Phase 10** (AI Government Assistant) |
 | Architecture | [docs/phase-2/12-ai-and-agent-infrastructure.md](../../docs/phase-2/12-ai-and-agent-infrastructure.md); ADR-010 (RAG-only assistant, model gateway), ADR-026 (agent runtime) |
-| Phase 10 | [start record and specification audit](../../docs/phase-10/00-phase-10-start-and-specification-audit.md), [registers](../../docs/phase-10/01-registers-and-acceptance-record.md), [corpus design (work package 2)](../../docs/phase-10/02-corpus-design.md) |
-| State | Work package 2: the corpus. No question is answered yet: retrieval, the model gateway and the Guide API come in the next work packages. **Not accepted** |
+| Phase 10 | [start record and specification audit](../../docs/phase-10/00-phase-10-start-and-specification-audit.md), [registers](../../docs/phase-10/01-registers-and-acceptance-record.md), [corpus (work package 2)](../../docs/phase-10/02-corpus-design.md), [retrieval (work package 3)](../../docs/phase-10/03-retrieval-design.md) |
+| State | Work packages 2 and 3: the corpus and retrieval. No question is answered yet: the model gateway, guardrails and the Guide API come next. **Not accepted** |
 
 A separate deployable (named `guide-ai` in charts and images). It imports no code of the core, the apps or the health
 bridge, and never reads the directory's tables: published procedures come through the directory's public API, with
@@ -17,9 +17,10 @@ their content signatures checked (`pnpm arch:check`, rule 6).
 |---|---|
 | `migrations-public/` | The `guide` schema on `pg-public` (T3): sources with their provenance, chunks, BM25 terms, embeddings (pgvector). Migrations table `schema_migrations_guide` |
 | `src/corpus/` | Content checks, drafts loader (dev and test only, P10-DEC2), the directory client (signature check), chunker, store, pipeline |
-| `src/text/normalise.ts` | Arabic and French normalisation, the directory's rules (P5-A3) |
+| `src/text/normalise.ts` | Arabic and French normalisation, the directory's rules (P5-A3); the term analyser (v2: light stemming) |
+| `src/retrieval/` | Language and dialect, Arabizi skeletons, question analysis, word lists (PROPOSED), hybrid retriever |
 | `src/auth/staff.ts` | Staff access tokens (audience `civora-guide`, role `guide-editor`, the cell operator's tenant) |
-| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex` |
+| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/retrieval/search` |
 | `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
 
 ## Run (dev)

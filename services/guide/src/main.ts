@@ -5,6 +5,7 @@ import { CorpusPipeline } from './corpus/pipeline';
 import { CorpusStore } from './corpus/store';
 import { loadConfig } from './config';
 import { createGuideServer } from './http';
+import { Retriever } from './retrieval/retriever';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
   const store = new CorpusStore(pool);
   const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir);
   const server = createGuideServer({
-    store, pipeline, operatorTenant: cfg.operatorTenant,
+    store, pipeline, operatorTenant: cfg.operatorTenant, retriever: new Retriever(pool, cfg.environment),
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     ready: async () => (await pool.query('SELECT 1 FROM guide.corpus_state')).rowCount === 1,
   });
