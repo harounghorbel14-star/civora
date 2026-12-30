@@ -250,6 +250,39 @@ jobs:
           CIVORA_GUIDE_DB_TESTS: required
         run: pnpm --filter @civora/guide run test
 
+  guide-model:
+    # Phase 10 work package 7: the pinned open models (P10-PV1, P10-PV2, still PROPOSED) on the runner's CPU, as a cell
+    # runs them: node-llama-cpp's prebuilt CPU binary (no build, no GPU, its install script not run), each file fetched
+    # at the revision the pack pins and kept only if its SHA-256 is the pack's. The weights are cached between runs under
+    # a key made of those checksums; they are never in the repository. Answer quality is the evaluation's business
+    # (docs/phase-10/06, 07), not this job's.
+    name: guide-ai pinned models (llama.cpp on CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..."
+      - run: pnpm --filter "@civora/guide..." run build
+      - id: pins
+        working-directory: services/guide
+        run: echo "key=$(node dist/src/tools/fetch-models.js --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/guide-models
+          key: ${{ steps.pins.outputs.key }}
+      - name: Fetch the pinned models (refused unless their SHA-256 is the pack's)
+        working-directory: services/guide
+        run: node dist/src/tools/fetch-models.js "$RUNNER_TEMP/guide-models"
+      - name: Model tests on the pinned files
+        working-directory: services/guide
+        env:
+          GUIDE_MODELS_DIR: ${{ runner.temp }}/guide-models
+        run: node --test dist/src/model.test.js
+
   health-cluster:
     # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
     # record source, the bridge), then its checks: Medplum provisioning with P7-C1/C2/C4 proved on the running server, the

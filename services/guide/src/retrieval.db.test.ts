@@ -175,12 +175,13 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
     const near = [...((await r.nearest(sample.indexed)) ?? new Map()).entries()].sort((a, b) => b[1] - a[1]);
     assert.equal(near[0]![0], sample.id);
     assert.ok(near[0]![1] > 0.999);
-    // Fused: every result is hybrid. The test double carries no meaning, so how often the checks still come first is
-    // recorded, not asserted: the fusion's weight is set from the real model's evaluation (work package 7).
+    // Fused: every result is hybrid but an Arabizi question's, which is BM25 alone (work package 7). The test double
+    // carries no meaning, so how often the checks still come first is recorded, not asserted: the fusion's weight was
+    // set from the real model's evaluation (docs/phase-10/07 §4).
     const misses: string[] = [];
     for (const [q, code] of CHECKS) {
       const x = await r.search(q);
-      assert.equal(x.mode, 'hybrid');
+      assert.equal(x.mode, x.analysis.detected.language === 'arabizi' ? 'bm25' : 'hybrid', q);
       if (x.procedures[0]?.code !== code) misses.push(`${q} -> ${x.procedures[0]?.code}`);
     }
     ctx.diagnostic(`hybrid with the hashing test double: ${CHECKS.length - misses.length}/${CHECKS.length} checks first; moved: ${misses.join(' | ') || 'none'}`);
@@ -221,7 +222,7 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
     const ok = await get(t);
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.routes, []);
-    assert.deepEqual(ok.body.templates.map((x: { id: string; version: number; status: string }) => [x.id, x.version, x.status]), [['guide.answer', 1, 'proposed']]);
+    assert.deepEqual(ok.body.templates.map((x: { id: string; version: number; status: string }) => [x.id, x.version, x.status]), [['guide.answer', 1, 'proposed'], ['guide.answer', 2, 'proposed']]);
     assert.equal(ok.body.limits.concurrent, 2);
     assert.deepEqual(ok.body.switches.guide, { enabled: true, foreign_routes: false });
     assert.deepEqual(ok.body.usage, []);

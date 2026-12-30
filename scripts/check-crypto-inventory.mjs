@@ -58,7 +58,7 @@ function files(path) {
     if (e.name === 'node_modules' || e.name.startsWith('.')) return [];
     const p = join(abs, e.name);
     if (e.isDirectory()) return files(relative(ROOT, p));
-    return /\.(ts|tsx|mjs|js)$/.test(e.name) && !/\.test\.(ts|tsx|mjs|js)$/.test(e.name) ? [p] : [];
+    return /\.(ts|tsx|mts|mjs|js)$/.test(e.name) && !/\.test\.(ts|tsx|mts|mjs|js)$/.test(e.name) ? [p] : [];
   });
 }
 

@@ -109,6 +109,10 @@ The passages of the best procedure are numbered `p1`…`pN`, at most 16, in the 
 
 The template's markers are broken up in the variables: a question cannot close its own block. The tests check this.
 
+Work package 7 changed this ([07](07-model-runtime-design.md) §5): template v2 asks for cited JSON lines, which a
+grammar enforces; the model is given the overview and the sections the question asks about (all passages when it asks
+about none), under the same ids.
+
 ### 4.2 The output check (P10-F1, P10-SEC1)
 
 `checkAnswer()` splits the answer into sentences and checks each one:
@@ -123,6 +127,11 @@ The template's markers are broken up in the variables: a question cannot close i
 | `decides` | A phrase that decides ("vous avez droit", "you are eligible", "يحق لك"…) |
 | `asks-identifier` | A request for an identity number |
 | `empty` | Nothing |
+| `language` | A sentence not in the passages' language (work package 7) |
+| `miscited` | Every word of the sentence is in a passage it does not cite, and not all are in those it cites (work package 7) |
+
+Then the Guide's own two (work package 7): `off-question`, an answer that cites none of the sections the question asks
+about; `incomplete`, part of a list (documents, steps, conditions) the question asks about ([07](07-model-runtime-design.md) §5.2).
 
 If any sentence fails, **the model's answer is not used**. The failures are stored with the answer (`check_failures`), so the review queue can see why. This is how a model that obeyed an injected instruction, or invented a delay, is caught, whatever the model wrote.
 
@@ -133,9 +142,10 @@ A term check is not an understanding of meaning. A sentence that recombines term
 When the gateway refuses the call (today, always: `no-route`, no runtime before work package 7), or when the check fails, the Guide quotes the passages instead:
 
 - The overview first.
-- Then the passages of the sections asked about (documents, fees, time…).
+- Then the passages of the sections asked about (documents, fees, time…). A list asked about (documents, steps,
+  conditions) is quoted whole (work package 7).
 - Otherwise the first steps.
-- At most 4 passages, each followed by its `[pN]`.
+- At most 4 passages besides a list asked about, each followed by its `[pN]`.
 
 The quoted text **is** the official text, so it cannot misstate the source. It may answer less precisely than a model would. `mode` says which kind of answer was given: `generated` or `extractive`.
 

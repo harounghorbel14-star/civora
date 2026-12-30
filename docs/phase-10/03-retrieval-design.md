@@ -79,7 +79,7 @@ with the golden sets (Q10-3).
 |---|---|---|
 | BM25 | Over `guide.chunk_term`; IDF and average length over the **served** chunks; weighted query terms | k1 = 1.2, b = 0.75; 50 candidates |
 | Vectors | Cosine distance (pgvector `<=>`), **only vectors of the configured model and model checksum**; a zero vector is not searched | 50 candidates |
-| Fusion | With vectors: reciprocal rank fusion of the two lists. Without: BM25 normalised by its best score. The result says which (`mode`: `bm25` or `hybrid`) | k = 60, equal weights |
+| Fusion | With vectors: each list scaled 0–1 (BM25 by its best score, similarities between the candidates' lowest and highest) and blended; no vectors for questions in Arabizi. Without: BM25 normalised by its best score. The result says which (`mode`: `bm25` or `hybrid`) | Vectors 0.5 (work package 7, [07](07-model-runtime-design.md) §4; this package had reciprocal rank fusion, k = 60, equal weights) |
 | Re-ranking | Fused score + the share of the question's content words in the procedure's title + the asked section + the answer's language | + 0.5 × title, + 0.3 intent, + 0.1 language |
 | Procedures | A procedure's score: its best passage + ½ × second + ¼ × third | 3 returned |
 | Passages | The best passages across procedures; and every passage of the best procedure in the answer's language, in order (overview, time, online, steps, documents, conditions, fees by position): the material for a walkthrough (P10-F2) | 8 |
@@ -143,7 +143,7 @@ None of this is acceptance.
 
 | What | Where |
 |---|---|
-| Embeddings from a real model; the fusion weight; a cross-encoder re-ranker | Work package 7 |
+| Embeddings from a real model; the fusion weight (both done in work package 7, [07](07-model-runtime-design.md) §4); a cross-encoder re-ranker (not done) | Work package 7 |
 | Refusal threshold, citations, the answer | Work package 5 |
 | Tuning every PROPOSED number on the golden sets | Work package 6 |
 | Review of the word lists by native speakers | Q10-3 |

@@ -37,11 +37,16 @@ function withPack(edit: (p: CountryPack, dir: string) => void): () => unknown {
 
 const refused = (load: () => unknown, message: RegExp) => assert.throws(load, (e: unknown) => e instanceof PackIntegrityError && message.test(e.message));
 
-test('the Tunisian pack: no model route yet, no foreign route at all (P10-SEC5), the Guide on, Workspace AI off', () => {
+test('the Tunisian pack: two cell routes, their models PROPOSED; no foreign route at all (P10-SEC5); the Guide on, Workspace AI off', () => {
   const { pack } = loadCountryPack('tn');
   const routes: ModelRoute[] = pack.ai?.routes ?? [];
   assert.equal(routes.some((r) => r.location === 'foreign'), false);
-  assert.equal(routes.length, 0);
+  // Phase 10 work package 7 (P10-PV2): pinned by checksum, not chosen; a pilot pack refuses them until accepted (Q10-8).
+  assert.deepEqual(routes.map((r) => [r.id, r.task, r.location, r.model.status]), [
+    ['cell-generate', 'generate', 'cell', 'proposed'],
+    ['cell-embed', 'embed', 'cell', 'proposed'],
+  ]);
+  assert.ok(routes.every((r) => /^[0-9a-f]{64}$/.test(r.model.sha256)));
   assert.equal(pack.featureFlags['ai.guide.enabled'], true);
   assert.equal(pack.featureFlags['ai.guide.foreign-routes'], false);
   assert.equal(pack.featureFlags['ai.workspace-assistant.enabled'], false);
@@ -70,7 +75,9 @@ test('only a pinned model: a file name, a SHA-256 and a licence; no other runtim
 test('a pilot pack: every agent switch off by default, and only models whose licence was accepted (ADR-026, Q10-8)', () => {
   // The development pack's case types are synthetic, so a pilot copy leaves them out.
   const pilot = (p: CountryPack, dir: string) => { p.status = 'pilot-approved'; p.caseTypes = []; rmSync(join(dir, 'case-types'), { recursive: true }); };
-  refused(withPack(pilot), /ai\.guide\.enabled must be off by default in a pilot-approved pack/);
+  // The pinned models of work package 7 are PROPOSED: a pilot copy of the pack, routes as they are, is refused for them.
+  refused(withPack((p, d) => { pilot(p, d); p.featureFlags['ai.guide.enabled'] = false; }), /licence of Qwen2\.5-1\.5B-Instruct Q4_K_M is not accepted/);
+  refused(withPack((p, d) => { pilot(p, d); p.ai = { routes: [] }; }), /ai\.guide\.enabled must be off by default in a pilot-approved pack/);
   const off = (p: CountryPack, dir: string) => { pilot(p, dir); p.featureFlags['ai.guide.enabled'] = false; };
   refused(withPack((p, d) => { off(p, d); p.ai = { routes: [ROUTE] }; }), /licence of Synthetic test model is not accepted/);
   assert.doesNotThrow(withPack((p, d) => { off(p, d); p.ai = { routes: [{ ...ROUTE, model: { ...ROUTE.model, status: 'accepted' } }] }; }));

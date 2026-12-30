@@ -8,6 +8,18 @@ packages:
 ignoredBuiltDependencies:
   - "@nestjs/core"
   - "@scarf/scarf"
+  # Phase 10 WP7: its postinstall only checks for, and may download or build, llama.cpp binaries. The CPU binary
+  # comes prebuilt in @node-llama-cpp/linux-x64 (an npm package, in the lockfile), so the script is not needed.
+  - "node-llama-cpp"
+
+# Phase 10 WP7 (P10-DEC1): the model runs on CPU. The GPU builds of llama.cpp are not installed.
+ignoredOptionalDependencies:
+  - "@node-llama-cpp/linux-x64-cuda"
+  - "@node-llama-cpp/linux-x64-cuda-ext"
+  - "@node-llama-cpp/linux-x64-vulkan"
+  - "@node-llama-cpp/win-x64-cuda"
+  - "@node-llama-cpp/win-x64-cuda-ext"
+  - "@node-llama-cpp/win-x64-vulkan"
 
 # Security floor for transitive dependencies (ADR-027). Each entry names the advisory it closes;
 # remove an entry once the direct dependency ships the fixed version itself.

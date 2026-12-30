@@ -4,6 +4,7 @@ import type { Embedder } from '../corpus/pipeline';
 import { type CivoraEnvironment, isDevOrTest } from '../environment';
 import { terms } from '../text/normalise';
 import { SkeletonIndex } from './arabizi';
+import type { QuestionLanguage } from './language';
 import { type AnalysedQuestion, analyseQuestion } from './query';
 
 /**
@@ -18,11 +19,20 @@ export const RETRIEVAL = {
   b: 0.75,
   /** Candidates from each list. */
   depth: 50,
-  rrfK: 60,
   /** Passages returned. */
   passages: 8,
   procedures: 3,
   rerank: { title: 0.5, intent: 0.3, language: 0.1 },
+  /**
+   * The vectors' share of a passage's score, the rest being BM25's (work package 7, P10-PV6, PROPOSED). Each list is
+   * scaled to 0–1 first: BM25 by its best score, the similarities between the worst and the best of the candidates.
+   */
+  vectorWeight: 0.5,
+  /**
+   * The questions vectors are used for. Not Arabizi: the embedding model reads Latin-script Derja as noise and pulled
+   * the wrong procedure first (docs/phase-10/07 §4); Arabizi keeps its skeleton matching in BM25.
+   */
+  vectorLanguages: ['msa', 'derja', 'fr', 'en'] as readonly QuestionLanguage[],
 } as const;
 
 export interface Passage {
@@ -165,15 +175,24 @@ export class Retriever {
   async search(question: string, opts: { embed?: Embedder } = {}): Promise<Retrieval> {
     const corpusVersion = Number((await this.pool.query('SELECT version FROM guide.corpus_state')).rows[0].version);
     const analysis = analyseQuestion(question, await this.skeletonIndex(corpusVersion));
-    const [lexical, dense] = await Promise.all([this.bm25(analysis), this.nearest(question, opts.embed ?? this.embed)]);
+    const useVectors = RETRIEVAL.vectorLanguages.includes(analysis.detected.language);
+    const [lexical, dense] = await Promise.all([this.bm25(analysis), useVectors ? this.nearest(question, opts.embed ?? this.embed) : Promise.resolve(null)]);
     // Hybrid only when vectors of the configured model were found; otherwise BM25 alone, and the result says so.
     const mode: Retrieval['mode'] = dense?.size ? 'hybrid' : 'bm25';
 
-    // Fusion: BM25 alone is normalised by its best score; with vectors, reciprocal rank fusion of the two lists.
+    // Fusion: each list scaled to 0–1, then blended (work package 7: reciprocal rank fusion flattened the scores, and with
+    // them the margin and the confidence, docs/phase-10/07 §4). Without vectors, BM25 normalised by its best score.
     const fused = new Map<string, number>();
     if (dense?.size) {
-      const rank = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
-      for (const list of [rank(lexical), rank(dense)]) list.forEach((id, i) => fused.set(id, (fused.get(id) ?? 0) + 1 / (RETRIEVAL.rrfK + i + 1)));
+      const best = Math.max(0, ...lexical.values());
+      const sims = [...dense.values()];
+      const [low, high] = [Math.min(...sims), Math.max(...sims)];
+      const w = RETRIEVAL.vectorWeight;
+      for (const id of new Set([...lexical.keys(), ...dense.keys()])) {
+        const l = best > 0 ? (lexical.get(id) ?? 0) / best : 0;
+        const d = dense.has(id) && high > low ? (dense.get(id)! - low) / (high - low) : 0;
+        fused.set(id, (1 - w) * l + w * d);
+      }
     } else {
       for (const [id, s] of lexical) fused.set(id, s);
     }

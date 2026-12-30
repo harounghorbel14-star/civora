@@ -26,6 +26,8 @@ export interface GuideConfig {
   directorySite: string | null;
   /** Behind the edge gateway: take the client's address from the last X-Forwarded-For entry. */
   trustProxy: boolean;
+  /** The pack's model files, checked against their SHA-256 at start (work package 7); null: no model, BM25 and quotes. */
+  modelsDir: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -42,6 +44,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   const devOrTest = isDevOrTest(environment);
   const port = Number(env.PORT ?? '3200');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT is not a port number');
+  const modelsDir = env.GUIDE_MODELS_DIR || null;
+  if (modelsDir && !modelsDir.startsWith('/')) throw new Error('GUIDE_MODELS_DIR: an absolute path');
   const draftsDir = env.GUIDE_DRAFTS_DIR || null;
   if (draftsDir && !devOrTest) throw new Error(`GUIDE_DRAFTS_DIR: Phase 5 drafts are unreviewed and refused in ${environment} (P10-DEC2)`);
   const localJwksFile = env.GUIDE_LOCAL_JWKS_FILE || null;
@@ -69,5 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
     environment, port, publicDatabaseUrl, catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl: env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`, localJwksFile, operatorTenant,
     countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
+    modelsDir,
   };
 }
