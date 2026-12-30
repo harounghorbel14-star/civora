@@ -42,9 +42,12 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
+            - name: metrics   # Prometheus only (the network policy); never routed
+              containerPort: {{ .Values.metrics.port }}
           env:
             - { name: NODE_ENV, value: production }
             - { name: PORT, value: {{ .Values.service.targetPort | quote }} }
+            - { name: GUIDE_METRICS_PORT, value: {{ .Values.metrics.port | quote }} }
             - { name: CIVORA_ENV, value: {{ .Values.environment | quote }} }
             - { name: COUNTRY_PACK, value: {{ .Values.countryPack | quote }} }
             - { name: GUIDE_OPERATOR_TENANT, value: {{ .Values.operatorTenant | quote }} }

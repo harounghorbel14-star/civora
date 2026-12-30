@@ -1,6 +1,7 @@
 """Checks the rendered civora-guide chart (Phase 10, docs/phase-10/10 §3), read on stdin.
 
-guide-ai's pods: in, only from the web app's server (no edge route, Q10-4); out, only DNS, the two databases on 5432,
+guide-ai's pods: in, only from the web app's server (no edge route, Q10-4), to the API port, and from Prometheus to the
+metrics port only (P10-SEC4, S10-2); out, only DNS, the two databases on 5432,
 Keycloak and the catalogue: no open rule, no internet. The migration Jobs: no ingress, DNS and the databases only.
 The database URLs are mounted files, never environment variables; no Phase 5 drafts (P10-DEC2); the Service sends
 traffic to the server's pods only. With --models: the models' volume is read-only and the larger resources apply.
@@ -48,11 +49,19 @@ for name, spec in (('civora-guide', server), ('civora-guide-migrate', migrate)):
 
 if server['podSelector']['matchLabels'].get('app.kubernetes.io/component') != 'server':
     fail('the server policy must select the server pods only')
-sources = [p for r in server.get('ingress', []) for p in r['from']]
+ingress = server.get('ingress', [])
+sources = [p for r in ingress for p in r['from']]
 if any('namespaceSelector' in p and p['namespaceSelector']['matchLabels'].get('kubernetes.io/metadata.name') == 'ingress' for p in sources):
     fail('guide-ai is open to the edge gateway: that is the founder\'s decision (Q10-4)')
-if [p.get('podSelector', {}).get('matchLabels') for p in sources] != [{'app.kubernetes.io/name': 'civora-web'}]:
-    fail(f'guide-ai takes requests from the web app\'s server only, found {sources}')
+for rule in ingress:
+    if sorted(p['port'] for p in rule['ports']) not in (['http'], ['metrics']):
+        fail(f'an ingress rule opens more than the API port or the metrics port: {rule}')
+api = [p for r in ingress if [x['port'] for x in r['ports']] == ['http'] for p in r['from']]
+if [p.get('podSelector', {}).get('matchLabels') for p in api] != [{'app.kubernetes.io/name': 'civora-web'}]:
+    fail(f'guide-ai takes requests from the web app\'s server only, found {api}')
+scrapers = [p for r in ingress if [x['port'] for x in r['ports']] == ['metrics'] for p in r['from']]
+if scrapers != [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'observability'}}, 'podSelector': {'matchLabels': {'app.kubernetes.io/name': 'prometheus'}}}]:
+    fail(f'the metrics port is for Prometheus only, found {scrapers}')
 
 ports = lambda rule: sorted((p['port'], p['protocol']) for p in rule['ports'])
 egress = server['egress']
@@ -93,9 +102,16 @@ if not (security.get('readOnlyRootFilesystem') and security.get('allowPrivilegeE
     fail(f'the container is not restricted: {security}')
 if deployment.get('automountServiceAccountToken') is not False:
     fail('the service account token is mounted')
-service = by_kind['Service'][0]['spec']['selector']
-if service.get('app.kubernetes.io/component') != 'server':
-    fail('the Service must select the server pods only (not the migration Jobs)')
+services = {s['metadata']['name']: s['spec'] for s in by_kind['Service']}
+if sorted(services) != ['civora-guide', 'civora-guide-metrics']:
+    fail(f'expected the API and the metrics Services, found {sorted(services)}')
+for name, spec in services.items():
+    if spec['selector'].get('app.kubernetes.io/component') != 'server':
+        fail(f'{name} must select the server pods only (not the migration Jobs)')
+if [p['targetPort'] for p in services['civora-guide']['ports']] != ['http'] or [p['targetPort'] for p in services['civora-guide-metrics']['ports']] != ['metrics']:
+    fail('the API Service routes the API port only, the metrics Service the metrics port only')
+if env.get('GUIDE_METRICS_PORT') != str(next(p['containerPort'] for p in container['ports'] if p['name'] == 'metrics')):
+    fail('GUIDE_METRICS_PORT must be the container\'s metrics port')
 for job in by_kind.get('Job', []):
     labels = job['spec']['template']['metadata']['labels']
     if labels.get('app.kubernetes.io/component') != 'migrate':

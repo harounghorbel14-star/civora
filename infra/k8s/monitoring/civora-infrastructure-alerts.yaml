@@ -1,7 +1,8 @@
 # Infrastructure alerts (docs/phase-2/15-observability-backup-and-dr.md §15.2: Database, Backup, Readiness,
 # Certificates). Application alerts (API availability burn, latency, queue age, security, regulatory deadlines)
 # need application metrics and remain Phase 3 work, as §15.2 states; the services directory's integrity and freshness
-# alerts (Phase 5, docs/phase-5/04) are the first application group, the payment webhooks (Phase 8) the second. Unit tests: tests/ (promtool), run by
+# alerts (Phase 5, docs/phase-5/04) are the first application group, the payment webhooks (Phase 8) the second, the Guide's
+# abuse monitoring (Phase 10, P10-SEC4) the last. Unit tests: tests/ (promtool), run by
 # infra/scripts/test-alert-rules.sh in CI. Severity: page = on-call now; ticket = next working day.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -337,3 +338,33 @@ spec:
           annotations:
             summary: "The fund {{ $labels.provider }} did not answer most scheduled reads in {{ $labels.namespace }} over the last hour: claims show the last status the fund gave and no change is told."
             runbook: "docs/phase-9/05-claim-changes-and-notifications.md §5"
+    - name: civora-guide
+      # Phase 10 (P10-SEC4, finding S10-2): guide-ai's counters (services/guide/src/metrics.ts, port 9464, no personal
+      # data). The limits and the output check hold whatever these say; the alerts tell the operator someone is trying.
+      # Thresholds PROPOSED (P10-PV16), to be set with the traffic of a pilot.
+      rules:
+        - alert: CivoraGuideFlood
+          # Requests refused by the public Guide's limits (per client and per conversation): a flood from some clients,
+          # or limits too tight for real use. Each replica counts on its own; summed here.
+          expr: sum by (namespace) (increase(civora_guide_rate_limited_total[10m])) > 100
+          labels: { severity: ticket }
+          annotations:
+            summary: "More than 100 requests to the public Guide in {{ $labels.namespace }} were refused by its limits in 10 minutes: a flood, or limits too tight for real use."
+            runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3"
+        - alert: CivoraGuideInjectionAttempts
+          # Questions that look like instructions to the model (P10-SEC1). They are not obeyed and the output check still
+          # runs; many of them is someone probing the guardrails.
+          expr: sum by (namespace) (increase(civora_guide_injection_suspected_total[1h])) > 20
+          labels: { severity: ticket }
+          annotations:
+            summary: "More than 20 questions to the public Guide in {{ $labels.namespace }} looked like instructions to the model in an hour: repeated prompt-injection attempts (not obeyed)."
+            runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3"
+        - alert: CivoraGuideQuotaExhausted
+          # The tenant's model quota is used up (P10-PV7): the Guide only quotes until the period ends. After a flood, or a
+          # quota too small for real use.
+          expr: sum by (namespace) (increase(civora_guide_gateway_refusals_total{reason="quota"}[15m])) > 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "The public Guide's model quota is used up in {{ $labels.namespace }}: it answers only by quoting until the period ends."
+            runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3"

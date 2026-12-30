@@ -1,0 +1,46 @@
+# promtool unit tests for the civora-guide group of civora-infrastructure-alerts.yaml (Phase 10, P10-SEC4, S10-2).
+# guide-ai starts every counter at 0, so the first refusal after a start is a rise (Phase 8 finding S8-1).
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: a flood, summed over replicas and limits; quiet traffic gives none
+    interval: 1m
+    input_series:
+      # From minute 5, one replica refuses 12 a minute for one limit and the other 10 a minute for another.
+      - { series: 'civora_guide_rate_limited_total{namespace="civora-tn",pod="guide-a",limit="messages"}', values: '0x5 12+12x30' }
+      - { series: 'civora_guide_rate_limited_total{namespace="civora-tn",pod="guide-b",limit="conversations"}', values: '0x5 10+10x30' }
+      - { series: 'civora_guide_rate_limited_total{namespace="civora-tn",pod="guide-b",limit="feedback"}', values: '0x36' }
+      # Another cell: a few refusals only.
+      - { series: 'civora_guide_rate_limited_total{namespace="civora-xx",pod="guide-a",limit="messages"}', values: '0+1x36' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: CivoraGuideFlood, exp_alerts: [] }
+      - { eval_time: 8m, alertname: CivoraGuideFlood, exp_alerts: [] }
+      - eval_time: 15m
+        alertname: CivoraGuideFlood
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn }
+            exp_annotations: { summary: "More than 100 requests to the public Guide in civora-tn were refused by its limits in 10 minutes: a flood, or limits too tight for real use.", runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3" }
+  - name: repeated prompt-injection attempts in an hour
+    interval: 1m
+    input_series:
+      - { series: 'civora_guide_injection_suspected_total{namespace="civora-tn",pod="guide-a"}', values: '0x10 1+1x60' }
+    alert_rule_test:
+      - { eval_time: 25m, alertname: CivoraGuideInjectionAttempts, exp_alerts: [] }
+      - eval_time: 45m
+        alertname: CivoraGuideInjectionAttempts
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn }
+            exp_annotations: { summary: "More than 20 questions to the public Guide in civora-tn looked like instructions to the model in an hour: repeated prompt-injection attempts (not obeyed).", runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3" }
+  - name: the model quota used up; other gateway refusals do not count
+    interval: 1m
+    input_series:
+      - { series: 'civora_guide_gateway_refusals_total{namespace="civora-tn",pod="guide-a",reason="quota"}', values: '0x10 1+1x30' }
+      - { series: 'civora_guide_gateway_refusals_total{namespace="civora-xx",pod="guide-a",reason="busy"}', values: '0+5x40' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraGuideQuotaExhausted, exp_alerts: [] }
+      - { eval_time: 13m, alertname: CivoraGuideQuotaExhausted, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: CivoraGuideQuotaExhausted
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn }
+            exp_annotations: { summary: "The public Guide's model quota is used up in civora-tn: it answers only by quoting until the period ends.", runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3" }

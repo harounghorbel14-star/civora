@@ -16,6 +16,9 @@ describe('redaction before any model and before the store (P10-SEC2)', () => {
     ['mon numéro de CIN est 99123456', { 'national-id': 1 }, 'mon numéro de CIN est [national-id]'],
     ['رقم بطاقة التعريف ٩٩١٢٣٤٥٦', { 'national-id': 1 }, 'رقم بطاقة التعريف [national-id]'],
     ['passeport Z9912345 perdu', { passport: 1 }, 'passeport [passport] perdu'],
+    ['my passport z991234 expired', { passport: 1 }, 'my passport [passport] expired'], // typed in lower case (S10-3)
+    ['CIN ９９１２３４５６', { 'national-id': 1 }, 'CIN [national-id]'], // full-width digits (S10-3)
+    ['tel ２１ ２３４ ５６７', { phone: 1 }, 'tel [phone]'],
     ['RIB 99000000000000000001', { 'bank-account': 1 }, 'RIB [bank-account]'],
     ['IBAN TN59 9900 0000 0000 0000 0001', { 'bank-account': 1 }, 'IBAN [bank-account]'],
     ['carte 4111 1111 1111 1111', { card: 1 }, 'carte [card]'],

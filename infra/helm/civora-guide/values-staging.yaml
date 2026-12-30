@@ -23,6 +23,8 @@ databaseTls:
   caSecretName: civora-db-ca
 # Addresses are documentation-only (RFC 5737 TEST-NET-1), as in pg-router's staging example: pg-public's nodes and the
 # guide store's own, chosen with the hosting (E-07). guide-ai does not go through pg-router, which fronts pg-core only.
+serviceMonitor:
+  enabled: true
 networkPolicy:
   publicDatabaseCidrs: ["192.0.2.41/32", "192.0.2.42/32"]
   storeDatabaseCidrs: ["192.0.2.51/32", "192.0.2.52/32"]
