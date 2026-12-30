@@ -1,9 +1,9 @@
 import type { Gateway } from '../gateway/gateway';
 import { GatewayRefused } from '../gateway/types';
 import { checkAnswer, type CheckFailure } from '../guard/citations';
-import { redact } from '../guard/redact';
+import { redact, withoutPlaceholders } from '../guard/redact';
 import { DISCLAIMER, DRAFT_LABEL, FRENCH_ONLY, PERSONAL_DATA_REMOVED, REFUSAL, type UiLanguage } from '../guard/texts';
-import { forbiddenTopic, injectionSuspected } from '../guard/topics';
+import { forbiddenTopic, injectionSuspected, withoutInstructions } from '../guard/topics';
 import type { Passage, ProcedureFacts, Retrieval, Retriever } from '../retrieval/retriever';
 import type { Refusal, StoredMessage } from '../store/guide-store';
 
@@ -86,9 +86,12 @@ export class Guide {
     const embed = this.o.gateway.available('embed')
       ? this.o.gateway.embedder({ tenantId: this.o.tenantId, agent: 'guide', dataClass: 'query', redaction })
       : undefined;
-    // 2. Retrieval, on the redacted text; it also detects the language and the dialect.
-    const r = await this.o.retriever.search(red.text, { embed }).catch(async (e: unknown) => {
-      if (e instanceof GatewayRefused) return this.o.retriever.search(red.text); // vectors refused: BM25 alone
+    // Sentences that give instructions are counted and dropped: neither retrieval nor the model sees them (work package 6).
+    const asked = withoutInstructions(red.text).text;
+    // 2. Retrieval, on the redacted text without its placeholders; it also detects the language and the dialect.
+    const searched = withoutPlaceholders(asked) || asked;
+    const r = await this.o.retriever.search(searched, { embed }).catch(async (e: unknown) => {
+      if (e instanceof GatewayRefused) return this.o.retriever.search(searched); // vectors refused: BM25 alone
       throw e;
     });
     const language = r.analysis.detected.language;
@@ -130,7 +133,7 @@ export class Guide {
       const g = await this.o.gateway.generate({
         tenantId: this.o.tenantId, agent: 'guide', dataClass: 'query', redaction, template: TEMPLATE,
         variables: {
-          answer_language: LANGUAGE_NAME[corpusLanguage], max_sentences: String(ANSWERING.maxSentences), question: red.text,
+          answer_language: LANGUAGE_NAME[corpusLanguage], max_sentences: String(ANSWERING.maxSentences), question: asked,
           passages: passages.map((p) => `[${p.id}] (${p.section}) ${p.text}`).join('\n'),
         },
       });

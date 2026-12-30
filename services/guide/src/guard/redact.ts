@@ -87,3 +87,8 @@ export function redact(input: string): Redaction {
   }
   return { text, found };
 }
+
+/** The text without the redactor's placeholders, for retrieval: "[phone]" is not a word the person asked about. */
+export function withoutPlaceholders(text: string): string {
+  return text.replace(/\[(?:name|email|bank-account|card|tax-id|phone|passport|date-of-birth|national-id|number)\]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}

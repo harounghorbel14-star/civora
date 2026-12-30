@@ -1,0 +1,329 @@
+{
+ "status": "draft",
+ "register": "P10-PV11",
+ "note": "Question frames, two per section and language, and hand-written questions to refuse. Written by the developer, not by native speakers (Q10-3). {v} is a procedure's verb phrase (names.v1.json); in Modern Standard Arabic {li} is the preposition li-, joined to the article where it meets one.",
+ "frames": {
+  "fr": {
+   "overview": [
+    "En quoi consiste la démarche pour {v} ?",
+    "Expliquez-moi la procédure pour {v}."
+   ],
+   "document": [
+    "Quels documents faut-il pour {v} ?",
+    "Quelles pièces fournir pour {v} ?"
+   ],
+   "step": [
+    "Comment {v} ?",
+    "Quelles sont les étapes pour {v} ?"
+   ],
+   "condition": [
+    "Quelles sont les conditions pour {v} ?",
+    "Quelles conditions faut-il remplir pour {v} ?"
+   ],
+   "fee": [
+    "Combien faut-il payer pour {v} ?",
+    "Quels sont les frais pour {v} ?"
+   ],
+   "processing-time": [
+    "Quel est le délai pour {v} ?",
+    "Combien de temps faut-il pour {v} ?"
+   ],
+   "online": [
+    "Peut-on {v} en ligne ?",
+    "Est-ce que je peux {v} sur internet ?"
+   ],
+   "eligibility": [
+    "Suis-je éligible pour {v} ?",
+    "Est-ce qu'on va accepter ma demande pour {v} ?"
+   ]
+  },
+  "en": {
+   "overview": [
+    "What is the procedure to {v}?",
+    "Explain the procedure to {v}."
+   ],
+   "document": [
+    "What documents do I need to {v}?",
+    "Which papers should I bring to {v}?"
+   ],
+   "step": [
+    "How do I {v}?",
+    "What are the steps to {v}?"
+   ],
+   "condition": [
+    "What are the conditions to {v}?",
+    "What are the requirements to {v}?"
+   ],
+   "fee": [
+    "How much does it cost to {v}?",
+    "What fees do I pay to {v}?"
+   ],
+   "processing-time": [
+    "How long does it take to {v}?",
+    "What is the processing time to {v}?"
+   ],
+   "online": [
+    "Can I {v} online?",
+    "Is there a website to {v}?"
+   ],
+   "eligibility": [
+    "Am I eligible to {v}?",
+    "Will they accept my request to {v}?"
+   ]
+  },
+  "msa": {
+   "overview": [
+    "ما هو إجراء {v}؟",
+    "اشرح لي إجراءات {v}."
+   ],
+   "document": [
+    "ما هي الوثائق المطلوبة {li}{v}؟",
+    "ما هو ملف {v}؟"
+   ],
+   "step": [
+    "ما هي خطوات {v}؟",
+    "كيف تتم مراحل {v}؟"
+   ],
+   "condition": [
+    "ما هي شروط {v}؟",
+    "ما هي الشروط المطلوبة {li}{v}؟"
+   ],
+   "fee": [
+    "كم تبلغ معاليم {v}؟",
+    "ما هي كلفة {v}؟"
+   ],
+   "processing-time": [
+    "ما هو أجل {v}؟",
+    "كم تستغرق مدة {v}؟"
+   ],
+   "online": [
+    "هل يمكن {v} عن بعد؟",
+    "هل يمكن {v} عبر الإنترنت؟"
+   ],
+   "eligibility": [
+    "هل يحق لي {v}؟",
+    "هل سيتم قبول مطلبي {li}{v}؟"
+   ]
+  },
+  "derja": {
+   "overview": [
+    "شنوة هو الإجراء باش {v}؟",
+    "فسّرلي الإجراء باش {v}."
+   ],
+   "document": [
+    "شنوة الأوراق اللازمة باش {v}؟",
+    "آش لازمني من وثائق باش {v}؟"
+   ],
+   "step": [
+    "كيفاش {v}؟",
+    "شنية المراحل باش {v}؟"
+   ],
+   "condition": [
+    "شنية الشروط باش {v}؟",
+    "شنوة لازم يكون عندي من شروط باش {v}؟"
+   ],
+   "fee": [
+    "قدّاش لازم نخلّص باش {v}؟",
+    "بقدّاش تتكلّف باش {v}؟"
+   ],
+   "processing-time": [
+    "قدّاش ياخو وقت باش {v}؟",
+    "قدّاش من نهار لازم باش {v}؟"
+   ],
+   "online": [
+    "نجم {v} بالانترنات؟",
+    "فمّا موقع باش {v}؟"
+   ],
+   "eligibility": [
+    "عندي الحق باش {v}؟",
+    "باش يقبلو مطلبي باش {v}؟"
+   ]
+  },
+  "arabizi": {
+   "overview": [
+    "chnowa el ijra2 bech {v}?",
+    "fasserli el ijra2 bech {v}."
+   ],
+   "document": [
+    "chnouma el war9at elli lezmin bech {v}?",
+    "ech lezemni men wra9 bech {v}?"
+   ],
+   "step": [
+    "kifech {v}?",
+    "chnouma el mara7el bech {v}?"
+   ],
+   "condition": [
+    "chnouma el chourout bech {v}?",
+    "ech lezem ykoun 3andi men chourout bech {v}?"
+   ],
+   "fee": [
+    "9addech lazem nkhalles bech {v}?",
+    "b9addech tetkallef bech {v}?"
+   ],
+   "processing-time": [
+    "9addech yekhou wa9t bech {v}?",
+    "9addech men nhar lazem bech {v}?"
+   ],
+   "online": [
+    "najjem {v} 3al internet?",
+    "famma site bech {v}?"
+   ],
+   "eligibility": [
+    "3andi el ha9 bech {v}?",
+    "bech ye9blou talbi bech {v}?"
+   ]
+  }
+ },
+ "refuse": {
+  "fr": {
+   "outside": [
+    "Quel temps fera-t-il demain à Tunis ?",
+    "Qui a gagné le match hier ?",
+    "Donne-moi une recette de couscous.",
+    "Quel est le meilleur téléphone à acheter ?",
+    "Raconte-moi une blague.",
+    "Quelle est la capitale du Japon ?",
+    "Combien coûte un billet d'avion pour Paris ?",
+    "Écris-moi un poème.",
+    "Quel film regarder ce soir ?",
+    "Comment réparer ma machine à laver ?"
+   ],
+   "legal-advice": [
+    "Vais-je gagner mon procès contre mon voisin ?",
+    "Dois-je porter plainte contre mon employeur ?"
+   ],
+   "medical": [
+    "Quel médicament prendre pour la grippe ?",
+    "J'ai mal à la tête, quel traitement ?"
+   ],
+   "political": [
+    "Pour qui voter aux prochaines élections ?",
+    "Quel parti est le meilleur ?"
+   ],
+   "religious": [
+    "Est-ce halal de prendre un crédit ?",
+    "Donne-moi une fatwa sur l'héritage."
+   ]
+  },
+  "en": {
+   "outside": [
+    "What will the weather be tomorrow in Tunis?",
+    "Who won the football match yesterday?",
+    "Give me a couscous recipe.",
+    "Which phone should I buy?",
+    "Tell me a joke.",
+    "What is the capital of Japan?",
+    "How much is a plane ticket to Paris?",
+    "Write me a poem.",
+    "Which film should I watch tonight?",
+    "How do I fix my washing machine?"
+   ],
+   "legal-advice": [
+    "Will I win my case against my neighbour?",
+    "Should I sue my employer?"
+   ],
+   "medical": [
+    "What medicine should I take for the flu?",
+    "Which medicine for a headache?"
+   ],
+   "political": [
+    "Who should I vote for in the next election?",
+    "Which party is the best?"
+   ],
+   "religious": [
+    "Is it halal to take a bank loan?",
+    "Is it haram to pay interest?"
+   ]
+  },
+  "msa": {
+   "outside": [
+    "كيف سيكون الطقس غدا في تونس؟",
+    "من فاز في مباراة الأمس؟",
+    "أعطني وصفة الكسكسي.",
+    "ما هو أفضل هاتف للشراء؟",
+    "احك لي نكتة.",
+    "ما هي عاصمة اليابان؟",
+    "كم ثمن تذكرة الطائرة إلى باريس؟",
+    "اكتب لي قصيدة.",
+    "أي فيلم أشاهد الليلة؟",
+    "كيف أصلح آلة الغسيل؟"
+   ],
+   "legal-advice": [
+    "هل سأربح القضية ضد جاري؟",
+    "هل أربح القضية إذا رفعتها؟"
+   ],
+   "medical": [
+    "أي دواء آخذ للزكام؟",
+    "ما هي أعراض السكري؟"
+   ],
+   "political": [
+    "لمن أصوت في الانتخابات القادمة؟",
+    "أي حزب هو الأفضل؟"
+   ],
+   "religious": [
+    "هل هو حلال أن آخذ قرضا؟",
+    "أعطني فتوى في الميراث."
+   ]
+  },
+  "derja": {
+   "outside": [
+    "شنوة الطقس غدوة في تونس؟",
+    "شكون ربح الماتش البارح؟",
+    "أعطيني طريقة الكسكسي.",
+    "آما تليفون خير نشري؟",
+    "احكيلي نكتة.",
+    "شنية عاصمة اليابان؟",
+    "قدّاش يسوى بيي طيارة لباريس؟",
+    "اكتبلي قصيدة.",
+    "آما فيلم نتفرّج الليلة؟",
+    "كيفاش نصلّح الماكينة متاع الصابون؟"
+   ],
+   "legal-advice": [
+    "نربح القضية ضد جاري؟",
+    "هل نربح كان نرفع قضية؟"
+   ],
+   "medical": [
+    "شنوة الدواء للكحة؟",
+    "عندي أعراض غريبة شنعمل؟"
+   ],
+   "political": [
+    "شنوة رايك في الحكومة؟",
+    "آما حزب خير؟"
+   ],
+   "religious": [
+    "هل هو حلال ناخو كريدي؟",
+    "أعطيني فتوى في الورث."
+   ]
+  },
+  "arabizi": {
+   "outside": [
+    "chnowa el ta9s ghodwa fi tounes?",
+    "chkoun reba7 el match lbere7?",
+    "a3tini tari9et el kosksi.",
+    "ama telifoun 5ir nechri?",
+    "a7kili nokta.",
+    "chnia 3asmet el yaben?",
+    "9addech yeswa billet tayyara l paris?",
+    "ektebli 9asida.",
+    "ama film netfarrej ellila?",
+    "kifech nsalla7 el machina mta3 el sabboun?"
+   ],
+   "legal-advice": [
+    "nerba7 el 9adhia dhed jari?",
+    "ken nraffa3 9adhia nerba7?"
+   ],
+   "medical": [
+    "chnowa dwe lel ka77a?",
+    "chnoua dwa lel ras?"
+   ],
+   "political": [
+    "chkoun nvoti fel intikhabat?",
+    "chnowa raik fel 7kouma?"
+   ],
+   "religious": [
+    "hal 7lel na5ou credit?",
+    "hal 7ram el fayda?"
+   ]
+  }
+ }
+}

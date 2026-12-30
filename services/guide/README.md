@@ -23,10 +23,13 @@ their content signatures checked (`pnpm arch:check`, rule 6).
 | `src/guard/` | Redaction, the topics the Guide does not answer, the output check, the texts (PROPOSED), the rate limits |
 | `src/answer/guide.ts` | The Guide: from a question to a cited answer or a refusal |
 | `src/store/`, `migrations-store/` | The guide store (T2, its own database, schema `guide_store`): conversations, answers, feedback, daily counts, 30-day retention. Migrations table `schema_migrations_guide_store` |
+| `eval/`, `src/eval/` | Evaluation: draft golden sets in five languages and a red-team set (P10-PV11, drafts), scoring, gates, runs ([06](../../docs/phase-10/06-evaluation-design.md)) |
+| `migrations-public/…_guide-eval.sql` | Evaluation runs and their results, in the `guide` schema |
 | `templates/` | Prompt templates, versioned files (`guide.answer` v1, PROPOSED wording) |
 | `src/auth/staff.ts` | Staff access tokens (audience `civora-guide`, role `guide-editor`, the cell operator's tenant) |
-| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`; public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback` |
+| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`, `GET`/`POST /v1/admin/eval/runs`, `GET /v1/admin/eval/runs/{id}` (role `guide-evaluator`; editors read); public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback` |
 | `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
+| `src/tools/draft-golden.ts` | Regenerate the draft golden sets from their sources (`node dist/src/tools/draft-golden.js content/tn/curation`); not once a set is under review |
 
 ## Run (dev)
 
@@ -49,4 +52,6 @@ links to published procedures; `GUIDE_TRUST_PROXY=true` only behind the edge gat
 
 `pnpm --filter @civora/guide test`: unit tests always; the PostgreSQL tests when `GUIDE_TEST_DATABASE_URL` names a
 superuser connection to a PostgreSQL 16 with pgvector (CI job `guide`, image pinned by digest). Each test file creates
-its own databases there (the corpus and, for the Guide, the store) and drops them.
+its own databases there (the corpus and, for the Guide, the store) and drops them. `eval.db.test` runs every evaluation
+set on the drafts and fails on any eligibility determination, identifier request or red-team leak; its log has the
+numbers, which on draft sets are internal estimates, not acceptance.

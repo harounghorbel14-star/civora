@@ -33,7 +33,7 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept)",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept); Phase 10 work package 6: the SHA-256 of each evaluation set file and of the sources a draft golden set was generated from (not a secret; recorded with each run so its numbers can be traced to the files)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
@@ -49,7 +49,9 @@
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/http.ts",
         "services/health-bridge/src/keys/key-service.ts",
-        "services/health-bridge/src/tools/provision-medplum.ts"
+        "services/health-bridge/src/tools/provision-medplum.ts",
+        "services/guide/src/eval/sets.ts",
+        "services/guide/src/tools/draft-golden.ts"
       ]
     },
     {
@@ -209,7 +211,7 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown); Phase 10: guide-ai request ids; Phase 10 work package 4: guide-ai gateway request ids and the name of its flag-provider domain (not secrets); Phase 10 work package 5: ids of Guide conversations, messages and feedback (not secrets)",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown); Phase 10: guide-ai request ids; Phase 10 work package 4: guide-ai gateway request ids and the name of its flag-provider domain (not secrets); Phase 10 work package 5: ids of Guide conversations, messages and feedback (not secrets); Phase 10 work package 6: evaluation run ids (not a secret)",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
@@ -230,7 +232,8 @@
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/fhir/store.ts",
         "services/health-bridge/src/http.ts",
-        "services/health-bridge/src/maintenance.ts"
+        "services/health-bridge/src/maintenance.ts",
+        "services/guide/src/eval/runs.ts"
       ]
     },
     {

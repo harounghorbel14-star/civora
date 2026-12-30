@@ -40,12 +40,13 @@ export const DIALECT_STOP = new Set([
  */
 export const INTENT_WORDS: Record<Exclude<Section, 'overview'>, string[]> = {
   document: ['documents', 'document', 'piece', 'pieces', 'papier', 'papiers', 'dossier', 'fournir', 'papers', 'paperwork',
-    'bring', 'وثائق', 'وثيقه', 'اوراق', 'ورقه', 'ورق', 'مؤيدات', 'ملف', 'war9a', 'wra9', 'awra9', 'warka', 'papiet', 'papiers'],
+    'bring', 'وثائق', 'وثيقه', 'اوراق', 'ورقه', 'ورق', 'مؤيدات', 'ملف', 'war9a', 'wra9', 'awra9', 'warka', 'papiet', 'papiers',
+    'war9at', 'wra9at', 'lwra9'],
   fee: ['prix', 'cout', 'coute', 'frais', 'payer', 'tarif', 'combien', 'montant', 'timbre', 'fee', 'fees', 'cost', 'price',
     'pay', 'much', 'معلوم', 'معاليم', 'كلفه', 'ثمن', 'سعر', 'دفع', 'خلاص', 'قداش', 'نخلص', 'فلوس', '9adech', 'gadech', 'flous',
-    'n5alles', 'nkhalles', 'khlass', '5lass', 'soum'],
+    'n5alles', 'nkhalles', 'khlass', '5lass', 'soum', 'بقداش', 'تتكلف', 'يتكلف', 'b9addech', 'tetkallef', 'yetkallef'],
   'processing-time': ['delai', 'delais', 'duree', 'temps', 'quand', 'jours', 'long', 'time', 'delay', 'days', 'when',
-    'اجال', 'اجل', 'مده', 'وقت', 'متي', 'ايام', 'وقتاش', 'wa9tech', 'wa9t', 'wakt', 'nhar', 'iyem'],
+    'اجال', 'اجل', 'مده', 'وقت', 'متي', 'ايام', 'وقتاش', 'wa9tech', 'wa9t', 'wakt', 'nhar', 'iyem', 'نهار', 'نهارات', 'يوم'],
   step: ['etapes', 'etape', 'procedure', 'demarche', 'demarches', 'steps', 'step', 'process', 'procedure', 'مراحل', 'خطوات',
     'اجراءات', 'كيفاش', 'kifech', 'kifach', 'kifeh', 'comment', 'how'],
   condition: ['conditions', 'condition', 'eligible', 'requis', 'requirements', 'eligibility', 'شروط', 'شرط', 'chourout', 'chorout'],

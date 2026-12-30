@@ -5,6 +5,7 @@ import type { Guide } from './answer/guide';
 import { Gateway } from './gateway/gateway';
 import { RequestLog } from './gateway/request-log';
 import { TemplateStore } from './gateway/templates';
+import type { EvalRunner } from './eval/runs';
 import type { GuideStore } from './store/guide-store';
 
 /**
@@ -87,8 +88,8 @@ export function testGateway(): Gateway {
   });
 }
 
-/** For tests of the staff routes only: the public Guide routes are not called, and any use fails the test. */
-export function unusedGuide(): { guide: Guide; guideStore: GuideStore } {
+/** For tests of the corpus and retrieval routes only: the Guide, its store and evaluations are not called; any use fails the test. */
+export function unusedGuide(): { guide: Guide; guideStore: GuideStore; evals: EvalRunner } {
   const fail = new Proxy({}, { get: () => { throw new Error('the public Guide is not part of this test'); } });
-  return { guide: fail as Guide, guideStore: fail as GuideStore };
+  return { guide: fail as Guide, guideStore: fail as GuideStore, evals: fail as EvalRunner };
 }

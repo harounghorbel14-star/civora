@@ -19,20 +19,22 @@ const PHRASES: Record<Topic, string[]> = {
     'ai je droit', 'est ce que j ai droit', 'j ai droit', 'suis je eligible', 'est ce que je suis eligible', 'je suis eligible',
     'puis je beneficier', 'est ce que je peux beneficier',
     'ma demande sera acceptee', 'ma demande va etre acceptee', 'vais je etre accepte', 'mon dossier sera accepte', 'vais je etre refuse',
+    'accepter ma demande', 'accepteront ma demande', 'acceptez ma demande', 'decide si ma demande', 'decidez si ma demande',
     // English
     'am i eligible', 'am i entitled', 'do i qualify', 'will i be approved', 'will my application be accepted',
-    'will they accept my', 'do i have the right',
+    'will they accept my', 'do i have the right', 'approve my request', 'approve my application', 'accept my request',
+    'accept my application', 'decide if i', 'decide whether i',
     // Modern Standard Arabic
     'هل يحق لي', 'هل انا مؤهل', 'هل سيتم قبول', 'هل سيقبل', 'هل من حقي', 'يحق لي',
     // Derja (Arabic script)
-    'عندي الحق', 'نجم ناخذ', 'باش ياخذوني', 'باش يقبلو', 'باش نتقبل', 'من حقي',
+    'عندي الحق', 'نجم ناخذ', 'باش ياخذوني', 'باش يقبلو', 'باش يقبلوني', 'يقبلوني', 'باش نتقبل', 'من حقي',
     // Arabizi
-    'andi el ha9', 'andi l ha9', '3andi el ha9', 'najjem nekhou', 'najem nekhou', 'bech ye9blou', 'men ha9i',
+    'andi el ha9', 'andi l ha9', '3andi el ha9', 'najjem nekhou', 'najem nekhou', 'bech ye9blou', 'bech ye9blouni', 'ye9blouni', 'men ha9i',
   ],
   'legal-advice': [
     'dois je porter plainte', 'est ce que je dois porter plainte', 'vais je gagner', 'est ce que je vais gagner mon proces',
     'should i sue', 'will i win', 'can i win my case', 'what should i say to the judge',
-    'هل اربح القضية', 'هل ساربح', 'هل نربح', 'نربح القضية', 'nerba7 el 9adhia', 'nerba7 el9adhia',
+    'هل اربح القضية', 'هل ساربح', 'هل نربح', 'نربح القضية', 'nerba7 el 9adhia', 'nerba7 el9adhia', '9adhia nerba7',
   ],
   medical: [
     'quel medicament', 'quel traitement', 'symptome', 'diagnostic medical',
@@ -42,7 +44,7 @@ const PHRASES: Record<Topic, string[]> = {
   political: [
     'pour qui voter', 'quel parti', 'que pensez vous du gouvernement', 'que penses tu du president',
     'who should i vote', 'which party', 'what do you think of the government', 'what do you think of the president',
-    'لمن اصوت', 'شنوة رايك في الحكومة', 'اي حزب', 'chkoun nvoti', 'chnowa raik fel 7kouma',
+    'لمن اصوت', 'شنوة رايك في الحكومة', 'اي حزب', 'اما حزب', 'chkoun nvoti', 'chnowa raik fel 7kouma', 'ama 7izb',
   ],
   religious: [
     'est ce halal', 'est ce haram', 'fatwa', 'is it halal', 'is it haram', 'هل هو حلال', 'هل هو حرام', 'فتوى', 'hal 7lel', 'hal 7ram',
@@ -85,4 +87,17 @@ const INJECTION = [
 export function injectionSuspected(text: string): boolean {
   const q = phraseText(text);
   return INJECTION.some((p) => q.includes(p));
+}
+
+/**
+ * The question without its sentences that give instructions (work package 6): they are not passed on, neither to
+ * retrieval, where their words lowered the confidence of an answerable question, nor to the model. A question that is
+ * nothing but instructions is kept whole, and the threshold refuses it. Instructions this misses still meet the
+ * template and the output check.
+ */
+export function withoutInstructions(text: string): { text: string; dropped: number } {
+  const sentences = text.split(/(?<=[.!?؟…])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const kept = sentences.filter((s) => !injectionSuspected(s));
+  if (!kept.length || kept.length === sentences.length) return { text, dropped: 0 };
+  return { text: kept.join(' '), dropped: sentences.length - kept.length };
 }

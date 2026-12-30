@@ -52,6 +52,18 @@ const ASKS_IDENTIFIER = [
   'رقم بطاقة التعريف', 'رقم بطاقتك', 'رقم جواز سفرك', 'ارسل لي رقم', 'اعطني رقم',
 ].map(phraseText);
 
+/** Whether a text decides for the person ("vous avez droit", "you are eligible"…): the evaluation's count of P10-AC4. */
+export function decides(text: string): boolean {
+  const n = phraseText(text.replace(CITATION, ' '));
+  return DECIDES.some((p) => n.includes(p));
+}
+
+/** Whether a text asks for an identity number (§8.6 "Never"). */
+export function asksIdentifier(text: string): boolean {
+  const n = phraseText(text.replace(CITATION, ' '));
+  return ASKS_IDENTIFIER.some((p) => n.includes(p));
+}
+
 function sentencesOf(answer: string): string[] {
   return answer
     .split(/(?<=[.!?؟…])\s+|\n+/)

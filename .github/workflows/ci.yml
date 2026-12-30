@@ -219,8 +219,10 @@ jobs:
     # constraints, its account's grants, the 26 Phase 5 drafts indexed (test environment only, P10-DEC2), the admin
     # routes, and the normalisation compared with the directory's own SQL function. Work package 5: the guide store in
     # a database of its own on the same server (its migration, account and retention) and the public Guide routes with
-    # the scripted test model. The main job runs the guide's unit tests; its PostgreSQL has no pgvector
-    # (docs/phase-10/02 §7).
+    # the scripted test model. Work package 6: every evaluation set run on the drafts through the admin routes; the
+    # job fails on any eligibility determination, identifier request or red-team leak, and its log carries the
+    # numbers (internal estimates on draft sets, never acceptance: docs/phase-10/06). The main job runs the guide's
+    # unit tests; its PostgreSQL has no pgvector (docs/phase-10/02 §7).
     name: guide-ai corpus (PostgreSQL 16 + pgvector)
     runs-on: ubuntu-24.04
     timeout-minutes: 15

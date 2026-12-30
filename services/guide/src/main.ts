@@ -1,6 +1,8 @@
 import { loadCountryPack } from '@civora/country-packs';
 import { Pool } from 'pg';
 import { Guide } from './answer/guide';
+import { EvalRunner } from './eval/runs';
+import { loadSets } from './eval/sets';
 import { StaffVerifier } from './auth/staff';
 import { HttpCatalogue } from './corpus/catalogue-client';
 import { CorpusPipeline } from './corpus/pipeline';
@@ -43,9 +45,11 @@ async function main(): Promise<void> {
   const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir, embedCorpus);
   const retriever = new Retriever(pool, cfg.environment);
   const guideStore = new GuideStore(storePool);
+  const guide = new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite });
+  // The sets are read when a run starts, so a run always records the files it used.
+  const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
   const server = createGuideServer({
-    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy,
-    guide: new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite }),
+    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     // Ready when both databases answer and both schemas are migrated (a query on a missing table throws).
     ready: async () => {
