@@ -25,6 +25,11 @@ export function healthPendingCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_health_login`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/auth/health/callback', maxAge: 600 } };
 }
 
+/** The pending sign-in of the Guide console's client (Phase 10 work package 8b): limited to its own callback. */
+export function guidePendingCookie(cfg: WebConfig): CookieSpec {
+  return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_guide_login`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/auth/guide/callback', maxAge: 600 } };
+}
+
 /** A recovery attempt in this browser (no session yet); read only by the eID completion route, after the interstitial. */
 export function recoveryCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_recovery`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'strict', path: '/identity/eid/complete', maxAge: 600 } };

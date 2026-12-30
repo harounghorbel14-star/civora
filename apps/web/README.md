@@ -49,6 +49,8 @@ dev-only key, `infra/compose/.generated/web-client.pem`). Settings:
 | `APP_MODE` | `citizen` (default), `verifier`, `editor`, `workspace`, or `clinic` (Phase 7, below) |
 | `HEALTH_URL` | Phase 7: the health bridge as this server reaches it. Optional in the citizen app (the health pages appear only when it is set); required in `clinic` mode |
 | `HEALTH_CLIENT_ID` | Phase 7: the citizens realm's health client (default `civora-health-web`) |
+| `GUIDE_URL` | Phase 10: guide-ai as this server reaches it. Citizen app: the Guide page. Workspace: the Guide console |
+| `GUIDE_CLIENT_ID` | Phase 10, Workspace: the staff realm's Guide console client (default `civora-guide-web`) |
 
 The core must be told the URLs it is reached under (`CORE_PUBLIC_URLS`) so it can check the proofs' `htu`.
 
@@ -82,6 +84,12 @@ With `GUIDE_URL` set (an origin, https outside dev and test; refused in the clin
 with `GUIDE_TRUST_PROXY=true` and is reachable from the web app alone). No sign-in. Without `GUIDE_URL` the page is not
 found. Design: docs/phase-10/08. Browser test: `infra/tests/guide-web/guide-web.cjs` (needs `GUIDE_E2E_ADMIN_URL`, a
 PostgreSQL superuser with pgvector, and the guide and web packages built).
+
+In the Workspace, `GUIDE_URL` adds the Guide console under `/[lang]/workspace/guide`. The officer is signed in to the
+console's own client (`GUIDE_CLIENT_ID`) from their Keycloak session without being asked. Its tokens are for guide-ai
+only and bound to their own DPoP key, kept in the server's session apart from the core's, and never sent to the
+browser. guide-ai decides who may do what (roles `guide-editor` and `guide-evaluator`, the cell operator's tenant).
+Design: docs/phase-10/09. Browser test: `PARTS=guide infra/tests/keycloak-realms/run.sh`.
 
 ## Tests
 

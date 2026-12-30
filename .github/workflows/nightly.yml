@@ -183,6 +183,9 @@ jobs:
           # Phase 9 week 8 (docs phase-9/09, phase-9/10, phase-9/11): a SIMULATED university's diplomas issued by two
           # people, collected in the wallet, checked by link and offline from a QR code, revoked. Synthetic data only.
           - { half: "diplomas (issuer portal, wallet, offline check)", parts: "diplomas" }
+          # Phase 10 work package 8b (doc phase-10/09): guide-ai (pgvector, the 26 drafts, no model) and the Guide console in
+          # the Workspace: its own client, guide-ai's roles and tenant, corpus, runs, the review queue. Synthetic data only.
+          - { half: "Guide console (Workspace)", parts: "guide" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
