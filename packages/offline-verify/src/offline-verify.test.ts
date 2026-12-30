@@ -106,7 +106,11 @@ describe('offline verification of a diploma (P9-AC2)', () => {
     const payload = JSON.parse(Buffer.from(p!, 'base64url').toString());
     const forged = `${h}.${b64u(JSON.stringify({ ...payload, exp: payload.exp + 1 }))}.${s}~`;
     assert.equal((await verifyOffline(forged, t, NOW)).reason, 'signature');
-    const flipped = d.jwt.slice(0, -2) + (d.jwt.endsWith('A') ? 'B' : 'A') + d.jwt.slice(-1);
+    // The second-to-last character of the signature carries six signed bits (the last one carries padding bits too).
+    // Its replacement is chosen from that same character, so the signature always changes: chosen from the last one,
+    // the "flip" wrote A over an A about once in 64 runs, and the unchanged signature verified.
+    const flipped = d.jwt.slice(0, -2) + (d.jwt.at(-2) === 'A' ? 'B' : 'A') + d.jwt.slice(-1);
+    assert.notEqual(flipped, d.jwt);
     assert.equal((await verifyOffline(`${flipped}~`, t, NOW)).outcome, 'invalid');
     const stranger = b64u(JSON.stringify(['salt', 'degree_title', 'Doctorat']));
     assert.equal((await verifyOffline(`${d.jwt}~${stranger}~`, t, NOW)).reason, 'disclosure');
