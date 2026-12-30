@@ -15,6 +15,7 @@
 | 1 | `claude/phase-10-start` | Start record, specification audit, decisions, registers | Documents only; no code | Open, awaiting review. Not acceptance |
 | 2 | `claude/phase-10-wp2-corpus` (stacked on work package 1) | guide-ai service, `guide` schema on `pg-public`, corpus pipeline, admin corpus routes ([02](02-corpus-design.md)) | Unit 11 / 11; PostgreSQL 10 / 10 on pgvector 0.6.0 and on the pinned 0.8.7 image; the 26 drafts give 520 chunks, no embeddings (no model yet); `arch:check` rule 6 | PR #76. CI on `90f366f`: 23 of 25, the 2 Medplum checks as on `main`; the guide job 21 / 21 on both runs. Open, awaiting review. Not acceptance |
 | 3 | `claude/phase-10-wp3-retrieval` (stacked on work package 2) | Retrieval: analyser v2, language and dialect, Arabizi skeletons, BM25 + vectors, fusion, re-ranking, confidence, a staff search route ([03](03-retrieval-design.md)) | Unit 30 / 30; PostgreSQL 18 / 18; 48 / 48 five times on the CI image and once on 0.6.0. 26 of 26 developer checks first (BM25), which is **not** accuracy. A test hang found and fixed (§7 of 03) | Open, awaiting review. Not acceptance |
+| 4 | `claude/phase-10-wp4-gateway` (stacked on work package 3) | Model gateway: routes in the country pack with its checks, the location policy, per-tenant switches, limits and queue, usage, versioned templates, a log without text, the scripted test model, `GET /v1/admin/gateway` ([04](04-model-gateway-design.md)) | Pack 26 / 26; gateway unit 18 / 18; guide suite 67 / 67 twice on the CI image and once on 0.6.0. No real model runs yet (work package 7) | Open, awaiting review. Not acceptance |
 
 ## 2. Dependency register
 
@@ -48,6 +49,8 @@
 | P10-PV4 | The disclaimer's wording | Needed to build | Counsel (Q10-5) |
 | P10-PV5 | The question word lists: Tunisian markers, function words, intents, request words, English to French, Tunisian to Modern Standard Arabic ([03](03-retrieval-design.md) §3.2) | Written from general knowledge, no procedure facts | Native speakers (Q10-3) |
 | P10-PV6 | Retrieval numbers: BM25 k1 1.2, b 0.75; 50 candidates; fusion k 60, equal weights; re-ranking +0.5 title, +0.3 intent, +0.1 language; confidence formula ([03](03-retrieval-design.md) §4) | Common defaults | The golden sets (work package 6); the fusion weight with the real model (work package 7) |
+| P10-PV7 | Gateway limits: 60 requests per tenant per minute, 200,000 tokens per tenant per day, 2 calls at the model, 8 waiting for at most 15 s, a 60 s deadline ([04](04-model-gateway-design.md) §5) | Sized for a small CPU model | Measured with the real model (work package 7); the founder for a pilot |
+| P10-PV8 | The wording of the answer template `guide.answer` v1 ([04](04-model-gateway-design.md) §6) | Needed to call a model; the checks are in code (work package 5) | Counsel and the content team (Q10-5) |
 
 ### 3.3 Open questions
 

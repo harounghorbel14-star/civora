@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { Client } from 'pg';
+import { Gateway } from './gateway/gateway';
+import { RequestLog } from './gateway/request-log';
+import { TemplateStore } from './gateway/templates';
 
 /**
  * Test support for the PostgreSQL tests (not a test file itself; left out of the package like the tests): a fresh
@@ -54,4 +57,12 @@ export async function dropDatabase(adminUrl: string, dbName: string): Promise<vo
   } finally {
     await admin.end();
   }
+}
+
+/** A gateway with no model route, as the Tunisian pack has today: every model call is refused. */
+export function testGateway(): Gateway {
+  return new Gateway({
+    routes: [], adapters: new Map(), templates: new TemplateStore(), log: new RequestLog(() => undefined),
+    flags: { enabled: async () => true, foreignRoutes: async () => false },
+  });
 }

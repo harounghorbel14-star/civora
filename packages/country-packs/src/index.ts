@@ -36,6 +36,19 @@ export interface CountryPack {
   /** Case types (P6-D3): workflows as data, one file per code under `case-types/`. */
   caseTypes?: string[];
   featureFlags: Record<string, boolean | string | number>;
+  /** Model routes for the AI agents (ADR-010; Phase 10 P10-D3). Absent: no agent may call a model. */
+  ai?: { routes: ModelRoute[] };
+}
+
+export interface ModelRoute {
+  id: string;
+  task: 'generate' | 'embed';
+  /** cell: in the CIVORA cell itself; in-country: another host in the country; foreign: outside it (D10). */
+  location: 'cell' | 'in-country' | 'foreign';
+  runtime: 'llama-cpp';
+  model: { name: string; file: string; sha256: string; licence: string; card?: string; status: 'proposed' | 'accepted' };
+  settings: { contextSize?: number; maxTokens?: number; temperature?: number; seed?: number; dimensions?: number };
+  approval?: { by: string; on: string; reference: string };
 }
 
 export interface LoadedPack {
@@ -119,7 +132,33 @@ export function loadCountryPack(packId: string, baseDir: string = DEFAULT_PACKS_
     }
   }
   const caseTypes = loadCaseTypes(packDir, pack, rulePacks, ajv);
+  checkAi(pack);
   return { pack, rulePacks, caseTypes, digest };
+}
+
+/**
+ * The AI rules that are the pack's to keep (ADR-010, ADR-026; Phase 2 doc 12 §12.3 and §12.4):
+ * - a foreign route exists only with a recorded approval (D10: the contracting institution approves);
+ * - a pilot or production pack has no foreign route without one, and only models whose licence was accepted (Q10-8);
+ * - every agent's switch (`ai.<agent>.enabled`) is off by default in a pilot or production pack: a tenant turns it on.
+ */
+function checkAi(pack: CountryPack): void {
+  const routes = pack.ai?.routes ?? [];
+  const ids = new Set<string>();
+  for (const r of routes) {
+    if (ids.has(r.id)) throw new PackIntegrityError(`model route ${r.id} is listed twice`);
+    ids.add(r.id);
+    if (r.location === 'foreign' && !r.approval) throw new PackIntegrityError(`model route ${r.id} is foreign and has no recorded approval (D10)`);
+    if (r.task === 'embed' && !r.settings.dimensions) throw new PackIntegrityError(`model route ${r.id} embeds and does not state its dimensions`);
+    if (pack.status !== 'synthetic-development-only' && r.model.status !== 'accepted') {
+      throw new PackIntegrityError(`model route ${r.id}: the licence of ${r.model.name} is not accepted, so it cannot be part of a ${pack.status} pack`);
+    }
+  }
+  if (pack.status !== 'synthetic-development-only') {
+    for (const [flag, value] of Object.entries(pack.featureFlags)) {
+      if (/^ai\.[a-z0-9-]+\.enabled$/.test(flag) && value !== false) throw new PackIntegrityError(`${flag} must be off by default in a ${pack.status} pack (ADR-026)`);
+    }
+  }
 }
 
 /**

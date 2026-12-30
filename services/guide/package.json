@@ -13,6 +13,8 @@
     "migrate:public": "node-pg-migrate up --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_guide --check-order"
   },
   "dependencies": {
+    "@civora/country-packs": "workspace:*",
+    "@civora/feature-flags": "workspace:*",
     "jose": "6.2.15",
     "node-pg-migrate": "8.0.4",
     "pg": "8.23.1"
@@ -26,6 +28,7 @@
     "dist",
     "!dist/**/*.test.*",
     "!dist/**/*.map",
-    "migrations-public"
+    "migrations-public",
+    "templates"
   ]
 }

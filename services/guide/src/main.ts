@@ -1,17 +1,30 @@
+import { loadCountryPack } from '@civora/country-packs';
 import { Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
 import { HttpCatalogue } from './corpus/catalogue-client';
 import { CorpusPipeline } from './corpus/pipeline';
 import { CorpusStore } from './corpus/store';
 import { loadConfig } from './config';
+import { AgentFlags } from './gateway/flags';
+import { Gateway } from './gateway/gateway';
+import { RequestLog } from './gateway/request-log';
+import { TemplateStore } from './gateway/templates';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
   let cfg;
+  let gateway;
   try {
     cfg = loadConfig(process.env);
+    const loaded = cfg.countryPacksDir ? loadCountryPack(cfg.countryPack, cfg.countryPacksDir) : loadCountryPack(cfg.countryPack);
+    // No runtime is installed yet: the llama.cpp adapter comes with the pinned model files (work package 7). Until then
+    // every model call is refused as runtime-unavailable, and retrieval runs on BM25 alone.
+    gateway = new Gateway({
+      routes: loaded.pack.ai?.routes ?? [], adapters: new Map(), templates: new TemplateStore(), log: new RequestLog(),
+      flags: await AgentFlags.create(loaded.pack, AgentFlags.readOverrides(cfg.flagOverridesFile)),
+    });
   } catch (e) {
     process.stderr.write(`${JSON.stringify({ level: 'fatal', msg: 'configuration', error: e instanceof Error ? e.message : String(e) })}\n`);
     process.exit(1);
@@ -19,9 +32,13 @@ async function main(): Promise<void> {
   const pool = new Pool({ connectionString: cfg.publicDatabaseUrl, max: 5, statement_timeout: 10_000 });
   pool.on('error', () => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'database connection dropped' })}\n`));
   const store = new CorpusStore(pool);
-  const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir);
+  // Corpus passages are public content (data class corpus): embedded, when a model is loaded, under the operator.
+  const embedCorpus = gateway.available('embed')
+    ? gateway.embedder({ tenantId: cfg.operatorTenant, agent: 'guide', dataClass: 'corpus', redaction: { applied: false, found: {} } })
+    : undefined;
+  const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir, embedCorpus);
   const server = createGuideServer({
-    store, pipeline, operatorTenant: cfg.operatorTenant, retriever: new Retriever(pool, cfg.environment),
+    store, pipeline, operatorTenant: cfg.operatorTenant, retriever: new Retriever(pool, cfg.environment), gateway,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     ready: async () => (await pool.query('SELECT 1 FROM guide.corpus_state')).rowCount === 1,
   });

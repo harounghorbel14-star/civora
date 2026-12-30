@@ -10,7 +10,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
 import { CorpusPipeline } from './corpus/pipeline';
-import { dropDatabase, freshGuideDatabase, migrate } from './db.test.helper';
+import { dropDatabase, freshGuideDatabase, migrate, testGateway } from './db.test.helper';
 import { CorpusStore } from './corpus/store';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
@@ -55,7 +55,7 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
       .setIssuer(ISS).setAudience('civora-guide').setSubject(randomUUID()).setIssuedAt().setExpirationTime('5m').sign(k.privateKey);
     const store = new CorpusStore(pool);
     server = createGuideServer({
-      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), operatorTenant: OPERATOR, retriever: new Retriever(pool, 'test'),
+      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), operatorTenant: OPERATOR, retriever: new Retriever(pool, 'test'), gateway: testGateway(),
       verifier: new StaffVerifier(ISS, 'http://unused', join(tmp, 'jwks.json')),
       ready: async () => (await pool.query('select 1 from guide.corpus_state')).rowCount === 1, log: () => undefined,
     });

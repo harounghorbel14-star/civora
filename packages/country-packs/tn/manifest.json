@@ -5,10 +5,10 @@
     "case-types/CT-TN-CON-BIRTH-TRANSCRIPTION.json": "d763cab9074764561e73bf20dc5840cbecd90954142ce8496e2b886ba7e1eeec",
     "case-types/CT-TN-EDU-ENROLMENT-ATTESTATION.json": "3f7887ba9ec39ee183ee7e6df9ae3c34258fd65f52f3d5449a03c8c55d66b5d1",
     "case-types/CT-TN-SOC-AFFILIATION-ATTESTATION.json": "8f56b586d3f91d68c2b2a1da5c2bea867ec9673e8b4e6cf01e8265d49ccc2404",
-    "country-pack.json": "eb8f14065cd133a64c1da32b8a7f4ecd4e8493134430fb4061dae12d132255e7",
+    "country-pack.json": "a9d621dcff71087f8492c525817469f55a0869ca17aac1ecdc0873d09e32ec3b",
     "rule-packs/RP-BCT-2020-11.json": "196c07c75126c6c422953a39f5f825e8ec6469853a60f04980cce119c19e1e8c",
     "rule-packs/RP-BCT-2022-08.json": "72807c5a52b1d7f0dcbbe637f497e0f725f8a012c44bb85266101596745b478d",
     "rule-packs/RP-BCT-2026-10.json": "11c8035ca72a942f8b7b1958063e3a3f73ee375006f2513dc59241d9fdf0c94d"
   },
-  "digest": "7687996ad4dd811318be01d95596ed45c2da7c79499dded75da6fdf49ef1cdc9"
+  "digest": "a7cfecf977c3915758fc20de96b54488bec6bacb12631385567579557f41d085"
 }

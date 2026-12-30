@@ -6,6 +6,7 @@ import { ContentError } from './corpus/content';
 import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
 import type { CorpusStore, SourceRecord } from './corpus/store';
+import type { Gateway } from './gateway/gateway';
 import type { Retrieval, Retriever } from './retrieval/retriever';
 
 /**
@@ -16,6 +17,8 @@ import type { Retrieval, Retriever } from './retrieval/retriever';
  *   POST /v1/admin/corpus/sources/{id}:reindex        fetch, chunk and index it again (P10-API3)
  *   POST /v1/admin/retrieval/search                   what retrieval finds for a question, for evaluators and editors
  *                                                     (P10-D7; no model is called)
+ *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches and
+ *                                                     the usage of the last two days (P10-D3, P10-D7)
  * Admin routes: staff realm, the cell operator's tenant, role guide-editor. Errors are RFC 9457 problem details with a
  * fixed title; request input is never echoed. Logs carry the route, status and request id, never a body.
  */
@@ -26,6 +29,7 @@ export interface Deps {
   store: CorpusStore;
   pipeline: CorpusPipeline;
   retriever: Retriever;
+  gateway: Gateway;
   verifier: StaffVerifier;
   operatorTenant: string;
   ready: () => Promise<boolean>;
@@ -134,6 +138,12 @@ export function createGuideServer(d: Deps): Server {
       if (typeof b.question !== 'string' || !b.question.trim() || b.question.length > 1000) throw new Problem(400, 'question is 1 to 1000 characters');
       send(res, 200, retrievalView(await d.retriever.search(b.question)));
       return 'retrieval-search';
+    }
+    if (path === '/v1/admin/gateway') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.evaluator, ROLES.editor]);
+      send(res, 200, { ...d.gateway.describe(), switches: await d.gateway.switches(d.operatorTenant), usage: d.gateway.usage() });
+      return 'gateway';
     }
     const m = new RegExp(`^/v1/admin/corpus/sources/${UUID}:reindex$`).exec(path);
     if (m?.[1]) {

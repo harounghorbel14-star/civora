@@ -14,6 +14,12 @@ export interface GuideConfig {
   localJwksFile: string | null;
   /** Only the cell operator's staff manage the corpus and the evaluations. */
   operatorTenant: string;
+  /** The country pack: its model routes and the agents' default switches (P10-D3). */
+  countryPack: string;
+  /** Dev and test only: packs from a directory instead of the image's. */
+  countryPacksDir: string | null;
+  /** Tenants' overrides of the ai.* switches, from a file the operator controls. */
+  flagOverridesFile: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -41,8 +47,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (!devOrTest && !staffIssuer.startsWith('https://')) throw new Error('OIDC_ISSUER_STAFF must be https outside dev and test');
   const operatorTenant = required(env, 'GUIDE_OPERATOR_TENANT');
   if (!UUID.test(operatorTenant)) throw new Error('GUIDE_OPERATOR_TENANT is not a tenant id');
+  const countryPack = env.COUNTRY_PACK || 'tn';
+  if (!/^[a-z]{2}$/.test(countryPack)) throw new Error('COUNTRY_PACK is not a pack id');
+  const countryPacksDir = env.COUNTRY_PACKS_DIR?.trim() || null;
+  if (countryPacksDir && !devOrTest) throw new Error(`COUNTRY_PACKS_DIR is for dev and test only (here ${environment}): packs come from the image`);
   return {
     environment, port, publicDatabaseUrl: required(env, 'GUIDE_PUBLIC_DATABASE_URL'), catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl: env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`, localJwksFile, operatorTenant,
+    countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null,
   };
 }
