@@ -4,7 +4,7 @@
 |---|---|
 | Written | 30 December 2026 |
 | Status | Built and tested on synthetic data and the 26 drafts, in the dev cell and against a Kubernetes API server. **Deployed nowhere**: no cluster, no Argo CD application, no edge route (Q10-4). Every size, limit and count in the chart is **PROPOSED** (P10-PV14). **Not acceptance**: Phase 10 is NOT accepted ([01](01-registers-and-acceptance-record.md) §5) |
-| Specification | Work package 9: "Deployment (compose, chart, network policy), security self-review, 10a checklist" ([00](00-phase-10-start-and-specification-audit.md) §5). Part a, this record: the image, the dev cell, the chart and its network policy, CI. Part b: the operator's stop without a restart ([04](04-model-gateway-design.md) §4). Part c: the security self-review and the 10a checklist |
+| Specification | Work package 9: "Deployment (compose, chart, network policy), security self-review, 10a checklist" ([00](00-phase-10-start-and-specification-audit.md) §5). Part a, this record: the image, the dev cell, the chart and its network policy, CI. Part b: the operator's stop without a restart ([04](04-model-gateway-design.md) §4; [11](11-operator-stop-design.md)). Part c: the security self-review and the 10a checklist |
 
 ## 1. What part a builds
 

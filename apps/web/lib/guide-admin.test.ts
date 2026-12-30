@@ -184,17 +184,37 @@ describe('what guide-ai answers, checked before it is shown', () => {
       routes: [{ id: 'cell-generate', task: 'generate', location: 'cell', runtime: 'llama-cpp', model: { name: 'Qwen2.5-1.5B-Instruct', file: 'x.gguf', sha256: 'd'.repeat(64), licence: 'Apache-2.0', status: 'proposed' },
         settings: {}, approval: null, available: true }],
       templates: [{ id: 'guide-answer', version: 2, status: 'proposed', register: 'plain', digest: 'e'.repeat(64) }],
-      limits: {}, switches: { guide: { enabled: true, foreign_routes: false }, 'workspace-ai': { enabled: false, foreign_routes: false } },
+      limits: {}, switches: { guide: { enabled: true, foreign_routes: false, stopped: true, runs: false }, 'workspace-assistant': { enabled: false, foreign_routes: false, stopped: false, runs: false } },
       usage: [{ day: '2026-12-30', tenant: 'tn-operator', route: 'cell-generate', task: 'generate', calls: 3, refusals: 1, tokensIn: 900, tokensOut: 120, ms: 4000 }],
+      stops: [{ agent: 'guide', tenant: '*', stopped_at: '2026-12-30T21:00:00.000Z', stopped_by: 'staff:s1', reason: 'synthetic drill' }],
+      stop_history: [{ id: ID, agent: 'guide', tenant: '*', action: 'stop', at: '2026-12-30T21:00:00.000Z', actor: 'staff:s1', reason: 'synthetic drill' }],
     });
     assert.ok(g);
     assert.deepEqual(g.routes.map((r) => [r.id, r.model, r.modelStatus, r.available, r.approval]), [['cell-generate', 'Qwen2.5-1.5B-Instruct', 'proposed', true, null]]);
-    assert.deepEqual(g.switches, [{ agent: 'guide', enabled: true, foreignRoutes: false }, { agent: 'workspace-ai', enabled: false, foreignRoutes: false }]);
+    assert.deepEqual(g.switches, [{ agent: 'guide', enabled: true, foreignRoutes: false, stopped: true, runs: false },
+      { agent: 'workspace-assistant', enabled: false, foreignRoutes: false, stopped: false, runs: false }]);
     assert.deepEqual(g.usage.map((u) => [u.tenant, u.calls, u.refusals]), [['tn-operator', 3, 1]]);
-    assert.equal(gatewayOf({ routes: [], templates: [], switches: { guide: { enabled: 'yes', foreign_routes: false } }, usage: [] }), null);
-    assert.equal(gatewayOf({ routes: [], templates: [], switches: {}, usage: [] })?.switches.length, 0);
-    assert.equal(gatewayOf({ routes: [], templates: [], switches: [], usage: [] }), null, 'switches are an object by agent');
-    assert.equal(gatewayOf({ routes: [{ id: 'r', task: 'generate', location: 'cell', runtime: 'x', model: 'name', available: true }], templates: [], switches: {}, usage: [] }), null, 'a model is an object');
+    assert.deepEqual(g.stops, [{ agent: 'guide', tenant: '*', stoppedAt: '2026-12-30T21:00:00.000Z', stoppedBy: 'staff:s1', reason: 'synthetic drill' }]);
+    assert.deepEqual(g.stopHistory?.map((e) => [e.action, e.agent, e.tenant]), [['stop', 'guide', '*']]);
+    const empty = { routes: [], templates: [], switches: {}, usage: [], stops: [], stop_history: [] };
+    assert.equal(gatewayOf({ ...empty, switches: { guide: { enabled: 'yes', foreign_routes: false, stopped: false, runs: true } } }), null);
+    assert.equal(gatewayOf({ ...empty, switches: { guide: { enabled: true, foreign_routes: false } } }), null, 'a switch says whether it is stopped and runs');
+    assert.equal(gatewayOf(empty)?.switches.length, 0);
+    assert.equal(gatewayOf({ ...empty, switches: [] }), null, 'switches are an object by agent');
+    assert.equal(gatewayOf({ ...empty, routes: [{ id: 'r', task: 'generate', location: 'cell', runtime: 'x', model: 'name', available: true }] }), null, 'a model is an object');
+  });
+  it('the operator\'s stops: in force and their history; null when guide-ai cannot read them; anything else refused', () => {
+    const empty = { routes: [], templates: [], switches: {}, usage: [], stops: [], stop_history: [] };
+    const stop = { agent: 'guide', tenant: ID, stopped_at: '2026-12-30T21:00:00.000Z', stopped_by: 'staff:s1', reason: 'one organisation' };
+    assert.deepEqual(gatewayOf({ ...empty, stops: [stop] })?.stops?.map((s) => s.tenant), [ID]);
+    const unread = gatewayOf({ ...empty, stops: null, stop_history: null });
+    assert.ok(unread);
+    assert.equal(unread.stops, null);
+    assert.equal(unread.stopHistory, null);
+    for (const bad of [
+      { stops: undefined }, { stop_history: undefined }, { stops: {} }, { stops: [{ ...stop, agent: 'another-agent' }] }, { stops: [{ ...stop, tenant: 'tn-operator' }] },
+      { stops: [{ ...stop, reason: 'x'.repeat(301) }] }, { stop_history: [{ id: ID, agent: 'guide', tenant: '*', action: 'pause', at: 'x', actor: 'staff:s1', reason: 'xyz' }] },
+    ]) assert.equal(gatewayOf({ ...empty, ...bad }), null, JSON.stringify(bad));
   });
   it('runs: sets, figures per language and pooled, the red team and the gates; a running one has none yet; a start answers its id', () => {
     const r = runOf(run());

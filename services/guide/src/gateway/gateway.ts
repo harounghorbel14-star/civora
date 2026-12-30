@@ -12,6 +12,12 @@ export interface GatewayOptions {
   /** The loaded model of each route, by route id. A route without one is unavailable. */
   adapters: Map<string, ModelAdapter>;
   flags: { enabled(agent: Agent, tenant: string): Promise<boolean>; foreignRoutes(agent: Agent, tenant: string): Promise<boolean> };
+  /**
+   * The cell operator's stops (work package 9b): a stopped agent's calls for the tenant are refused, and those in
+   * progress aborted, whatever its switch says. A stop's tenant '*' is the whole cell. Without it nothing is stopped
+   * (the tests of the gateway alone).
+   */
+  stops?: { stopped(agent: Agent, tenant: string): Promise<boolean>; onStop(fn: (agent: Agent, tenant: string) => void): void };
   templates: TemplateStore;
   log: RequestLog;
   limits?: Limits;
@@ -62,12 +68,22 @@ export class Gateway {
   private readonly concurrency: Concurrency;
   private readonly used = new Usage();
   private readonly now: () => Date;
+  /** The calls in progress, aborted when the operator stops their agent for their tenant or the whole cell. */
+  private readonly inProgress = new Set<{ agent: Agent; tenant: string; abort: AbortController }>();
 
   constructor(private readonly o: GatewayOptions) {
     this.limits = o.limits ?? { ...LIMITS };
     this.quota = new TenantQuota(this.limits);
     this.concurrency = new Concurrency(this.limits);
     this.now = o.now ?? (() => new Date());
+    o.stops?.onStop((agent, tenant) => {
+      for (const c of this.inProgress) if (c.agent === agent && (tenant === '*' || c.tenant === tenant)) c.abort.abort(new Error('stopped'));
+    });
+  }
+
+  /** Whether the operator has stopped the agent for the tenant; true when that cannot be known (fail closed). */
+  private async stopped(agent: Agent, tenant: string): Promise<boolean> {
+    return this.o.stops ? this.o.stops.stopped(agent, tenant).catch(() => true) : false;
   }
 
   async generate(req: Call & { template: { id: string; version: number }; variables: Record<string, string>; schema?: Record<string, unknown> }): Promise<GenerateResult> {
@@ -132,11 +148,16 @@ export class Gateway {
     return this.o.routes.some((r) => r.task === task && this.o.adapters.get(r.id)?.[task]);
   }
 
-  /** The agents' switches for one tenant, for the admin console. */
-  async switches(tenant: string): Promise<Record<string, { enabled: boolean; foreign_routes: boolean }>> {
-    const out: Record<string, { enabled: boolean; foreign_routes: boolean }> = {};
+  /**
+   * The agents' switches for one tenant, for the admin console: the flag (the pack and the overrides file), whether the
+   * operator has stopped the agent for it, and whether its calls run (on and not stopped).
+   */
+  async switches(tenant: string): Promise<Record<string, { enabled: boolean; foreign_routes: boolean; stopped: boolean; runs: boolean }>> {
+    const out: Record<string, { enabled: boolean; foreign_routes: boolean; stopped: boolean; runs: boolean }> = {};
     for (const a of AGENTS) {
-      out[a] = { enabled: await this.o.flags.enabled(a, tenant).catch(() => false), foreign_routes: await this.o.flags.foreignRoutes(a, tenant).catch(() => false) };
+      const enabled = await this.o.flags.enabled(a, tenant).catch(() => false);
+      const stopped = await this.stopped(a, tenant);
+      out[a] = { enabled, foreign_routes: await this.o.flags.foreignRoutes(a, tenant).catch(() => false), stopped, runs: enabled && !stopped };
     }
     return out;
   }
@@ -155,6 +176,7 @@ export class Gateway {
     try {
       if (!(AGENTS as readonly string[]).includes(req.agent)) throw new GatewayRefused('disabled', 'not a known agent');
       if (!(await this.o.flags.enabled(req.agent, req.tenantId).catch(() => false))) throw new GatewayRefused('disabled', `ai.${req.agent}.enabled is off for this tenant`);
+      if (await this.stopped(req.agent, req.tenantId)) throw new GatewayRefused('disabled', `${req.agent} is stopped by the cell operator`);
       const foreignAllowed = await this.o.flags.foreignRoutes(req.agent, req.tenantId).catch(() => false);
       const policy = allowedRoutes(this.o.routes, { task, dataClass: req.dataClass, redaction: req.redaction, foreignAllowed });
       if ('refusal' in policy) throw new GatewayRefused(policy.refusal, policy.why);
@@ -167,15 +189,22 @@ export class Gateway {
       // A deadline of our own (AbortSignal.timeout's timer would not keep a waiting process alive).
       const deadline = new AbortController();
       const timer = setTimeout(() => deadline.abort(new Error('deadline')), this.limits.timeoutMs);
+      // The operator's stop aborts the call; a stop made while it waited for its place refuses it before it starts.
+      const stop = new AbortController();
+      const mine = { agent: req.agent, tenant: req.tenantId, abort: stop };
+      this.inProgress.add(mine);
       try {
-        const signal = req.signal ? AbortSignal.any([req.signal, deadline.signal]) : deadline.signal;
+        if (await this.stopped(req.agent, req.tenantId)) throw new GatewayRefused('disabled', `${req.agent} is stopped by the cell operator`);
+        const signal = AbortSignal.any([...(req.signal ? [req.signal] : []), deadline.signal, stop.signal]);
         try {
           result = await race(invoke(route, adapter, signal), signal);
         } catch {
+          if (stop.signal.aborted) throw new GatewayRefused('disabled', `${req.agent} is stopped by the cell operator`);
           if (deadline.signal.aborted) throw new GatewayRefused('timeout', 'the model did not answer in time');
           throw new GatewayRefused('model-error', 'the model call failed');
         }
       } finally {
+        this.inProgress.delete(mine);
         clearTimeout(timer);
         release();
       }

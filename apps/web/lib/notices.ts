@@ -198,6 +198,13 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   guideReviewed: { key: 'gc.notice.reviewed', tone: 'success' },
   guideReviewInvalid: { key: 'gc.notice.reviewInvalid', tone: 'danger' },
   guideNotFound: { key: 'gc.notice.notFound', tone: 'warning' },
+  // Phase 10 work package 9b: the operator's stop.
+  guideAgentStopped: { key: 'gc.notice.agentStopped', tone: 'success' },
+  guideAgentResumed: { key: 'gc.notice.agentResumed', tone: 'success' },
+  guideAlreadyStopped: { key: 'gc.notice.alreadyStopped', tone: 'warning' },
+  guideNotStopped: { key: 'gc.notice.notStopped', tone: 'warning' },
+  guideTenantInvalid: { key: 'gc.notice.tenantInvalid', tone: 'danger' },
+  guideStopInvalid: { key: 'gc.notice.stopInvalid', tone: 'danger' },
   healthNotLinked: { key: 'health.notice.notLinked', tone: 'warning' },
   healthAlreadyLinked: { key: 'health.notice.alreadyLinked', tone: 'info' },
   healthNoRecord: { key: 'health.notice.noRecord', tone: 'danger' },

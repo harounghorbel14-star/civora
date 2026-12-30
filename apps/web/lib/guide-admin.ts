@@ -161,12 +161,25 @@ export interface GatewayRouteRow {
   id: string; task: string; location: string; runtime: string; model: string; modelStatus: 'proposed' | 'accepted' | null;
   available: boolean; approval: { by: string; on: string; reference: string } | null;
 }
+/** The agents the operator can stop (work package 9b), as guide-ai names them. */
+export const AGENTS = ['guide', 'workspace-assistant'] as const;
+/** A stop for every tenant of the cell. */
+export const ALL_TENANTS = '*';
+/** A tenant's id, as guide-ai accepts it in a stop. */
+export const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export interface StopRow { agent: string; tenant: string; stoppedAt: string; stoppedBy: string; reason: string }
+export interface StopEventRow { id: string; agent: string; tenant: string; action: 'stop' | 'resume'; at: string; actor: string; reason: string }
 export interface GatewayView {
   routes: GatewayRouteRow[];
   templates: { id: string; version: number; status: string; register: string }[];
-  switches: { agent: string; enabled: boolean; foreignRoutes: boolean }[];
+  /** enabled: the pack and the overrides file; stopped: the operator's stop; runs: enabled and not stopped. */
+  switches: { agent: string; enabled: boolean; foreignRoutes: boolean; stopped: boolean; runs: boolean }[];
   usage: { day: string; tenant: string; route: string; task: string; calls: number; refusals: number; tokensIn: number; tokensOut: number }[];
+  /** null: guide-ai could not read them (every agent then counts as stopped). */
+  stops: StopRow[] | null;
+  stopHistory: StopEventRow[] | null;
 }
+const scope = (v: unknown): string | null => (v === ALL_TENANTS || (typeof v === 'string' && TENANT_ID.test(v)) ? v : null);
 
 export function gatewayOf(body: unknown): GatewayView | null {
   const b = obj(body);
@@ -191,15 +204,33 @@ export function gatewayOf(body: unknown): GatewayView | null {
   const switches = sw ? Object.entries(sw).map(([agent, v]) => {
     const x = obj(v);
     return x && /^[a-z-]{1,40}$/.test(agent) && typeof x.enabled === 'boolean' && typeof x.foreign_routes === 'boolean'
-      ? { agent, enabled: x.enabled, foreignRoutes: x.foreign_routes } : null;
+      && typeof x.stopped === 'boolean' && typeof x.runs === 'boolean'
+      ? { agent, enabled: x.enabled, foreignRoutes: x.foreign_routes, stopped: x.stopped, runs: x.runs } : null;
   }) : null;
   const usage = list(b.usage, (v) => {
     const u = obj(v);
     return u && str(u.day, 10) && str(u.tenant, 80) && str(u.route, 80) && str(u.task, 40) && int(u.calls) !== null && int(u.refusals) !== null && int(u.tokensIn) !== null && int(u.tokensOut) !== null
       ? { day: u.day as string, tenant: u.tenant as string, route: u.route as string, task: u.task as string, calls: u.calls as number, refusals: u.refusals as number, tokensIn: u.tokensIn as number, tokensOut: u.tokensOut as number } : null;
   });
+  const stops = b.stops === null ? null : list(b.stops, (v) => {
+    const x = obj(v);
+    const agent = x ? oneOf(x.agent, AGENTS) : null;
+    const tenant = x ? scope(x.tenant) : null;
+    return x && agent && tenant && str(x.stopped_at, 40) && str(x.stopped_by, 255) && str(x.reason, 300)
+      ? { agent, tenant, stoppedAt: x.stopped_at as string, stoppedBy: x.stopped_by as string, reason: x.reason as string } : null;
+  });
+  const stopHistory = b.stop_history === null ? null : list(b.stop_history, (v) => {
+    const x = obj(v);
+    const agent = x ? oneOf(x.agent, AGENTS) : null;
+    const tenant = x ? scope(x.tenant) : null;
+    const action = x ? oneOf(x.action, ['stop', 'resume'] as const) : null;
+    return x && agent && tenant && action && str(x.id, 40) && str(x.at, 40) && str(x.actor, 255) && str(x.reason, 300)
+      ? { id: x.id as string, agent, tenant, action, at: x.at as string, actor: x.actor as string, reason: x.reason as string } : null;
+  });
   if (!routes || !templates || !switches || switches.some((s) => s === null) || !usage) return null;
-  return { routes, templates, switches: switches as GatewayView['switches'], usage };
+  // Both are sent, as a list or as null (could not be read); anything else is not guide-ai's answer.
+  if ((b.stops !== null && !stops) || (b.stop_history !== null && !stopHistory)) return null;
+  return { routes, templates, switches: switches as GatewayView['switches'], usage, stops, stopHistory };
 }
 
 export const RUN_STATUSES = ['running', 'finished', 'failed', 'abandoned'] as const;

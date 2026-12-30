@@ -16,14 +16,22 @@ import { TemplateStore } from './gateway/templates';
 import type { ModelAdapter } from './gateway/types';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
+import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
   let cfg;
   let gateway;
+  let storePool;
+  let stops;
   try {
     cfg = loadConfig(process.env);
+    // The operator's stops are read from the guide store by every replica (work package 9b): a stop holds across replicas
+    // and restarts; while they cannot be read, every agent counts as stopped.
+    storePool = new Pool({ connectionString: cfg.storeDatabaseUrl, max: 5, statement_timeout: 10_000 });
+    storePool.on('error', () => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'guide store connection dropped' })}\n`));
+    stops = new AgentStops(storePool);
     const loaded = cfg.countryPacksDir ? loadCountryPack(cfg.countryPack, cfg.countryPacksDir) : loadCountryPack(cfg.countryPack);
     const routes = loaded.pack.ai?.routes ?? [];
     // The pack's models, each checked against its SHA-256 before it loads (work package 7). Without a models directory
@@ -37,7 +45,7 @@ async function main(): Promise<void> {
     }
     gateway = new Gateway({
       routes, adapters, templates: new TemplateStore(), log: new RequestLog(),
-      flags: await AgentFlags.create(loaded.pack, AgentFlags.readOverrides(cfg.flagOverridesFile)),
+      flags: await AgentFlags.create(loaded.pack, AgentFlags.readOverrides(cfg.flagOverridesFile)), stops,
     });
   } catch (e) {
     process.stderr.write(`${JSON.stringify({ level: 'fatal', msg: 'configuration', error: e instanceof Error ? e.message : String(e) })}\n`);
@@ -45,8 +53,6 @@ async function main(): Promise<void> {
   }
   const pool = new Pool({ connectionString: cfg.publicDatabaseUrl, max: 5, statement_timeout: 10_000 });
   pool.on('error', () => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'database connection dropped' })}\n`));
-  const storePool = new Pool({ connectionString: cfg.storeDatabaseUrl, max: 5, statement_timeout: 10_000 });
-  storePool.on('error', () => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'guide store connection dropped' })}\n`));
   const store = new CorpusStore(pool);
   // Corpus passages are public content (data class corpus): embedded, when a model is loaded, under the operator.
   const embedCorpus = gateway.available('embed')
@@ -59,7 +65,7 @@ async function main(): Promise<void> {
   // The sets are read when a run starts, so a run always records the files it used.
   const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
   const server = createGuideServer({
-    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy, guide, evals,
+    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, stops, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,
     // Ready when both databases answer and both schemas are migrated (a query on a missing table throws).
@@ -70,14 +76,17 @@ async function main(): Promise<void> {
     },
   });
   // Retention (P10-PV3): expired conversations, answers and feedback go, leaving daily counts. Hourly; safe on replicas.
-  const purge = () => void guideStore.purge()
-    .then((n) => { if (n.messages || n.conversations || n.feedback) process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide store purged', ...n })}\n`); })
+  const purge = () => void Promise.all([guideStore.purge(), stops.purge()])
+    .then(([n, stopEvents]) => {
+      if (n.messages || n.conversations || n.feedback || stopEvents) process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide store purged', ...n, stop_events: stopEvents })}\n`);
+    })
     .catch(() => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'guide store purge failed' })}\n`));
+  stops.watch();
   purge();
   const purgeTimer = setInterval(purge, 3_600_000);
   purgeTimer.unref();
   server.listen(cfg.port, () => process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide-ai listening', port: cfg.port, environment: cfg.environment })}\n`));
-  const stop = () => { clearInterval(purgeTimer); server.close(() => void Promise.all([pool.end(), storePool.end()]).then(() => process.exit(0))); };
+  const stop = () => { clearInterval(purgeTimer); stops.close(); server.close(() => void Promise.all([pool.end(), storePool.end()]).then(() => process.exit(0))); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

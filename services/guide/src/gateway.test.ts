@@ -78,7 +78,7 @@ describe('switches per tenant and agent (ADR-026 kill switch)', () => {
     await refusedWith(g.generate({ tenantId: off, agent: 'guide', dataClass: 'query', redaction: NONE, template: ANSWER, variables: VARS }), 'disabled');
     await refusedWith(g.generate({ tenantId: TENANT, agent: 'workspace-assistant', dataClass: 'personal', redaction: NONE, template: ANSWER, variables: VARS }), 'disabled');
     assert.equal((await g.generate({ tenantId: TENANT, agent: 'guide', dataClass: 'query', redaction: NONE, template: ANSWER, variables: VARS })).text, 'Il faut une photo [p1].');
-    assert.deepEqual(await g.switches(off), { guide: { enabled: false, foreign_routes: false }, 'workspace-assistant': { enabled: false, foreign_routes: false } });
+    assert.deepEqual(await g.switches(off), { guide: { enabled: false, foreign_routes: false, stopped: false, runs: false }, 'workspace-assistant': { enabled: false, foreign_routes: false, stopped: false, runs: false } });
   });
   it('overrides: tenant ids and ai.* flags only, of the pack\'s flags and types', async () => {
     const pack = loadCountryPack('tn').pack;

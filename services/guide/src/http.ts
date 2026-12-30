@@ -16,6 +16,7 @@ import { DISCLAIMER } from './guard/texts';
 import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, MessageNotFound, type QueueItem,
   type Review } from './store/guide-store';
 import type { Retrieval, Retriever } from './retrieval/retriever';
+import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStopped, type StopEvent } from './store/agent-stops';
 
 /**
  * guide-ai's HTTP interface. Plain node:http, as the health bridge: a small surface to review.
@@ -29,8 +30,12 @@ import type { Retrieval, Retriever } from './retrieval/retriever';
  *   POST /v1/admin/feedback/{id}:review               {review: reviewed|corrected, note?} (P10-D7)
  *   POST /v1/admin/retrieval/search                   what retrieval finds for a question, for evaluators and editors
  *                                                     (P10-D7; no model is called)
- *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches and
- *                                                     the usage of the last two days (P10-D3, P10-D7)
+ *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches, the
+ *                                                     stops and their history, the usage of the last two days (P10-D3, P10-D7)
+ *   POST /v1/admin/agents/{agent}:stop                stop an agent's model calls now, for one tenant or the whole cell:
+ *                                                     {reason, tenant?} (no tenant: the cell); any Guide role (work package 9b)
+ *   POST /v1/admin/agents/{agent}:resume              lift that stop: back to the pack's switch and the overrides file;
+ *                                                     {reason, tenant?}; editors only
  *   GET  /v1/admin/eval/runs                          evaluation runs, latest first (P10-API4)
  *   POST /v1/admin/eval/runs                          start one: {sets?, languages?}; one at a time; evaluators only
  *   GET  /v1/admin/eval/runs/{id}[?results=failed|all] one run, with its results
@@ -58,6 +63,8 @@ export interface Deps {
   trustProxy?: boolean;
   verifier: StaffVerifier;
   operatorTenant: string;
+  /** The operator's stops (work package 9b). Without them the stop routes answer 503 (tests of other routes only). */
+  stops?: AgentStops;
   /** The base URLs guide-ai is reached at, for DPoP proofs; empty: the request's Host (dev and test). */
   publicUrls?: string[];
   /** Clients whose staff tokens must be DPoP-bound. */
@@ -141,6 +148,14 @@ export function queueView(i: QueueItem): Record<string, unknown> {
       corpus_version: m.corpusVersion, model_sha256: m.modelSha256, template: m.template, check_failures: m.checkFailures, created_at: m.createdAt,
     },
   };
+}
+
+export function stopView(s: AgentStop): Record<string, unknown> {
+  return { agent: s.agent, tenant: s.tenant, stopped_at: s.stoppedAt, stopped_by: s.stoppedBy, reason: s.reason };
+}
+
+export function eventView(e: StopEvent): Record<string, unknown> {
+  return { id: e.id, agent: e.agent, tenant: e.tenant, action: e.action, at: e.at, actor: e.actor, reason: e.reason };
 }
 
 export function retrievalView(r: Retrieval): Record<string, unknown> {
@@ -269,8 +284,42 @@ export function createGuideServer(d: Deps): Server {
     if (path === '/v1/admin/gateway') {
       if (method !== 'GET') throw new Problem(405, 'method not allowed');
       await staff(req, [ROLES.evaluator, ROLES.editor]);
-      send(res, 200, { ...d.gateway.describe(), switches: await d.gateway.switches(d.operatorTenant), usage: d.gateway.usage() });
+      // The stops are read afresh; if they cannot be, the console says so rather than show none (the agents count as stopped).
+      const stops = d.stops ? await Promise.all([d.stops.list(), d.stops.history()]).catch(() => null) : null;
+      send(res, 200, { ...d.gateway.describe(), switches: await d.gateway.switches(d.operatorTenant), usage: d.gateway.usage(),
+        stops: stops ? stops[0].map(stopView) : null, stop_history: stops ? stops[1].map(eventView) : null });
       return 'gateway';
+    }
+    const ag = /^\/v1\/admin\/agents\/(guide|workspace-assistant):(stop|resume)$/.exec(path);
+    if (ag?.[1] && ag[2]) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const agent = ag[1] as AgentStop['agent'];
+      // Stopping is any Guide role's; resuming is an editor's: it is easier to stop the model than to start it again.
+      const s = await staff(req, ag[2] === 'stop' ? [ROLES.editor, ROLES.evaluator] : ROLES.editor);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || !('reason' in b) || Object.keys(b).some((k) => k !== 'reason' && k !== 'tenant')) throw new Problem(400, 'the body is {reason, tenant?}');
+      if (typeof b.reason !== 'string' || b.reason.trim().length < 3 || b.reason.length > 300) throw new Problem(400, 'reason is 3 to 300 characters');
+      if (b.tenant !== undefined && (typeof b.tenant !== 'string' || !new RegExp(`^${UUID}$`).test(b.tenant))) throw new Problem(400, 'tenant is a tenant\'s id; without it, the whole cell');
+      const tenant = (b.tenant as string | undefined) ?? ALL_TENANTS;
+      if (!d.stops) throw new Problem(503, 'stops are not available here');
+      // A staff note is redacted like a person's comment (P10-SEC2).
+      const reason = redact(b.reason.trim()).text.slice(0, 300);
+      try {
+        if (ag[2] === 'stop') {
+          const st = await d.stops.stop(agent, tenant, `staff:${s.subject}`, reason);
+          log({ level: 'warn', msg: 'agent stopped by the operator', agent, scope: tenant === ALL_TENANTS ? 'cell' : 'tenant' });
+          send(res, 200, { stopped: true, stop: stopView(st) });
+          return 'agent-stop';
+        }
+        await d.stops.resume(agent, tenant, `staff:${s.subject}`, reason);
+        log({ level: 'warn', msg: 'agent resumed by the operator', agent, scope: tenant === ALL_TENANTS ? 'cell' : 'tenant' });
+        send(res, 200, { stopped: false, agent, tenant });
+        return 'agent-resume';
+      } catch (e) {
+        if (e instanceof AlreadyStopped) throw new Problem(409, 'this agent is already stopped there');
+        if (e instanceof NotStopped) throw new Problem(409, 'this agent has no such stop');
+        throw e;
+      }
     }
     if (path === '/v1/admin/eval/runs') {
       if (method === 'GET') {

@@ -18,6 +18,7 @@ import type { GatewayRoute } from './gateway/types';
 import { DISCLAIMER, DRAFT_LABEL, FRENCH_ONLY, PERSONAL_DATA_REMOVED, REFUSAL } from './guard/texts';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
+import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
 
 /**
@@ -256,6 +257,23 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     assert.equal(a.mode, 'extractive');
     assert.equal(a.record.gatewayRefusal, 'no-route');
     assert.deepEqual(a.citations.map((c) => c.section).slice(0, 3), ['overview', 'document', 'document']);
+  });
+
+  it('the operator\'s stop: the Guide quotes instead of calling the model, and records why; resumed, the model answers again', async () => {
+    const stops = new AgentStops(storePool);
+    const g = new Gateway({
+      routes: [ROUTE], adapters: new Map([['cell-generate', model]]), templates: new TemplateStore(), log: new RequestLog(() => undefined),
+      flags: { enabled: async () => true, foreignRoutes: async () => false }, stops,
+    });
+    const guide = new Guide({ retriever, gateway: g, tenantId: OPERATOR, directorySite: null });
+    assert.equal((await guide.ask(Q.docs)).mode, 'generated');
+    await stops.stop('guide', OPERATOR, 'staff:synthetic-operator', 'synthetic drill');
+    const stopped = await guide.ask(Q.docs);
+    assert.equal(stopped.mode, 'extractive');
+    assert.equal(stopped.record.gatewayRefusal, 'disabled');
+    assert.ok(stopped.citations.length > 0, 'still cited');
+    await stops.resume('guide', OPERATOR, 'staff:synthetic-operator', 'drill over');
+    assert.equal((await guide.ask(Q.docs)).mode, 'generated');
   });
 
   it('eligibility: refused in French and Derja, with the procedure to look at; never a determination (P10-F4, P10-AC4)', async () => {
