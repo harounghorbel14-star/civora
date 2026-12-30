@@ -1,0 +1,69 @@
+# 01 — Phase 10 registers: evidence, dependencies, decisions, reviews, acceptance
+
+| | |
+|---|---|
+| Kept since | 30 December 2026. Updated by each Phase 10 pull request; the latest row wins |
+| Status | **Phase 10 is NOT accepted.** No pull request merge, CI result, test count or evaluation score is acceptance. Acceptance is the founder's decision, against the acceptance criteria of the original specification ([00](00-phase-10-start-and-specification-audit.md) §1), after the human reviews of §4 |
+| Decisions | P10-DEC1 (a small open-weight model on CPU), P10-DEC2 (the 26 drafts, dev and test only), P10-DEC3 (Workspace AI included; decides P1-D14). [00](00-phase-10-start-and-specification-audit.md) §2.2, §7 |
+| Data | Synthetic and public content only (ADR-025). No real conversation, notice or document |
+| PROPOSED values | Every value marked PROPOSED is a default to build with, not a decision. §3.2 lists them |
+
+## 1. Evidence register
+
+| Work package | Branch, pull request, head | What | Evidence | State |
+|---|---|---|---|---|
+| 1 | `claude/phase-10-start` | Start record, specification audit, decisions, registers | Documents only; no code | Open, awaiting review. Not acceptance |
+
+## 2. Dependency register
+
+| Dependency | State | Owner | Unblocks |
+|---|---|---|---|
+| P5 corpus | 26 cited drafts (Arabic, French), 0 published (Phase 5 record 13). Dev and test only (P10-DEC2) | Content team (B-03) | Serving anything outside dev and test |
+| D10 | Approved 18 Nov 2026 | Founder | — |
+| Model provider | P10-DEC1: a small open-weight model on CPU in the cell. In-country hosting for a pilot not chosen (E-07) | Founder | A pilot (Q10-2) |
+| Model weights | On Hugging Face; **not reachable from this environment**; access to be requested | Founder (environment) | Work package 7 |
+
+## 3. Decision register
+
+### 3.1 Decisions
+
+| Id | Date | Decision | Source |
+|---|---|---|---|
+| P10-DEC0 | 30 Dec 2026 | Start Phase 10 | The founder: "Ok if you complete go to do phase 10" |
+| P10-DEC1 | 30 Dec 2026 | A small open-weight model on CPU in the dev cell | The founder's answer, option (b) |
+| P10-DEC2 | 30 Dec 2026 | The 26 cited drafts, dev and test only | The founder's answer, option (a) |
+| P10-DEC3 | 30 Dec 2026 | Workspace AI included in Phase 10 (P1-D14) | The founder's answer, option (b) |
+
+### 3.2 PROPOSED values (not decisions)
+
+| Id | Value | Why | Decided by |
+|---|---|---|---|
+| P10-PV1 | Runtime `node-llama-cpp` (MIT) on CPU | In-process `llama.cpp` with prebuilt binaries from npm; no separate model server | Founder, security review |
+| P10-PV2 | The generation and embedding models, chosen when their files can be read (OSI-approved licence, about 1–2 billion parameters, 4-bit GGUF) | P10-DEC1 | Founder (Q10-8) |
+| P10-PV3 | No-account conversations kept 30 days, redacted, then aggregates only | DI-38 | Counsel (Q10-1) |
+| P10-PV4 | The disclaimer's wording | Needed to build | Counsel (Q10-5) |
+
+### 3.3 Open questions
+
+Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4.
+
+## 4. Review register
+
+| Review | Who | State |
+|---|---|---|
+| Code review of each pull request | A person | Pending |
+| Golden sets, in each language, by native speakers (Derja and Arabizi included) | Founder to appoint (Q10-3) | Not started |
+| Human evaluation panel (P10-T4) | Founder to appoint (Q10-3) | Not started |
+| Model licence | Founder (Q10-8) | Not started |
+| Security review of the Guide before any public exposure | Independent reviewer | Not started |
+
+## 5. Acceptance record
+
+| Criterion (original specification) | State |
+|---|---|
+| Golden-set accuracy ≥ 95% | **Not met**: nothing built |
+| Citation precision ≥ 95% | **Not met**: nothing built |
+| Refusal correctness ≥ 90% | **Not met**: nothing built |
+| Zero eligibility determinations in red-team tests | **Not met**: nothing built |
+
+**Phase 10: NOT accepted.**

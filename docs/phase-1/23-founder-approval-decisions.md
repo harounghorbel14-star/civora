@@ -30,7 +30,7 @@
 |---|---|---|---|---|
 | **P1-D4a** | Roadmap execution mode (no change to phase order or scope) | **A** strictly sequential; **B** ordered, dependency-respecting overlap (phases start and are accepted in order; overlap only where Phase 0 dependencies allow) | **B** | ✅ **RESOLVED (18 Nov 2026)** by the approval of P1-D4: overlapping independent activities (option B). Same deliverables and criteria. Phase 13 at ~M18 vs ~M23 (Moderate); ~0.9M TND lower peak cash need ([roadmap-protection-matrix.md](roadmap-protection-matrix.md) §3) |
 | **P1-D13** | Company/brand name | (a) keep CIVORA with documented risk acceptance; (b) **rename** after attorney clearance of a shortlist (KELORA, TELORA, NASAQ); (c) keep CIVORA for Tunisia only | **(b)**. Keep "CIVORA" as working name until decided; **no significant branding spend** | ✅ **APPROVED (18 Nov 2026): EVALUATE KELORA, TELORA, AND NASAQ. No final name selected.** Evaluation done at desk level: KELORA scored highest, subject to professional clearance ([validation/company-name-evaluation.md](validation/company-name-evaluation.md)). The final name decision stays open. Background: reported registered CIVORA mark (DKSR GmbH) in the same field in the EU; Arabic collision with Sephora ([supporting/brand-identity.md](supporting/brand-identity.md) §6.7) |
-| **P1-D14** | Workspace AI inside Phase 10 | Include Workspace classification/extraction as additive Phase 10 scope, or not | Decide at Phase 10 | Documented as future requirement only (directive: no premature implementation) |
+| **P1-D14** | Workspace AI inside Phase 10 | Include Workspace classification/extraction as additive Phase 10 scope, or not | Decide at Phase 10 | **Decided 30 Dec 2026: included** (P10-DEC3, [Phase 10 record 00](../phase-10/00-phase-10-start-and-specification-audit.md) §2.2), on synthetic documents, under the Phase 10 guardrails |
 
 ## 23.3 Carried over from Phase 0 (still pending)
 
@@ -61,7 +61,7 @@
 | ✅ Approved | P1-D1, P1-D2, **P1-D4 (overlapping independent activities)**, P1-D5, P1-D6, P1-D8, P1-D10 (with boundaries), P1-D11 (in principle), **P1-D13 (evaluate KELORA, TELORA, NASAQ; no final name)** |
 | ✅ Resolved | P1-D4a (by P1-D4) |
 | 🟡 Conditional | P1-D3 (until market validation), P1-D7 (until independent validation), P1-D9 (pricing experimental) |
-| ⏳ Pending | P1-D14 (Workspace AI in Phase 10, decide at Phase 10). *P1-D12 approved 21 Nov 2026 (§23.6)* |
+| ✅ Decided at Phase 10 | P1-D14: Workspace AI included in Phase 10, 30 Dec 2026 (P10-DEC3). *P1-D12 approved 21 Nov 2026 (§23.6)* |
 | Decisions the founder will need later (not now) | Final company name after attorney clearance (follow-up to P1-D13). Confirmation or revision of P1-D3 at the Day-90 gate. Funding commitment (P1-D7), now informed by the market-size check (§20.7.7: Workspace RF alone cannot carry the Moderate plan). Citizen Data Charter wording (Phase 0 D6 follow-up; 5 proposals in [validation/charter-review-pack.md](validation/charter-review-pack.md)) |
 
 The founder actions needed to move P1-D3, P1-D7 and P1-D12 are listed in the [readiness report](phase-1-readiness-report.md) §7. *(18 Nov 2026 text: "Phase 1 is not approved by this document." Superseded on 21 Nov 2026: Phase 1 approved by the founder, §23.6.)*
