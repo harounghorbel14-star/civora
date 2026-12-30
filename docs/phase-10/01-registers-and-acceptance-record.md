@@ -13,6 +13,7 @@
 | Work package | Branch, pull request, head | What | Evidence | State |
 |---|---|---|---|---|
 | 1 | `claude/phase-10-start` | Start record, specification audit, decisions, registers | Documents only; no code | Open, awaiting review. Not acceptance |
+| 2 | `claude/phase-10-wp2-corpus` (stacked on work package 1) | guide-ai service, `guide` schema on `pg-public`, corpus pipeline, admin corpus routes ([02](02-corpus-design.md)) | Unit 11 / 11; PostgreSQL 10 / 10 on pgvector 0.6.0 and on the pinned 0.8.7 image; the 26 drafts give 520 chunks, no embeddings (no model yet); `arch:check` rule 6 | Open, awaiting review. Not acceptance |
 
 ## 2. Dependency register
 
@@ -22,6 +23,8 @@
 | D10 | Approved 18 Nov 2026 | Founder | — |
 | Model provider | P10-DEC1: a small open-weight model on CPU in the cell. In-country hosting for a pilot not chosen (E-07) | Founder | A pilot (Q10-2) |
 | Model weights | On Hugging Face; **not reachable from this environment**; access to be requested | Founder (environment) | Work package 7 |
+| pgvector in `pg-public` | The dev cell's `pg-public` image (`postgres:16-alpine`) has no pgvector; CI uses `pgvector/pgvector:0.8.7-pg16` pinned by digest for the guide's tests. A managed PostgreSQL must allow the extension | Engineering; operator | Work package 9 |
+| Legal effective date per procedure | Not in the Phase 5 material; the column is empty | Content team (B-03) | Complete provenance (§8.6) |
 
 ## 3. Decision register
 
@@ -56,6 +59,7 @@ Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4.
 | Human evaluation panel (P10-T4) | Founder to appoint (Q10-3) | Not started |
 | Model licence | Founder (Q10-8) | Not started |
 | Security review of the Guide before any public exposure | Independent reviewer | Not started |
+| Whether a public corpus source needs a second approval in the guide, besides the directory's four-eyes approval of the version ([02](02-corpus-design.md) §7) | Founder | Open |
 
 ## 5. Acceptance record
 

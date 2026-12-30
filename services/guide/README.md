@@ -1,9 +1,40 @@
-# services/guide — AI Guide and agent runtime (placeholder)
+# services/guide — guide-ai (Phase 10, CIVORA Guide)
 
 | | |
 |---|---|
-| Original roadmap | Workspace created in **Phase 2** (O-D4). Built in **Phase 10** (AI Guide) |
+| Original roadmap | Workspace created in **Phase 2** (O-D4). Built in **Phase 10** (AI Government Assistant) |
 | Architecture | [docs/phase-2/12-ai-and-agent-infrastructure.md](../../docs/phase-2/12-ai-and-agent-infrastructure.md); ADR-010 (RAG-only assistant, model gateway), ADR-026 (agent runtime) |
-| Non-goal until Phase 10 | Phase 1 §18.3: no AI components before Phase 10. D10 model policy: self-hosted open-weight models in Tunisia for personal data; no personal data to foreign model APIs |
+| Phase 10 | [start record and specification audit](../../docs/phase-10/00-phase-10-start-and-specification-audit.md), [registers](../../docs/phase-10/01-registers-and-acceptance-record.md), [corpus design (work package 2)](../../docs/phase-10/02-corpus-design.md) |
+| State | Work package 2: the corpus. No question is answered yet: retrieval, the model gateway and the Guide API come in the next work packages. **Not accepted** |
 
-Intentionally empty in Phase 2.
+A separate deployable (named `guide-ai` in charts and images). It imports no code of the core, the apps or the health
+bridge, and never reads the directory's tables: published procedures come through the directory's public API, with
+their content signatures checked (`pnpm arch:check`, rule 6).
+
+## What is here
+
+| Path | What |
+|---|---|
+| `migrations-public/` | The `guide` schema on `pg-public` (T3): sources with their provenance, chunks, BM25 terms, embeddings (pgvector). Migrations table `schema_migrations_guide` |
+| `src/corpus/` | Content checks, drafts loader (dev and test only, P10-DEC2), the directory client (signature check), chunker, store, pipeline |
+| `src/text/normalise.ts` | Arabic and French normalisation, the directory's rules (P5-A3) |
+| `src/auth/staff.ts` | Staff access tokens (audience `civora-guide`, role `guide-editor`, the cell operator's tenant) |
+| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex` |
+| `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
+
+## Run (dev)
+
+```sh
+pnpm --filter @civora/guide run build
+DATABASE_URL=postgres://<owner>@localhost/<db> pnpm --filter @civora/guide run migrate:public   # needs pgvector; a superuser creates the extension
+CIVORA_ENV=dev GUIDE_PUBLIC_DATABASE_URL=postgres://civora_guide_app:<pw>@localhost/<db> \
+  GUIDE_DRAFTS_DIR=content/tn/curation node services/guide/dist/src/tools/load-drafts.js
+```
+
+The service needs `CIVORA_ENV` (no default), `GUIDE_PUBLIC_DATABASE_URL`, `OIDC_ISSUER_STAFF`, `GUIDE_OPERATOR_TENANT`,
+and outside dev and test `CATALOGUE_URL` (https). `GUIDE_DRAFTS_DIR` is refused outside dev and test.
+
+## Tests
+
+`pnpm --filter @civora/guide test`: unit tests always; the PostgreSQL tests when `GUIDE_TEST_DATABASE_URL` names a
+superuser connection to a PostgreSQL 16 with pgvector (CI job `guide`, image pinned by digest).

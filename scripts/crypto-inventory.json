@@ -1,5 +1,5 @@
 {
-  "description": "Cryptographic inventory of the health bridge, the web app the core payments code (Phase 8) the social-fund status feed and the diploma batches (Phase 9) (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
+  "description": "Cryptographic inventory of the health bridge, the web app, the core payments code (Phase 8), the social-fund status feed and the diploma batches (Phase 9), and guide-ai (Phase 10) (ASVS 5.0 V11.1.1-V11.1.4; Phase 7 doc 10 §2.4). Checked in CI by scripts/check-crypto-inventory.mjs: every use found must be listed here with its file, and every entry must still be found. Post-quantum migration: doc 10 §2.4.1.",
   "entries": [
     {
       "primitive": "cipher",
@@ -32,7 +32,7 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29).",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
@@ -40,6 +40,8 @@
         "services/core/src/modules/payments/payments.service.ts",
         "services/core/src/modules/wallet/diploma-verify.ts",
         "services/core/src/modules/wallet/diplomas.ts",
+        "services/guide/src/corpus/catalogue-client.ts",
+        "services/guide/src/corpus/content.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/http.ts",
@@ -50,11 +52,13 @@
     {
       "primitive": "jws",
       "algorithm": "ES256",
-      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline.",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "packages/offline-verify/src/index.ts",
         "services/core/src/modules/wallet/diploma-verify.ts",
+        "services/guide/src/auth/staff.ts",
+        "services/guide/src/corpus/catalogue-client.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts",
@@ -82,9 +86,10 @@
     {
       "primitive": "jws",
       "algorithm": "PS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only); Phase 10: guide-ai staff tokens from Keycloak (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
+        "services/guide/src/auth/staff.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts"
@@ -93,9 +98,10 @@
     {
       "primitive": "jws",
       "algorithm": "RS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default); Phase 10: guide-ai staff tokens from Keycloak (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
+        "services/guide/src/auth/staff.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts"
@@ -195,7 +201,7 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown)",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown); Phase 10: guide-ai request ids",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
@@ -209,6 +215,7 @@
         "services/core/src/modules/integrations/adapters/status-feed/status-feed.contract.ts",
         "services/core/src/modules/integrations/benefits/benefits.service.ts",
         "services/core/src/modules/payments/payments.service.ts",
+        "services/guide/src/http.ts",
         "services/health-bridge/src/bridge.ts",
         "services/health-bridge/src/fhir/store.ts",
         "services/health-bridge/src/http.ts",

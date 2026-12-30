@@ -9,6 +9,9 @@
  * 4. No source file may reference a non-synthetic Tunisian identifier pattern in test data
  *    (CIN outside 99xxxxxx or +216 numbers outside +2160xxxxxxx) — guards rule "no real personal data".
  * 5. The health-bridge (Phase 7) imports nothing of the core or the apps, and they never name it or its database (P7-C8).
+ * 6. guide-ai (Phase 10) is its own deployable too: it imports nothing of the core, the apps or the bridge, only an
+ *    allow-list of packages; nothing imports it; and it never reads the directory's tables (ADR-001: published content
+ *    comes through the directory's public API, signed).
  * Exits 1 with a list of violations.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -100,9 +103,43 @@ for (const dir of [join(root, 'services'), join(root, 'apps')]) {
   }
 }
 
+// 6. guide-ai isolation (Phase 10, docs/phase-10/02 §2). Tests may read the directory's migration file to compare the
+//    normalisation; the service code may not name the directory's tables.
+const guideDir = join(root, 'services', 'guide');
+let guideFiles = [];
+try { guideFiles = walk(join(guideDir, 'src')); } catch { /* no guide in this tree */ }
+const GUIDE_PACKAGES = new Set(['jose', 'pg', 'node-pg-migrate']);
+const catalogueTables = /\bcatalogue\.(service|service_version|requirement|source|office|version_office|canonical_content|normalise)\b/;
+for (const file of guideFiles) {
+  for (const spec of importsOf(file)) {
+    if (spec.startsWith('node:')) continue;
+    if (spec.startsWith('.')) {
+      const target = resolve(file, '..', spec);
+      if (!target.startsWith(guideDir + sep)) violations.push(`${relative(root, file)} imports ${spec} (outside guide-ai)`);
+      continue;
+    }
+    const pkgName = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+    if (!GUIDE_PACKAGES.has(pkgName)) violations.push(`${relative(root, file)} imports ${spec} (not on the guide-ai allow-list)`);
+  }
+  if (!/\.test\.ts$/.test(file) && catalogueTables.test(readFileSync(file, 'utf8'))) violations.push(`${relative(root, file)} names a directory table (guide-ai reads published content through the public API only)`);
+}
+if (guideFiles.length) {
+  const deps = JSON.parse(readFileSync(join(guideDir, 'package.json'), 'utf8')).dependencies ?? {};
+  for (const d of Object.keys(deps)) if (!GUIDE_PACKAGES.has(d)) violations.push(`services/guide/package.json depends on ${d} (not on the guide-ai allow-list)`);
+  for (const dir of [join(root, 'services'), join(root, 'apps'), join(root, 'packages')]) {
+    for (const name of readdirSync(dir)) {
+      if (join(dir, name) === guideDir) continue;
+      try {
+        const j = JSON.parse(readFileSync(join(dir, name, 'package.json'), 'utf8'));
+        if ({ ...j.dependencies, ...j.devDependencies }['@civora/guide']) violations.push(`${relative(root, join(dir, name))}/package.json depends on @civora/guide (only its HTTP API may be used)`);
+      } catch { /* no package.json */ }
+    }
+  }
+}
+
 if (violations.length) {
   console.error(`Module-boundary check failed (${violations.length}):\n- ` + violations.join('\n- '));
   process.exit(1);
 }
 const modules = readdirSync(modulesDir).length;
-console.log(`Module-boundary check passed (${modules} bounded contexts, packages isolated, health-bridge isolated from the core (P7-C8), no non-synthetic identifiers).`);
+console.log(`Module-boundary check passed (${modules} bounded contexts, packages isolated, health-bridge isolated from the core (P7-C8), guide-ai isolated${guideFiles.length ? '' : ' (absent)'}, no non-synthetic identifiers).`);

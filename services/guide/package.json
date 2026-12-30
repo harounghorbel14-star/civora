@@ -1,0 +1,31 @@
+{
+  "name": "@civora/guide",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "guide-ai (Phase 10): CIVORA Guide, an assistant that answers only from official, cited passages and never decides. A separate deployable (ADR-010, ADR-026); reads only pg-public for its corpus.",
+  "main": "dist/src/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/src/main.js",
+    "test": "node --test \"dist/src/**/*.test.js\"",
+    "migrate:public": "node-pg-migrate up --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_guide --check-order"
+  },
+  "dependencies": {
+    "jose": "6.2.15",
+    "node-pg-migrate": "8.0.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.10",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.map",
+    "migrations-public"
+  ]
+}

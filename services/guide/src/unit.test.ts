@@ -1,0 +1,154 @@
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { exportJWK, generateKeyPair, type JWK } from 'jose';
+import { chunks } from './corpus/chunker';
+import { CONTENT_TYP, HttpCatalogue, verifies } from './corpus/catalogue-client';
+import { canonicalJson, ContentError, procedureContent } from './corpus/content';
+import { DraftsRefused, loadDrafts } from './corpus/drafts';
+import { loadConfig } from './config';
+import { civoraEnvironment, ENVIRONMENTS } from './environment';
+import { normalise, terms } from './text/normalise';
+
+const repo = resolve(__dirname, '..', '..', '..', '..');
+const DRAFTS = resolve(repo, 'content', 'tn', 'curation');
+const BASE = {
+  CIVORA_ENV: 'test', GUIDE_PUBLIC_DATABASE_URL: 'postgres://x@localhost/x', OIDC_ISSUER_STAFF: 'http://kc.test/realms/civora-staff',
+  GUIDE_OPERATOR_TENANT: '4b0c8f3e-2f7a-4c1e-9d2a-7f6b5e4d3c21',
+};
+
+describe('environment and configuration (fail closed)', () => {
+  it('requires CIVORA_ENV, with no default', () => {
+    assert.throws(() => civoraEnvironment({}), /CIVORA_ENV is not set/);
+    assert.throws(() => civoraEnvironment({ CIVORA_ENV: '' }), /CIVORA_ENV is not set/);
+    assert.throws(() => civoraEnvironment({ CIVORA_ENV: 'production' }), /not one of/);
+    for (const e of ENVIRONMENTS) assert.equal(civoraEnvironment({ CIVORA_ENV: e }), e);
+  });
+
+  it('refuses drafts, a local key set and a missing directory URL outside dev and test', () => {
+    assert.equal(loadConfig(BASE).draftsDir, null);
+    assert.equal(loadConfig({ ...BASE, GUIDE_DRAFTS_DIR: DRAFTS }).draftsDir, DRAFTS);
+    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff' };
+    assert.doesNotThrow(() => loadConfig(staging));
+    assert.throws(() => loadConfig({ ...staging, GUIDE_DRAFTS_DIR: DRAFTS }), /drafts are unreviewed and refused in staging/);
+    assert.throws(() => loadConfig({ ...staging, GUIDE_LOCAL_JWKS_FILE: '/tmp/k.json' }), /tests only/);
+    assert.throws(() => loadConfig({ ...staging, CATALOGUE_URL: undefined }), /CATALOGUE_URL is not set/);
+    assert.throws(() => loadConfig({ ...staging, CATALOGUE_URL: 'http://directory.example' }), /must be https/);
+    assert.throws(() => loadConfig({ ...staging, OIDC_ISSUER_STAFF: 'http://kc.example/realms/civora-staff' }), /must be https/);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_OPERATOR_TENANT: 'operator' }), /not a tenant id/);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_PUBLIC_DATABASE_URL: '' }), /GUIDE_PUBLIC_DATABASE_URL is not set/);
+  });
+
+  it('the service started with no configuration exits 1 naming CIVORA_ENV', () => {
+    const r = spawnSync(process.execPath, [resolve(__dirname, 'main.js')], { env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /"level":"fatal".*CIVORA_ENV is not set/);
+  });
+});
+
+describe('normalisation and terms (P10-D2, the rules of P5-A3)', () => {
+  it('folds Arabic forms and French accents, removes diacritics, tatweel and the article', () => {
+    assert.equal(normalise('الإدارة'), 'اداره');
+    assert.equal(normalise('مُعَرِّف جبائي'), 'معرف جبائي');
+    assert.equal(normalise('بالمكتب والوثائق'), 'مكتب وثائق');
+    assert.equal(normalise('ـــالبطاقة'), 'بطاقه');
+    assert.equal(normalise('Déclaration de dévises à la Douane'), 'declaration de devises a la douane');
+    assert.equal(normalise('ال'), 'ال', 'a bare article stays');
+  });
+
+  it('drops stop words and short words, keeps numbers', () => {
+    assert.deepEqual(terms('Comment obtenir un identifiant fiscal ?'), ['obtenir', 'identifiant', 'fiscal']);
+    assert.deepEqual(terms('كيف أحصل على المعرف الجبائي'), ['احصل', 'معرف', 'جبائي']);
+    assert.deepEqual(terms('Article 56, décret 2008-201'), ['article', '56', 'decret', '2008', '201']);
+  });
+});
+
+describe('Phase 5 drafts (P10-DEC2)', () => {
+  it('loads the 26 drafts in dev and test, and refuses them anywhere else before reading a file', () => {
+    const all = loadDrafts(DRAFTS, 'test');
+    assert.equal(all.length, 26);
+    assert.equal(new Set(all.map((d) => d.content.code)).size, 26);
+    for (const d of all) assert.match(d.checksum, /^[0-9a-f]{64}$/);
+    for (const e of ['staging', 'pilot', 'prod'] as const) assert.throws(() => loadDrafts('/nonexistent', e), DraftsRefused);
+  });
+
+  it('chunks every draft by step, in Arabic and French, each chunk citing an official https page', () => {
+    let total = 0;
+    for (const d of loadDrafts(DRAFTS, 'test')) {
+      const c = chunks(d.content);
+      total += c.length;
+      assert.ok(c.some((x) => x.section === 'overview' && x.language === 'ar'));
+      assert.ok(c.some((x) => x.section === 'overview' && x.language === 'fr'));
+      for (const x of c) {
+        assert.ok(x.sourceUrls.length > 0, `${d.content.code} ${x.section}:${x.position} cites nothing`);
+        for (const u of x.sourceUrls) assert.match(u, /^https:\/\//);
+        assert.ok(x.text.length > 0 && x.text.length <= 4000);
+      }
+      const steps = d.content.requirements.length;
+      assert.ok(c.filter((x) => !['overview', 'processing-time', 'online'].includes(x.section)).length >= steps);
+    }
+    assert.ok(total > 26 * 4);
+  });
+});
+
+describe('procedure content checks', () => {
+  const ok = {
+    code: 'TN-TST-001', slug: 'test-procedure', title: { fr: 'Titre' }, last_verified_on: '2026-12-03',
+    requirements: [{ kind: 'step', position: 1, text: { fr: 'Étape' }, sources: ['s1'] }],
+    sources: [{ key: 's1', url: 'https://example.gov.tn/p', publisher: 'Ministère', accessed_on: '2026-12-03' }],
+  };
+  it('accepts a cited procedure and refuses an uncited, unknown or insecure one', () => {
+    assert.equal(procedureContent(ok).requirements.length, 1);
+    assert.throws(() => procedureContent({ ...ok, requirements: [{ ...ok.requirements[0], sources: [] }] }), /cites no source/);
+    assert.throws(() => procedureContent({ ...ok, requirements: [{ ...ok.requirements[0], sources: ['zz'] }] }), /unknown source/);
+    assert.throws(() => procedureContent({ ...ok, sources: [{ ...ok.sources[0], url: 'http://example.gov.tn/p' }] }), /https/);
+    assert.throws(() => procedureContent({ ...ok, requirements: [ok.requirements[0], ok.requirements[0]] }), /twice/);
+    assert.throws(() => procedureContent({ ...ok, title: {} }), ContentError);
+    assert.throws(() => procedureContent({ ...ok, code: 'X' }), /procedure code/);
+  });
+
+  it('canonical JSON is key-order independent', () => {
+    assert.equal(canonicalJson({ b: 1, a: [2, { d: 3, c: 4 }] }), canonicalJson({ a: [2, { c: 4, d: 3 }], b: 1 }));
+  });
+});
+
+describe('published content: digest and signature (P5-SEC2)', async () => {
+  const k = await generateKeyPair('ES256', { extractable: true });
+  const pub: JWK = { ...(await exportJWK(k.publicKey)), kid: 'content-1', alg: 'ES256', use: 'sig' };
+  const { subtle } = globalThis.crypto;
+  async function sign(canonical: string, typ = CONTENT_TYP, kid = 'content-1'): Promise<string> {
+    const h = Buffer.from(JSON.stringify({ alg: 'ES256', kid, typ })).toString('base64url');
+    const sig = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey as CryptoKey, Buffer.from(`${h}.${Buffer.from(canonical).toString('base64url')}`));
+    return `${h}..${Buffer.from(sig).toString('base64url')}`;
+  }
+  const canonical = JSON.stringify({ code: 'TN-TST-001', slug: 'test-procedure', version: 2, title: { fr: 'Titre' }, last_verified_on: '2026-12-03',
+    requirements: [{ kind: 'step', position: 1, text: { fr: 'Étape' }, sources: ['8d3c0f6e-1b2a-4c3d-9e8f-0a1b2c3d4e5f'], amount_tnd: null }] });
+
+  it('verifies a signature, and refuses a changed content, a wrong type or an unknown key', async () => {
+    const s = await sign(canonical);
+    assert.equal(await verifies(canonical, s, [pub]), true);
+    assert.equal(await verifies(canonical.replace('Étape', 'Etape'), s, [pub]), false);
+    assert.equal(await verifies(canonical, await sign(canonical, 'JWT'), [pub]), false);
+    assert.equal(await verifies(canonical, await sign(canonical, CONTENT_TYP, 'other'), [pub]), false);
+    assert.equal(await verifies(canonical, 'not.a.jws', [pub]), false);
+  });
+
+  it('reads a published page from the directory and refuses one whose digest or signature does not match', async () => {
+    const digest = (await import('node:crypto')).createHash('sha256').update(canonical, 'utf8').digest('base64url');
+    const page = { code: 'TN-TST-001', version: 2, integrity: { content_digest: digest },
+      sources: [{ id: '8d3c0f6e-1b2a-4c3d-9e8f-0a1b2c3d4e5f', url: 'https://example.gov.tn/p', publisher: 'Ministère', accessed_on: '2026-12-03' }] };
+    const signature = await sign(canonical);
+    const serve = (over: Record<string, unknown>) => (async (u: URL | string) => {
+      const p = new URL(String(u)).pathname;
+      const body = p === '/v1/services/TN-TST-001' ? { ...page, ...over } : p.endsWith('/content') ? { content: canonical, signature } : p === '/v1/catalogue/keys' ? { keys: [pub] } : null;
+      return new Response(JSON.stringify(body), { status: body ? 200 : 404 });
+    }) as typeof fetch;
+    const r = await new HttpCatalogue('https://directory.test', serve({})).published('TN-TST-001');
+    assert.equal(r.content.version, 2);
+    assert.equal(r.content.sources[0].url, 'https://example.gov.tn/p');
+    await assert.rejects(new HttpCatalogue('https://directory.test', serve({ integrity: { content_digest: 'x' } })).published('TN-TST-001'), /differ/);
+    await assert.rejects(new HttpCatalogue('https://directory.test', serve({ sources: [] })).published('TN-TST-001'), ContentError);
+    await assert.rejects(new HttpCatalogue('https://directory.test', serve({})).published('TN-TST-002'), /no such published service/);
+  });
+});
