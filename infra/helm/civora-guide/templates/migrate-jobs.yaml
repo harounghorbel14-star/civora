@@ -1,0 +1,82 @@
+{{- if .Values.migrations.enabled }}
+{{- include "civora-guide.checks" . }}
+{{- $migrations := list (dict "id" "public" "dir" "migrations-public" "table" "schema_migrations_guide" "secret" .Values.publicDatabase.migrationsSecret "what" "the corpus on pg-public (DI-37)") (dict "id" "store" "dir" "migrations-store" "table" "schema_migrations_guide_store" "secret" .Values.storeDatabase.migrationsSecret "what" "the guide store, its own cluster (DI-38)") }}
+{{- range $migrations }}
+---
+# guide-ai's migrations for {{ .what }}: before the new version starts, as the cluster's owner. Expand-only (ADR-024).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "civora-guide.name" $ }}-migrate-{{ .id }}-{{ $.Release.Revision }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "civora-guide.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    {{- include "civora-guide.checkovSkips" $ | nindent 4 }}
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ $.Values.migrations.backoffLimit }}
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {{- include "civora-guide.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: migrate
+      annotations: {{- include "civora-guide.checkovSkips" $ | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "civora-guide.name" $ }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-guide.podSecurity" $ | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "civora-guide.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext: {{- include "civora-guide.containerSecurity" $ | nindent 12 }}
+          # The URL goes from the mounted file into this process's environment only.
+          command: ["sh", "-c", "export DATABASE_URL=\"$(cat /var/run/secrets/civora-guide/migrate/database-url)\" && exec node node_modules/node-pg-migrate/bin/node-pg-migrate.js up --migrations-dir {{ .dir }} --migration-file-language sql --migrations-table {{ .table }} --check-order"]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: migrate-db, mountPath: /var/run/secrets/civora-guide/migrate, readOnly: true }
+            {{- include "civora-guide.dbCaMount" $ | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        - name: migrate-db
+          secret:
+            secretName: {{ .secret.name }}
+            defaultMode: 0400
+            items: [{ key: {{ .secret.key }}, path: database-url }]
+        {{- include "civora-guide.dbCaVolume" $ | nindent 8 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# The migration Jobs' pods: no ingress; out to DNS and the two databases only. A hook itself (weight -1), so it exists
+# before the Jobs run in a namespace that denies by default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "civora-guide.name" . }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: civora-guide
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: migrate
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    {{- include "civora-guide.egressDns" . | nindent 4 }}
+    {{- include "civora-guide.egressDatabases" . | nindent 4 }}
+{{- end }}
+{{- end }}

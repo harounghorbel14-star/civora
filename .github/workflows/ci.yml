@@ -197,8 +197,16 @@ jobs:
           helm template civora-health infra/helm/civora-health --kube-version 1.33.4 -n civora-health -f infra/helm/civora-health/values-staging.yaml \
             --set images.bridge.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
             --set bridge.supervisorTenantId=7a1d0000-0000-4000-8000-000000000007 --set recordSource.url=https://records.staging.civora.invalid > rendered/health-staging.yaml
+          # The Guide's chart (Phase 10), without and with the models' volume.
+          helm template civora-guide infra/helm/civora-guide --kube-version 1.33.4 -n civora-tn -f infra/helm/civora-guide/values-staging.yaml \
+            --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set operatorTenant=7a1d0000-0000-4000-8000-000000000011 > rendered/guide-staging.yaml
+          helm template civora-guide infra/helm/civora-guide --kube-version 1.33.4 -n civora-tn -f infra/helm/civora-guide/values-staging.yaml \
+            --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set operatorTenant=7a1d0000-0000-4000-8000-000000000011 --set models.existingClaim=guide-models > rendered/guide-staging-models.yaml
           docker run --rm -v "$PWD:/repo:ro" "$CHECKOV_IMAGE" \
             -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile -f /repo/services/health-bridge/Dockerfile \
+            -f /repo/services/guide/Dockerfile \
             --framework kubernetes,helm,dockerfile,terraform,ansible,github_actions \
             --skip-path /repo/infra/k8s/local --skip-path /repo/infra/tests/health-k8s --compact --quiet --skip-download
 
@@ -459,6 +467,8 @@ jobs:
           - { image: core, dockerfile: services/core/Dockerfile }
           - { image: directory, dockerfile: apps/directory/Dockerfile }
           - { image: health-bridge, dockerfile: services/health-bridge/Dockerfile }
+          # Phase 10: guide-ai (docs/phase-10/10). No model and no Phase 5 draft in the image (P10-PV1, P10-DEC2).
+          - { image: guide, dockerfile: services/guide/Dockerfile }
     permissions:
       contents: read
       packages: write
@@ -480,6 +490,12 @@ jobs:
           push: false
           tags: ${{ env.LOCAL }}
           provenance: false
+      - name: Smoke test of the image (guide-ai, with no route out; docs/phase-10/10 §2)
+        if: matrix.image == 'guide'
+        # Non-root, read-only, no package manager, no drafts or weights inside; migrations and the drafts from a
+        # read-only mount; ready with no network out; a quoted answer with citations; no question in the log; the
+        # drafts refused in a pilot (P10-DEC2) and changed model files refused (SHA-256).
+        run: IMAGE="$LOCAL" infra/tests/guide-image/smoke.sh
       - name: Vulnerability gate (fixable HIGH/CRITICAL fail the build)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \

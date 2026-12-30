@@ -27,15 +27,22 @@ if [[ ! -f .env ]]; then
   chmod 600 .env
 fi
 # Keys added after a developer's .env was created are appended, never overwritten.
-for key in PG_CORE_APP_PASSWORD PG_PUBLIC_APP_PASSWORD; do
+for key in PG_CORE_APP_PASSWORD PG_PUBLIC_APP_PASSWORD PG_GUIDE_APP_PASSWORD PG_GUIDE_STORE_PASSWORD PG_GUIDE_STORE_APP_PASSWORD; do
   grep -q "^$key=" .env || echo "$key=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)" >> .env
 done
+# The Guide (Phase 10): a random dev-only tenant stands for the cell operator, whose staff alone manage the Guide.
+grep -q "^GUIDE_OPERATOR_TENANT=" .env || echo "GUIDE_OPERATOR_TENANT=$(python3 -c 'import uuid; print(uuid.uuid4())')" >> .env
 # The health cluster's own secrets (Phase 7; none shared with the core): appended to .env, files in .generated/.
 "$here/scripts/health-secrets.sh"
 set -a; . ./.env; set +a
 
 if [[ "${1:-}" == "--fresh" ]]; then
   docker compose down --volumes --remove-orphans
+fi
+# Phase 10: pg-public now runs the pgvector image (Debian, glibc) on a new volume, pg-public-v2. A volume of the old
+# image (Alpine, musl) sorts text differently and is not reused; it is left untouched, and named here.
+if docker volume inspect civora-dev_pg-public >/dev/null 2>&1; then
+  echo "note: the volume civora-dev_pg-public (pg-public before Phase 10) is no longer used; remove it when nothing in it is needed"
 fi
 mkdir -p .generated
 cat > .generated/s3.json <<JSON
@@ -84,10 +91,14 @@ if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/core/Dockerfile" -t civora-core:dev "$here/.."
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../apps/directory/Dockerfile" -t civora-directory:dev "$here/.."
   docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/health-bridge/Dockerfile" -t civora-health-bridge:dev "$here/.."
+  docker build ${PROXY_CA:+--secret id=proxy_ca,src=$PROXY_CA} -f "$here/../services/guide/Dockerfile" -t civora-guide:dev "$here/.."
 fi
 docker compose up -d --wait --wait-timeout 600
 # The catalogue's account on pg-public (Phase 5): made at first start; made here for volumes older than Phase 5.
 docker compose exec -T pg-public sh /docker-entrypoint-initdb.d/20-app-role.sh >/dev/null
+# guide-ai's accounts (Phase 10), likewise.
+docker compose exec -T pg-public sh /docker-entrypoint-initdb.d/30-guide-role.sh >/dev/null
+docker compose exec -T pg-guide-store sh /docker-entrypoint-initdb.d/10-guide-store-app.sh >/dev/null
 
 # Synthetic staff users get a random password from .env (none is committed).
 kc() { docker compose exec -T -e KCPW="$KEYCLOAK_ADMIN_PASSWORD" -e UPW="$SYNTHETIC_USER_PASSWORD" keycloak sh -c "$1"; }
@@ -181,6 +192,33 @@ traces_ok() {
   return 1
 }
 check "traces reach Tempo, without request data" "traces_ok"
+
+# The CIVORA Guide (Phase 10, docs/phase-10/10): the drafts in dev only, the corpus on pg-public, the store on its own
+# cluster, and guide-ai cut off from the core's data tier (ADR-026), probed from inside the real containers.
+check "guide-ai ready; the 26 Phase 5 drafts indexed on pg-public, none of it on pg-core" \
+  "curl -fsS localhost:3200/healthz/ready && test \"\$(docker compose exec -T pg-public psql -U civora_public -d civora_public -Atc \"select count(*) from guide.source where status = 'active'\")\" = 26 && docker compose exec -T pg-core psql -U civora_core -d civora_core -Atc \"select count(*) from pg_namespace where nspname in ('guide', 'guide_store')\" | grep -qx 0"
+check "the guide store on its own cluster: not on pg-public, not on pg-core" \
+  "docker compose exec -T pg-guide-store psql -U civora_guide_store -d civora_guide_store -Atc \"select count(*) from pg_namespace where nspname = 'guide_store'\" | grep -qx 1 && docker compose exec -T pg-public psql -U civora_public -d civora_public -Atc \"select count(*) from pg_namespace where nspname = 'guide_store'\" | grep -qx 0"
+guide_app() { docker compose exec -T -e PGPASSWORD="$PG_GUIDE_APP_PASSWORD" pg-public psql -h 127.0.0.1 -U civora_guide_app -d civora_public -v ON_ERROR_STOP=1 -Atc "$1"; }
+# Refused because the account may not use the catalogue's schema at all, not because a table is missing: a missing
+# schema would answer "does not exist" and fail the check.
+guide_denied() { guide_app "$1" 2>&1 | grep -q "permission denied for schema catalogue"; }
+check "guide-ai's account reads its corpus and nothing of the catalogue" \
+  "guide_app 'select count(*) from guide.chunk' && guide_denied 'select 1 from catalogue.service_version limit 1' && guide_denied 'select 1 from catalogue.service limit 1'"
+guide_ask() {
+  local c a
+  c=$(curl -fsS -H 'content-type: application/json' -d '{}' localhost:3200/v1/guide/conversations) || return 1
+  a=$(python3 -c 'import json,sys; c=json.loads(sys.argv[1]); print(c["conversation_id"], c["token"])' "$c") || return 1
+  set -- $a
+  curl -fsS -H 'content-type: application/json' -H "authorization: Bearer $2" -d '{"text":"Comment obtenir un certificat de nationalité ?"}' \
+    "localhost:3200/v1/guide/conversations/$1/messages" \
+    | python3 -c 'import json,sys; a=json.load(sys.stdin); assert a["outcome"]=="answered" and len(a["citations"])>=1 and a["draft"] is True'
+}
+check "a public question to guide-ai is answered with citations, marked as a draft" "guide_ask"
+reach() { docker compose exec -T "$1" node -e "require('net').connect($3, '$2').on('connect', () => process.exit(0)).on('error', () => process.exit(1)); setTimeout(() => process.exit(1), 3000)"; }
+check "guide-ai cannot reach pg-core, the core, Redis, OpenBao or the object store" \
+  "! reach guide-ai pg-core 5432 && ! reach guide-ai core 3000 && ! reach guide-ai redis 6379 && ! reach guide-ai openbao 8200 && ! reach guide-ai object-store 8333 && reach guide-ai pg-public 5432 && reach guide-ai pg-guide-store 5432"
+check "the core cannot reach the guide store" "! reach core pg-guide-store 5432 && reach core pg-public 5432"
 
 # Health cluster (Phase 7): provisioning checks (P7-C1, C2, C4), the bridge, the FHIR store contract, and isolation from
 # the core probed from inside the real core container (P7-C8, threat T-48).
