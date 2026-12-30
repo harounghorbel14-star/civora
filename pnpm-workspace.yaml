@@ -26,3 +26,8 @@ ignoredOptionalDependencies:
 overrides:
   multer: ">=2.5.0 <3"            # CVE-2026-82333 et al. (via @nestjs/platform-express 11.2.8 -> multer 2.4.0)
   cross-spawn: ">=7.1.0 <8"       # GHSA-ghv9-86vm-4v8m (via node-pg-migrate 8.0.4 -> glob 11.1.0 -> foreground-child 3.3.1 -> cross-spawn 7.0.6)
+  # Phase 10 WP7: GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325, GHSA-9239-v992-p74f et al. (21 high; via node-llama-cpp
+  # 3.22.5 -> cmake-js 8.0.1 -> tar 7.5.24). The floor is cmake-js 9's own (tar ^8.1.3); cmake-js 8 calls only
+  # tar.extract, which tar 8 keeps. cmake-js runs only to build llama.cpp from source, which guide-ai never does
+  # (build: 'never', install script not run). Remove once node-llama-cpp depends on cmake-js 9.
+  "cmake-js>tar": ">=8.1.3 <9"

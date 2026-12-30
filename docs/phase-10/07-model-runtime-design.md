@@ -48,6 +48,12 @@ The pack's settings: generation `contextSize` 4096, `maxTokens` 320, `temperatur
 - **CPU only, no build, no download at run time.** `getLlama({ gpu: false, build: 'never' })`: the prebuilt CPU binary
   from npm (`@node-llama-cpp/linux-x64`, in the lockfile) or nothing. The package's install script is not run
   (`ignoredBuiltDependencies`), and the CUDA and Vulkan builds are not installed (`ignoredOptionalDependencies`).
+- **A floor under `tar`.** `node-llama-cpp` 3.22.5 (the latest) depends on `cmake-js` 8, which brings `tar` 7.5.24:
+  21 high advisories, which failed the dependency audit (`pnpm audit --prod --audit-level high`) on this pull request's
+  first head. `pnpm-workspace.yaml` now sets `cmake-js>tar` to `>=8.1.3 <9`, the floor `cmake-js` 9 itself uses (ADR-027's
+  pattern: an override that names the advisories it closes, no exception). `cmake-js` 8 calls only `tar.extract`, which
+  `tar` 8 keeps (checked); `cmake-js` runs only to build llama.cpp from source, which guide-ai never does. The 3 moderate
+  advisories left come from the core's `node-pg-migrate` and predate Phase 10.
 - **An ES module.** `node-llama-cpp` is ES-only and loads with top-level await, which CommonJS cannot `require`. The
   adapter is a `.mts` file, compiled to `.mjs`, which the CommonJS service loads with `require` (Node 22.12 or later;
   `engines` in `package.json`). It imports `node-llama-cpp` only when a models directory is configured. The crypto
