@@ -69,11 +69,23 @@ function run(ownerUrl: string, dir: string, table: string): void {
     { cwd: pkg, env: { ...process.env, DATABASE_URL: ownerUrl }, stdio: 'pipe' });
 }
 
+/**
+ * Drops a test database once its own connections have gone (at most 5 s), then forces it. A test ends its pools
+ * before this, but pg-pool's end() resolves when it has asked each connection to close, not when it has closed. A
+ * forced drop in that window terminates a server process that has not yet read the close, which sends its client
+ * "terminating connection due to administrator command"; the test's pool, with no 'error' listener, then raises an
+ * uncaught exception and node --test fails the file. Seen in the core's tests (PR #85), the same pattern as here.
+ */
 export async function dropDatabase(adminUrl: string, dbName: string): Promise<void> {
   if (!dbName) return;
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   try {
+    const until = Date.now() + 5000;
+    while ((await admin.query('select 1 from pg_stat_activity where datname = $1 and pid <> pg_backend_pid() limit 1', [dbName.toLowerCase()])).rowCount
+      && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
     await admin.query(`drop database if exists ${dbName} with (force)`);
   } finally {
     await admin.end();
