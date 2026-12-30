@@ -201,8 +201,9 @@ check "the guide store on its own cluster: not on pg-public, not on pg-core" \
   "docker compose exec -T pg-guide-store psql -U civora_guide_store -d civora_guide_store -Atc \"select count(*) from pg_namespace where nspname = 'guide_store'\" | grep -qx 1 && docker compose exec -T pg-public psql -U civora_public -d civora_public -Atc \"select count(*) from pg_namespace where nspname = 'guide_store'\" | grep -qx 0"
 guide_app() { docker compose exec -T -e PGPASSWORD="$PG_GUIDE_APP_PASSWORD" pg-public psql -h 127.0.0.1 -U civora_guide_app -d civora_public -v ON_ERROR_STOP=1 -Atc "$1"; }
 # Refused because the account may not use the catalogue's schema at all, not because a table is missing: a missing
-# schema would answer "does not exist" and fail the check.
-guide_denied() { guide_app "$1" 2>&1 | grep -q "permission denied for schema catalogue"; }
+# schema would answer "does not exist" and fail the check. psql's output is kept before it is searched: under pipefail,
+# "psql | grep" fails on psql's own refusal even when grep finds it.
+guide_denied() { local out; if out=$(guide_app "$1" 2>&1); then return 1; fi; grep -q "permission denied for schema catalogue" <<<"$out"; }
 check "guide-ai's account reads its corpus and nothing of the catalogue" \
   "guide_app 'select count(*) from guide.chunk' && guide_denied 'select 1 from catalogue.service_version limit 1' && guide_denied 'select 1 from catalogue.service limit 1'"
 guide_ask() {
