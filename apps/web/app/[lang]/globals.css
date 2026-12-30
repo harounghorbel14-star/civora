@@ -111,3 +111,20 @@ label.choice { display: block; margin-block: .35rem; }
 /* Phase 7: a small form inside a list item (mark a notice read), and a row of links (filters). */
 form.inline { display: inline; margin-inline-start: .5rem; }
 .inline-list { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; margin-block: .5rem; }
+
+/* The Guide (Phase 10 work package 8, doc phase-10/08). Logical properties only: the answer may be right to left in a
+   left-to-right page, or the other way round. */
+.guide-log { border-block-start: 1px solid var(--border, #ccc); padding-block-start: .75rem; }
+.guide-exchange { border-block-end: 1px solid var(--border, #ccc); padding-block: .75rem; }
+.guide-exchange > * + * { margin-block-start: .6rem; }
+.guide-question { padding: .5rem .75rem; border-radius: var(--radius); background: var(--info-b); color: var(--info-t); white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-answer p { margin-block: .4rem; overflow-wrap: anywhere; }
+.guide-cite { white-space: nowrap; }
+.guide-sources, .guide-cards { list-style: none; padding: 0; }
+.guide-sources > li { padding: .25rem .5rem; }
+.guide-sources blockquote { margin-inline: 0; padding-inline-start: .75rem; border-inline-start: 3px solid var(--border, #ccc); }
+.guide-sources li:target, .guide-sources li:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.guide-feedback fieldset { border: 1px solid var(--border, #ccc); border-radius: var(--radius); padding: .5rem .75rem; }
+.guide-feedback label > select { display: block; margin-block: .25rem .5rem; }
+.guide-feedback .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.badge { display: inline-block; padding: 0 .4rem; border-radius: var(--radius); background: var(--warn-b); color: var(--warn-t); font-size: .85rem; }

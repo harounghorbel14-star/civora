@@ -47,7 +47,8 @@ The service needs `CIVORA_ENV` (no default), `GUIDE_PUBLIC_DATABASE_URL`, `GUIDE
 and outside dev and test `CATALOGUE_URL` (https). `GUIDE_DRAFTS_DIR` is refused outside dev and test. `COUNTRY_PACK`
 (default `tn`) gives the model routes and the agents' switches; `COUNTRY_PACKS_DIR` is for dev and test only;
 `GUIDE_FLAG_OVERRIDES_FILE` holds tenants' overrides of the `ai.*` switches. `GUIDE_DIRECTORY_SITE_URL` (an origin) gives
-links to published procedures; `GUIDE_TRUST_PROXY=true` only behind the edge gateway. `GUIDE_MODELS_DIR` (an absolute
+links to published procedures; `GUIDE_TRUST_PROXY=true` only when every caller writes `X-Forwarded-For` itself: the web
+app's server, with guide-ai reachable from it alone (docs/phase-10/08 §3), or the edge gateway if a route is ever opened. `GUIDE_MODELS_DIR` (an absolute
 path) holds the pack's model files: each is checked against its SHA-256 before it loads, and a missing or different file
 stops the start. Node 22.12 or later (the runtime is an ES module loaded with `require`). With it, `load-drafts.js` also
 embeds the passages (it then needs `GUIDE_OPERATOR_TENANT`), and a reindex adds vectors to passages that lack them.

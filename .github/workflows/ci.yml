@@ -283,6 +283,42 @@ jobs:
           GUIDE_MODELS_DIR: ${{ runner.temp }}/guide-models
         run: node --test dist/src/model.test.js
 
+  guide-web:
+    # Phase 10 work package 8 (P10-D6, docs/phase-10/08): the Guide page of the citizen web app in Chromium, the way a
+    # person uses it: guide-ai on PostgreSQL with pgvector and the Phase 5 drafts (dev and test only, P10-DEC2), no model
+    # (every answer quoted, so the same answers every run), the web app's production build in front of it; axe-core
+    # (WCAG 2.2 A and AA) in Arabic, French and English, with and without scripts. No edge route is involved (Q10-4).
+    name: guide-ai in the citizen web app (Chromium, axe-core, ar/fr/en)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: civora_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: civora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U civora_test" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..." --filter "@civora/web..." --filter "@civora/directory"
+      - run: pnpm --filter "@civora/guide..." --filter "@civora/web..." run build
+      - name: Playwright 1.63.0 (published 2026-09-04) with Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-fund --no-audit playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: The Guide in a browser (answers, sources, refusal, redaction, feedback, cookie, no script, guide-ai down)
+        env:
+          GUIDE_E2E_ADMIN_URL: postgres://civora_test:ci-only-not-a-secret@localhost:5432/civora_test
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node infra/tests/guide-web/guide-web.cjs
+
   health-cluster:
     # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
     # record source, the bridge), then its checks: Medplum provisioning with P7-C1/C2/C4 proved on the running server, the

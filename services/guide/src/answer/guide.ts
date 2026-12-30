@@ -42,7 +42,7 @@ export interface ProcedureCard {
   institution: string | null;
   online_url: string | null;
   directory_url: string | null;
-  official_sources: { url: string; title: string; publisher: string }[];
+  official_sources: { url: string; title: string; publisher: string; language: 'ar' | 'fr' | null }[];
   review_status: ProcedureFacts['reviewStatus'];
 }
 

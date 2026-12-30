@@ -74,6 +74,15 @@ core and the health cluster, so the web app holds **separate tokens** for the he
 
 The bridge's public URL must be in its `HEALTH_PUBLIC_URLS` (or reached under the host it checks) for the proofs' `htu`.
 
+## The Guide (Phase 10)
+
+With `GUIDE_URL` set (an origin, https outside dev and test; refused in the clinic app), the citizen app shows
+`/[lang]/guide`: questions to guide-ai from the web app's server only, the conversation's token in an `HttpOnly`,
+`SameSite=Strict` cookie, the person's address passed in `X-Forwarded-For` for guide-ai's limits (guide-ai then runs
+with `GUIDE_TRUST_PROXY=true` and is reachable from the web app alone). No sign-in. Without `GUIDE_URL` the page is not
+found. Design: docs/phase-10/08. Browser test: `infra/tests/guide-web/guide-web.cjs` (needs `GUIDE_E2E_ADMIN_URL`, a
+PostgreSQL superuser with pgvector, and the guide and web packages built).
+
 ## Tests
 
 `pnpm --filter @civora/web test` (unit). End to end in three languages: `infra/tests/keycloak-realms/run.sh`

@@ -65,7 +65,8 @@ export interface ProcedureFacts {
   title: Record<string, string>;
   institution: Record<string, string>;
   onlineUrl: string | null;
-  officialSources: { url: string; title: string; publisher: string }[];
+  /** With the language of the source's own text when the catalogue gives it (work package 8: the page marks it). */
+  officialSources: { url: string; title: string; publisher: string; language: 'ar' | 'fr' | null }[];
 }
 
 export interface Retrieval {
@@ -151,13 +152,13 @@ export class Retriever {
   async facts(sourceIds: string[]): Promise<Map<string, ProcedureFacts>> {
     if (!sourceIds.length) return new Map();
     const r = await this.pool.query<{ id: string; procedure_code: string; procedure_slug: string; kind: ProcedureFacts['kind']; review_status: ProcedureFacts['reviewStatus'];
-      title: Record<string, string>; institution: Record<string, string> | null; online_url: string | null; official_sources: { url: string; title: string; publisher: string }[] }>(
+      title: Record<string, string>; institution: Record<string, string> | null; online_url: string | null; official_sources: { url: string; title: string; publisher: string; language?: string | null }[] }>(
       `SELECT id, procedure_code, procedure_slug, kind, review_status, title, institution, online_url, official_sources
          FROM guide.source WHERE id = ANY($1::uuid[]) AND status = 'active' AND served_in = ANY($2::text[])`, [sourceIds, this.servedIn]);
     return new Map(r.rows.map((x) => [x.id, {
       sourceId: x.id, code: x.procedure_code, slug: x.procedure_slug, kind: x.kind, reviewStatus: x.review_status, title: x.title,
       institution: x.institution ?? {}, onlineUrl: x.online_url,
-      officialSources: x.official_sources.map((o) => ({ url: o.url, title: o.title, publisher: o.publisher })),
+      officialSources: x.official_sources.map((o) => ({ url: o.url, title: o.title, publisher: o.publisher, language: o.language === 'ar' || o.language === 'fr' ? o.language : null })),
     }]));
   }
 

@@ -164,6 +164,8 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     assert.ok(r.body.citations.every((c: { procedure_code: string; source_urls: string[] }) => c.procedure_code === 'TN-JUS-006' && c.source_urls.length > 0));
     assert.equal(r.body.procedure.code, 'TN-JUS-006');
     assert.ok(r.body.procedure.official_sources.length > 0);
+    // Each with the language of its own text, so a page can mark it (work package 8).
+    assert.ok(r.body.procedure.official_sources.every((o: { language: unknown }) => o.language === 'ar' || o.language === 'fr' || o.language === null));
     assert.equal(r.body.procedure.directory_url, null, 'a draft has no page in the directory');
     assert.equal(r.body.draft, true);
     assert.deepEqual(r.body.notices, [DRAFT_LABEL.fr]);

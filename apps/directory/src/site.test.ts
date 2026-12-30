@@ -142,6 +142,21 @@ describe('public directory pages (Phase 5, P5-D3, P5-A2)', () => {
     assert.ok(!page(files, 'fr/services/birth-extract/v/1/index.html').includes('/services/report?'), 'not on an earlier version');
   });
 
+  it('the Guide (Phase 10 work package 8): no link by default; with the option, every page links /<lang>/guide in its header (Q10-4)', () => {
+    for (const [p, html] of files) if (p.endsWith('.html')) assert.ok(!/\/guide"/.test(html), `${p}: no Guide link until its route is open`);
+    const withGuide = buildSite(snap, { origin: ORIGIN, guide: true }).files;
+    let pages = 0;
+    for (const [p, html] of withGuide) {
+      if (!p.endsWith('.html')) continue;
+      pages++;
+      const lang = p.split('/')[0];
+      const nav = html.match(/<nav aria-label="[^"]+"><ul>[\s\S]*?<\/ul><\/nav>/)?.[0] ?? '';
+      assert.ok(nav.includes(`<a href="/${lang}/guide" data-guide="">`), `${p}: the Guide in the main navigation`);
+    }
+    assert.ok(pages > 10);
+    assert.equal(withGuide.get('sitemap.xml'), files.get('sitemap.xml'), 'the sitemap lists the directory only');
+  });
+
   it('history: every version readable by number; an earlier version is marked, not indexed, and points to the current one (P5-F3)', () => {
     const h = page(files, 'fr/services/birth-extract/history/index.html');
     assert.ok(h.indexOf('Lire la version 2') < h.indexOf('Lire la version 1'), 'newest first');
