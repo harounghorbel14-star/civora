@@ -11,6 +11,7 @@ import { decryptBackup, type Fetch, Holder, MemoryCredentialStore, MemoryKeyStor
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 4 week 2, end to end: OpenID4VCI 1.0 issuance (pre-authorised code, DPoP, key proof) on the real application,
@@ -96,7 +97,7 @@ describe('OpenID4VCI issuance, end to end (Phase 4 week 2)', { skip }, () => {
     await admin?.end();
     const a = new Client({ connectionString: adminUrl });
     await a.connect();
-    await a.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(a, dbName);
     await a.end();
   });
 

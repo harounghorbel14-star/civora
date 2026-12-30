@@ -11,6 +11,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 week 6, end to end: notifications (P6-D5, P6-F8) on the real application, from the cases and appointments
@@ -168,7 +169,7 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     keycloak.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

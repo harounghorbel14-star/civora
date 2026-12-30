@@ -12,6 +12,7 @@ import { buildSite, coreFetcher, loadSnapshot } from '@civora/directory';
 import { type Catalogue, verifyContent } from './catalogue.service';
 import { CATALOGUE } from './tokens';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 // The cell's own time zone (UTC+1): dates must reach pages unshifted (catalogueTypes in catalogue.module.ts).
 // Test files run in their own process, so this changes nothing elsewhere.
@@ -89,7 +90,7 @@ describe('services directory, end to end (Phase 5)', { skip }, () => {
     await app?.close();
     const a = new Client({ connectionString: adminUrl });
     await a.connect();
-    for (const d of dbs) await a.query(`drop database if exists ${d} with (force)`);
+    for (const d of dbs) await dropTestDatabase(a, d);
     await a.end();
   });
 

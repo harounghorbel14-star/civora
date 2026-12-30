@@ -11,6 +11,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { PAYMENT_PROVIDER, type PaymentProvider, PaymentRequestRejected } from '../integrations/public-api';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 8 week 6: chaos tests of paying a fee (P8-AC1, P8-T2; docs/phase-8/01 §5), on the real application, as the
@@ -193,7 +194,7 @@ describe('payments under faults: no fee is charged twice (Phase 8 week 6, P8-AC1
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

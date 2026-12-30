@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client, Pool } from 'pg';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
@@ -47,7 +48,7 @@ describe('DPoP replay store: iam.claim_dpop_jti', { skip: !adminUrl && 'TEST_DAT
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     try {
-      await admin.query(`drop database if exists ${dbName} with (force)`);
+      await dropTestDatabase(admin, dbName);
     } finally {
       await admin.end();
     }

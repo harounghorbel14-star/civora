@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 week 5: the appointments schema (P6-DB5..DB7) as the least-privilege application role. Calendars, slots in
@@ -103,7 +104,7 @@ describe('appointments schema (Phase 6 week 5, P6-DB5..DB7)', { skip: !adminUrl 
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

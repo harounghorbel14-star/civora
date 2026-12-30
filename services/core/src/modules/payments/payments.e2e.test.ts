@@ -12,6 +12,7 @@ import { PAYMENT_PROVIDER, type PaymentProvider, type SettlementLine } from '../
 import type { Payments } from './payments.service';
 import { PAYMENTS } from './tokens';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 8 week 1, end to end: paying a case fee through the API (P8-API1, P8-API2) on the real application, as the
@@ -137,7 +138,7 @@ describe('payments API, end to end (Phase 8 weeks 1 to 6)', { skip: !adminUrl &&
     await app?.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

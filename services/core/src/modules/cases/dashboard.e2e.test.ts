@@ -9,6 +9,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 weeks 7-8 (P6-F9, P6-D6): the officers' and supervisors' figures, end to end on the real application and
@@ -107,7 +108,7 @@ describe('office figures and queue flags, end to end (Phase 6 weeks 7-8)', { ski
     await app?.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

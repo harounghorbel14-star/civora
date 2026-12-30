@@ -10,6 +10,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { buildManifest, type CaseTransition, type CaseType, loadCountryPack } from '@civora/country-packs';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 acceptance AC1 (doc phase-6/08 §3): case types are configuration, not code. The core is started on a temporary
@@ -162,7 +163,7 @@ describe('AC1: case types are configuration, not code (Phase 6 week 9)', { skip:
     await app?.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
     for (const d of [packs, objectDir]) rmSync(d, { recursive: true, force: true });
   });

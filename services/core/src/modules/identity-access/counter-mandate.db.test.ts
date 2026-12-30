@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client, Pool } from 'pg';
 import { APP_ROLE_TEST_PASSWORD, ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 const adminUrl = process.env.TEST_DATABASE_URL;
 const root = resolve(__dirname, '..', '..', '..', '..');
@@ -55,7 +56,7 @@ describe('a mandate set up at a counter: iam.counter_create_mandate', { skip: !a
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../../common/drop-database.test.helper';
 
 /**
  * Phase 9 week 2 (P9-F1, P9-F2; docs/phase-9/05 §1 to §4): the changes CIVORA saw of a followed claim, who is told (the
@@ -113,7 +114,7 @@ describe('claim changes, notifications, scheduled read and callbacks (Phase 9 we
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     // Closed whatever happens: an open connection would keep this file's process alive and stall the runner.
-    try { await admin.query(`drop database if exists ${dbName} with (force)`); } finally { await admin.end(); }
+    try { await dropTestDatabase(admin, dbName); } finally { await admin.end(); }
   });
 
   it('following records the first state as a change seen on follow, and tells nobody; following again with the same state adds nothing', async () => {

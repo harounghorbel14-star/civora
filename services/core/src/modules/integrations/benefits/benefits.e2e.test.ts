@@ -13,6 +13,7 @@ import type { SimulatedFund } from '../adapters/status-feed/simulated-fund/simul
 import type { ClaimState } from '../ports/status-feed';
 import type { Benefits } from './benefits.service';
 import { BENEFITS, STATUS_FEED } from './tokens';
+import { dropTestDatabase } from '../../../common/drop-database.test.helper';
 
 /**
  * Phase 9 week 1, end to end (P9-API1, P9-F3; docs/phase-9/02): following claims at the SIMULATED fund through the API, on
@@ -99,7 +100,7 @@ describe('benefit claims API, end to end (Phase 9 week 1)', { skip: !adminUrl &&
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     // Closed whatever happens: an open connection would keep this file's process alive and stall the runner.
-    try { await admin.query(`drop database if exists ${dbName} with (force)`); } finally { await admin.end(); }
+    try { await dropTestDatabase(admin, dbName); } finally { await admin.end(); }
   });
 
   it('the holder follows a claim (201), again (200, same claim), and sees it with its history; the holder check is not echoed', async () => {

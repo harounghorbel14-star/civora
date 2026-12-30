@@ -10,6 +10,7 @@ import { NotificationsRepository } from './notifications.repository';
 import { Notifications } from './notifications.service';
 import type { PlannedMessage } from './planner';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 week 6, database level: the outbox relay (P6-A3) on the cases and appointments outboxes, the idempotent
@@ -69,7 +70,7 @@ describe('notifications schema and relay (Phase 6 week 6, P6-A3, P6-DB8, P6-DB9)
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

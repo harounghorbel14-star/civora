@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 8 week 5: reconciliation with the provider's settlement (P8-D4, P8-DB4, P8-T3, P8-AC2; migration
@@ -166,7 +167,7 @@ describe('payments reconciliation (Phase 8 week 5, P8-D4, P8-DB4, P8-T3, P8-AC2)
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 
