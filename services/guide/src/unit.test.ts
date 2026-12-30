@@ -29,7 +29,7 @@ describe('environment and configuration (fail closed)', () => {
   it('refuses drafts, a local key set and a missing directory URL outside dev and test', () => {
     assert.equal(loadConfig(BASE).draftsDir, null);
     assert.equal(loadConfig({ ...BASE, GUIDE_DRAFTS_DIR: DRAFTS }).draftsDir, DRAFTS);
-    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff' };
+    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff', GUIDE_PUBLIC_URLS: 'https://guide.cell.example' };
     assert.doesNotThrow(() => loadConfig(staging));
     assert.throws(() => loadConfig({ ...staging, GUIDE_DRAFTS_DIR: DRAFTS }), /drafts are unreviewed and refused in staging/);
     assert.throws(() => loadConfig({ ...staging, GUIDE_LOCAL_JWKS_FILE: '/tmp/k.json' }), /tests only/);
@@ -40,6 +40,19 @@ describe('environment and configuration (fail closed)', () => {
     assert.throws(() => loadConfig({ ...BASE, GUIDE_PUBLIC_DATABASE_URL: '' }), /GUIDE_PUBLIC_DATABASE_URL is not set/);
   });
 
+  it('DPoP for staff tokens: the public base URLs (required outside dev and test) and the clients that must bind (work package 8b)', () => {
+    const c = loadConfig(BASE);
+    assert.deepEqual(c.publicUrls, []);
+    assert.deepEqual([...c.dpopRequiredClients], ['civora-guide-web']);
+    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff' };
+    assert.throws(() => loadConfig(staging), /GUIDE_PUBLIC_URLS is not set/);
+    assert.deepEqual(loadConfig({ ...staging, GUIDE_PUBLIC_URLS: 'https://guide.cell.example/, http://guide-ai:3200' }).publicUrls,
+      ['https://guide.cell.example', 'http://guide-ai:3200']);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_PUBLIC_URLS: 'https://guide.cell.example/v1' }), /not a base URL/);
+    assert.deepEqual([...loadConfig({ ...BASE, GUIDE_DPOP_REQUIRED_CLIENTS: 'civora-guide-web, guide-tools' }).dpopRequiredClients], ['civora-guide-web', 'guide-tools']);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_DPOP_REQUIRED_CLIENTS: 'bad client' }), /not a client id/);
+  });
+
   it('the guide store: its own database, never pg-public; the directory site and the proxy setting are checked (P10-A2)', () => {
     assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: '' }), /GUIDE_STORE_DATABASE_URL is not set/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: BASE.GUIDE_PUBLIC_DATABASE_URL }), /must not be pg-public/);
@@ -47,7 +60,7 @@ describe('environment and configuration (fail closed)', () => {
     assert.deepEqual([c.directorySite, c.trustProxy], [null, false]);
     assert.equal(loadConfig({ ...BASE, GUIDE_DIRECTORY_SITE_URL: 'http://localhost:4321/' }).directorySite, 'http://localhost:4321');
     assert.throws(() => loadConfig({ ...BASE, GUIDE_DIRECTORY_SITE_URL: 'https://directory.example/fr/' }), /an origin, without a path/);
-    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff' };
+    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff', GUIDE_PUBLIC_URLS: 'https://guide.cell.example' };
     assert.throws(() => loadConfig({ ...staging, GUIDE_DIRECTORY_SITE_URL: 'http://directory.example' }), /must be https/);
     assert.equal(loadConfig({ ...BASE, GUIDE_TRUST_PROXY: 'true' }).trustProxy, true);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_TRUST_PROXY: 'yes' }), /true or false/);

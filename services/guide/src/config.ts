@@ -28,6 +28,13 @@ export interface GuideConfig {
   trustProxy: boolean;
   /** The pack's model files, checked against their SHA-256 at start (work package 7); null: no model, BM25 and quotes. */
   modelsDir: string | null;
+  /**
+   * The base URLs callers use to reach guide-ai, for DPoP proofs (work package 8b): a proof names the URL it was made for.
+   * Empty: the request's own Host, over http or https (dev and test only).
+   */
+  publicUrls: string[];
+  /** Clients whose staff tokens must be bound to a key (DPoP): a bearer token from them is refused. */
+  dpopRequiredClients: Set<string>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -69,10 +76,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (directorySite && !devOrTest && !directorySite.startsWith('https://')) throw new Error('GUIDE_DIRECTORY_SITE_URL must be https outside dev and test');
   const trust = env.GUIDE_TRUST_PROXY ?? 'false';
   if (trust !== 'true' && trust !== 'false') throw new Error('GUIDE_TRUST_PROXY is true or false');
+  const publicUrls = (env.GUIDE_PUBLIC_URLS ?? '').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+  for (const u of publicUrls) if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(u)) throw new Error(`GUIDE_PUBLIC_URLS: ${u} is not a base URL (an origin)`);
+  if (!publicUrls.length && !devOrTest) throw new Error('GUIDE_PUBLIC_URLS is not set: DPoP proofs name the URL they were made for');
+  const dpopRequiredClients = new Set((env.GUIDE_DPOP_REQUIRED_CLIENTS ?? 'civora-guide-web').split(',').map((c) => c.trim()).filter(Boolean));
+  for (const c of dpopRequiredClients) if (!/^[A-Za-z0-9._-]{1,255}$/.test(c)) throw new Error(`GUIDE_DPOP_REQUIRED_CLIENTS: ${c} is not a client id`);
   return {
     environment, port, publicDatabaseUrl, catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl: env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`, localJwksFile, operatorTenant,
     countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
-    modelsDir,
+    modelsDir, publicUrls, dpopRequiredClients,
   };
 }

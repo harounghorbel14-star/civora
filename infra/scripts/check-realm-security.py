@@ -263,6 +263,12 @@ HEALTH_CLIENTS = {("civora-health-web", "citizens"), ("civora-clinic", "staff")}
 PRACTITIONER_PATTERN = "^PR-[0-9]{8}$"
 
 
+# Phase 10 (P10-D7, doc phase-10/09): the Guide console's client gets tokens for guide-ai only (audience civora-guide,
+# never civora-core or civora-health), in the staff realm only, with the tenant; no other client gets that audience.
+# Held to the web app's rules (private_key_jwt, PAR, DPoP), as the health clients.
+GUIDE_CLIENTS = {("civora-guide-web", "staff")}
+
+
 # The web app's clients (backend-for-frontend), per realm profile: held to the same rules (private_key_jwt, PAR, DPoP).
 WEB_CLIENTS = {("civora-web", "citizens"), ("civora-staff-web", "staff")}
 
@@ -275,7 +281,8 @@ def violations(r, profile="dev", live=False, require_approved_keys=False):
             for m in c.get("protocolMappers", []):
                 if m.get("protocolMapper") == "oidc-sha256-pairwise-sub-mapper" and not m.get("config", {}).get("pairwiseSubAlgorithmSalt"):
                     v.append(f"{c.get('clientId')}: pairwise subject without a salt (run apply-realm-policy.py)")
-            if ((c.get("clientId"), profile) in WEB_CLIENTS or (c.get("clientId"), profile) in HEALTH_CLIENTS) and not c.get("attributes", {}).get("jwks.string"):
+            if ((c.get("clientId"), profile) in WEB_CLIENTS or (c.get("clientId"), profile) in HEALTH_CLIENTS
+                    or (c.get("clientId"), profile) in GUIDE_CLIENTS) and not c.get("attributes", {}).get("jwks.string"):
                 v.append(f"{c.get('clientId')}: no public key for its client assertions (run apply-realm-policy.py --web-client-jwks)")
     v += _too_long(r)
     v += [f"flow step {x}: unknown authenticator, add it to the checker before use" for x in sorted(UNKNOWN)]
@@ -426,8 +433,8 @@ def _violations(r, profile, require_approved_keys=False):
             if c.get("bearerOnly") or cid in BUILT_IN_CLIENTS:
                 continue
             kind = c.get("attributes", {}).get("civora.client-kind")
-            if kind not in ("first-party", "relying-party", "service", "health"):
-                v.append(f"{cid}: attribute civora.client-kind must be first-party, relying-party, service or health")
+            if kind not in ("first-party", "relying-party", "service", "health", "guide"):
+                v.append(f"{cid}: attribute civora.client-kind must be first-party, relying-party, service, health or guide")
             if kind == "first-party" and not audience_core(c):
                 v.append(f"{cid}: first-party client needs the civora-core audience")
             if kind != "health" and audience(c, "civora-health"):
@@ -441,7 +448,18 @@ def _violations(r, profile, require_approved_keys=False):
                     v.append(f"{cid}: health client must not get the civora-core audience (P7-C8)")
                 if profile == "staff" and not (claim_mapped(c, "tenant_id") and claim_mapped(c, "practitioner_id")):
                     v.append(f"{cid}: clinic tokens need the tenant_id and practitioner_id claims")
-            if (cid, profile) in WEB_CLIENTS or kind == "health":
+            if kind != "guide" and audience(c, "civora-guide"):
+                v.append(f"{cid}: only the Guide console's client may get the civora-guide audience (P10-D7)")
+            if kind == "guide":
+                if (cid, profile) not in GUIDE_CLIENTS:
+                    v.append(f"{cid}: not a known Guide client of the {profile} realm")
+                if not audience(c, "civora-guide"):
+                    v.append(f"{cid}: Guide client needs the civora-guide audience")
+                if audience_core(c) or audience(c, "civora-health"):
+                    v.append(f"{cid}: Guide client must get no other audience (civora-core, civora-health)")
+                if not claim_mapped(c, "tenant_id"):
+                    v.append(f"{cid}: Guide tokens need the tenant_id claim (guide-ai serves the cell operator's staff only)")
+            if (cid, profile) in WEB_CLIENTS or kind in ("health", "guide"):
                 # The web app (a backend-for-frontend) at ASVS 5.0 L3 (Phase 3 doc 14): confidential client with
                 # private_key_jwt, pushed authorization requests only, DPoP-bound access tokens (V10.3.5, V10.4.12-16).
                 # The same for the staff deployment of the web app (directory editors, verifiers; Phase 5 doc 07).
@@ -668,6 +686,8 @@ def mutations(profile, live=False, approved=False):
         m["health client without PAR"] = lambda r: health(r)["attributes"].pop("require.pushed.authorization.requests")
         m["health client without DPoP"] = lambda r: health(r)["attributes"].update({"dpop.bound.access.tokens": "false"})
         m["unknown health client"] = lambda r: health(r).update(clientId="civora-health-other")
+        m["core client with the Guide audience"] = lambda r: public_app(r)["protocolMappers"].append(
+            {"name": "aud-guide", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-guide"}})
     if profile == "citizens":
         m["password without TOTP"] = lambda r: [e.update(requirement="DISABLED") for e in flow(r, "citizens-otp")["authenticationExecutions"]
                                                if e.get("authenticator") == "auth-otp-form"]
@@ -712,6 +732,21 @@ def mutations(profile, live=False, approved=False):
             x for x in first(r, lambda c: c.get("clientId") == "civora-clinic")["protocolMappers"] if x.get("config", {}).get("claim.name") != "practitioner_id"])
         m["staff web app carries the licence number"] = lambda r: first(r, lambda c: c.get("clientId") == "civora-staff-web")["protocolMappers"].append(
             {"name": "p", "protocolMapper": "oidc-usermodel-attribute-mapper", "config": {"claim.name": "practitioner_id"}})
+        guide = lambda r: first(r, lambda c: c.get("clientId") == "civora-guide-web")
+        m["Guide client with the core audience"] = lambda r: guide(r)["protocolMappers"].append(
+            {"name": "aud-core", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-core"}})
+        m["Guide client with the health audience"] = lambda r: guide(r)["protocolMappers"].append(
+            {"name": "aud-health", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-health"}})
+        m["Guide client without the Guide audience"] = lambda r: guide(r).update(protocolMappers=[
+            x for x in guide(r)["protocolMappers"] if x.get("config", {}).get("included.client.audience") != "civora-guide"])
+        m["Guide client without the tenant claim"] = lambda r: guide(r).update(protocolMappers=[
+            x for x in guide(r)["protocolMappers"] if x.get("config", {}).get("claim.name") != "tenant_id"])
+        m["Guide client with a client secret"] = lambda r: guide(r).update(clientAuthenticatorType="client-secret")
+        m["Guide client without PAR"] = lambda r: guide(r)["attributes"].pop("require.pushed.authorization.requests")
+        m["Guide client without DPoP"] = lambda r: guide(r)["attributes"].update({"dpop.bound.access.tokens": "false"})
+        m["unknown Guide client"] = lambda r: guide(r).update(clientId="civora-guide-other")
+        m["clinic client with the Guide audience"] = lambda r: first(r, lambda c: c.get("clientId") == "civora-clinic")["protocolMappers"].append(
+            {"name": "aud-guide", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-guide"}})
         m["SMS step offered to officers"] = lambda r: r["attributes"].pop("civora.sms.excludedRole")
         m["self-registration"] = lambda r: r.update(registrationAllowed=True)
         m["attestation not verified (any key accepted)"] = lambda r: r.update(webAuthnPolicyAttestationConveyancePreference="none")

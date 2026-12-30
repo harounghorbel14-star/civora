@@ -1,18 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse, STATUS_CODES } from 'node:http';
+import { DpopError, verifyDpopProof } from './auth/dpop';
 import { ROLES, type Staff, type StaffVerifier, TokenError } from './auth/staff';
 import { CatalogueUnavailable } from './corpus/catalogue-client';
 import { ContentError } from './corpus/content';
 import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
-import type { CorpusStore, SourceRecord } from './corpus/store';
+import { type CorpusStore, SourceNotActive, type SourceRecord } from './corpus/store';
 import { type Guide, type GuideAnswer } from './answer/guide';
 import { EvalRunning, type EvalRunner, parseRunRequest } from './eval/runs';
 import type { Gateway } from './gateway/gateway';
 import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
 import { DISCLAIMER } from './guard/texts';
-import { ConversationFull, ConversationNotFound, FeedbackExists, type GuideStore, MessageNotFound } from './store/guide-store';
+import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, MessageNotFound, type QueueItem,
+  type Review } from './store/guide-store';
 import type { Retrieval, Retriever } from './retrieval/retriever';
 
 /**
@@ -21,6 +23,10 @@ import type { Retrieval, Retriever } from './retrieval/retriever';
  *   GET  /v1/admin/corpus/sources                     the corpus, for the admin console (P10-D7)
  *   POST /v1/admin/corpus/sources                     register a source (P10-API3)
  *   POST /v1/admin/corpus/sources/{id}:reindex        fetch, chunk and index it again (P10-API3)
+ *   POST /v1/admin/corpus/sources/{id}:withdraw       take it out of answers: {reason} (work package 8b, P10-D7)
+ *   GET  /v1/admin/me                                 who is calling and which Guide roles they hold (the console)
+ *   GET  /v1/admin/feedback[?review=&rating=&limit=&after=] the review queue, newest first (P10-D7, P10-F5)
+ *   POST /v1/admin/feedback/{id}:review               {review: reviewed|corrected, note?} (P10-D7)
  *   POST /v1/admin/retrieval/search                   what retrieval finds for a question, for evaluators and editors
  *                                                     (P10-D7; no model is called)
  *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches and
@@ -33,7 +39,8 @@ import type { Retrieval, Retriever } from './retrieval/retriever';
  *   POST /v1/guide/feedback                           thumbs up or down on one answer (P10-API2, P10-F5)
  * The /v1/guide routes are public in design, but not opened on the edge gateway without the founder (Q10-4); they take
  * the conversation's secret as a bearer token, and are rate-limited per client and per conversation (P10-SEC3).
- * Admin routes: staff realm, the cell operator's tenant, role guide-editor. Errors are RFC 9457 problem details with a
+ * Admin routes: staff realm, the cell operator's tenant, role guide-editor or guide-evaluator as each route says; a staff
+ * token bound to a key (DPoP) needs its proof, and the console's client may not send a bearer token (work package 8b). Errors are RFC 9457 problem details with a
  * fixed title; request input is never echoed. Logs carry the route, status and request id, never a body.
  */
 const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
@@ -51,6 +58,10 @@ export interface Deps {
   trustProxy?: boolean;
   verifier: StaffVerifier;
   operatorTenant: string;
+  /** The base URLs guide-ai is reached at, for DPoP proofs; empty: the request's Host (dev and test). */
+  publicUrls?: string[];
+  /** Clients whose staff tokens must be DPoP-bound. */
+  dpopRequiredClients?: Set<string>;
   ready: () => Promise<boolean>;
   log?: (line: Record<string, unknown>) => void;
 }
@@ -90,6 +101,45 @@ export function view(s: SourceRecord): Record<string, unknown> {
     id: s.id, kind: s.kind, procedure_code: s.procedureCode, procedure_version: s.procedureVersion, review_status: s.reviewStatus,
     served_in: s.servedIn, status: s.status, checksum: s.checksum, last_verified_on: s.lastVerifiedOn, indexed_at: s.indexedAt,
     indexed_corpus_version: s.indexedCorpusVersion, chunks: s.chunks,
+    withdrawal: s.withdrawal ? { by: s.withdrawal.by, at: s.withdrawal.at, reason: s.withdrawal.reason } : null,
+  };
+}
+
+const REVIEWS = ['new', 'reviewed', 'corrected', 'all'] as const;
+
+/** The queue's query: review state (default new), rating (default all), page size (default 20, at most 50), paging. */
+export function queueFilter(url: string): { review: Review | 'all'; rating: 'up' | 'down' | 'all'; limit: number; after: { createdAt: Date; id: string } | null } {
+  let q: URLSearchParams;
+  try { q = new URL(url, 'http://guide').searchParams; } catch { q = new URLSearchParams(); }
+  for (const k of q.keys()) if (!['review', 'rating', 'limit', 'after'].includes(k)) throw new Problem(400, 'unknown query parameter');
+  const review = q.get('review') ?? 'new';
+  if (!(REVIEWS as readonly string[]).includes(review)) throw new Problem(400, 'review is new, reviewed, corrected or all');
+  const rating = q.get('rating') ?? 'all';
+  if (rating !== 'up' && rating !== 'down' && rating !== 'all') throw new Problem(400, 'rating is up, down or all');
+  const limit = Number(q.get('limit') ?? '20');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Problem(400, 'limit is 1 to 50');
+  // The previous page's "next": the last item's time (ISO 8601, UTC) and id.
+  const a = q.get('after');
+  let after: { createdAt: Date; id: string } | null = null;
+  if (a !== null) {
+    const m = new RegExp(`^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z)_${UUID}$`).exec(a);
+    const t = m ? new Date(m[1]!) : null;
+    if (!m || !t || Number.isNaN(t.getTime())) throw new Problem(400, 'after is the previous page\'s next');
+    after = { createdAt: t, id: m[2]! };
+  }
+  return { review: review as Review | 'all', rating, limit, after };
+}
+
+export function queueView(i: QueueItem): Record<string, unknown> {
+  const m = i.message;
+  return {
+    id: i.id, rating: i.rating, reason: i.reason, comment: i.comment, review: i.review, reviewed_by: i.reviewedBy, reviewed_at: i.reviewedAt,
+    review_note: i.reviewNote, created_at: i.createdAt, expires_at: i.expiresAt,
+    message: {
+      id: m.id, question: m.question, redacted: m.redacted, language: m.language, outcome: m.outcome, refusal: m.refusal, mode: m.mode,
+      answer: m.answer, procedures: m.procedures, citations: m.citations, confidence: Math.round(m.confidence * 1000) / 1000, draft: m.draft,
+      corpus_version: m.corpusVersion, model_sha256: m.modelSha256, template: m.template, check_failures: m.checkFailures, created_at: m.createdAt,
+    },
   };
 }
 
@@ -136,17 +186,46 @@ export function createGuideServer(d: Deps): Server {
     return m[1];
   };
 
+  const publicUrls = d.publicUrls ?? [];
+  const dpopRequired = d.dpopRequiredClients ?? new Set(['civora-guide-web']);
+  const baseUrls = (req: IncomingMessage): string[] => {
+    if (publicUrls.length) return publicUrls;
+    const host = req.headers.host ?? '';
+    return /^[A-Za-z0-9.:[\]-]{1,255}$/.test(host) ? [`http://${host}`, `https://${host}`] : [];
+  };
+
+  /**
+   * The caller's staff token, checked: a bearer token, or a token bound to a key with the DPoP scheme and a fresh proof
+   * made for this method and URL (RFC 9449; work package 8b). Then the operator's tenant and one of the roles.
+   */
   async function staff(req: IncomingMessage, role: string | string[]): Promise<Staff> {
     const roles = Array.isArray(role) ? role : [role];
     const h = req.headers.authorization ?? '';
-    const m = /^Bearer ([A-Za-z0-9._~+/=-]{20,8192})$/.exec(h);
-    if (!m?.[1]) throw new Problem(401, 'a staff access token is required');
+    const m = /^(Bearer|DPoP) ([A-Za-z0-9._~+/-]{20,8192}=*)$/.exec(h);
+    if (!m?.[2]) throw new Problem(401, 'a staff access token is required');
+    const scheme = m[1];
     let s: Staff;
     try {
-      s = await d.verifier.verify(m[1]);
+      s = await d.verifier.verify(m[2]);
     } catch (e) {
       if (e instanceof TokenError) throw new Problem(401, 'the access token is not valid');
       throw e;
+    }
+    if (!s.jkt) {
+      if (scheme === 'DPoP' || (s.clientId && dpopRequired.has(s.clientId))) throw new Problem(401, 'this token must be bound to a key (DPoP)');
+    } else {
+      if (scheme !== 'DPoP') throw new Problem(401, 'a token bound to a key is sent with the DPoP scheme');
+      const proof = req.headers.dpop;
+      if (typeof proof !== 'string') throw new Problem(401, 'a DPoP proof is required');
+      let path = '/';
+      try { path = new URL(req.url ?? '/', 'http://guide').pathname; } catch { /* checked by the route */ }
+      try {
+        await verifyDpopProof({ proof, method: req.method ?? 'GET', urls: baseUrls(req).map((b) => b + path), accessToken: m[2], jkt: s.jkt,
+          claimJti: (digest, ttl) => d.guideStore.claimDpopJti(digest, ttl) });
+      } catch (e) {
+        if (e instanceof DpopError) throw new Problem(401, 'the DPoP proof is not valid');
+        throw e;
+      }
     }
     if (s.tenantId !== d.operatorTenant || !roles.some((r) => s.roles.includes(r))) throw new Problem(403, 'this needs the cell operator\'s guide role');
     return s;
@@ -273,6 +352,48 @@ export function createGuideServer(d: Deps): Server {
       send(res, 201, { feedback_id: r.id });
       return 'guide-feedback';
     }
+    if (path === '/v1/admin/me') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      const s = await staff(req, [ROLES.editor, ROLES.evaluator]);
+      send(res, 200, { subject: s.subject, roles: [ROLES.editor, ROLES.evaluator].filter((r) => s.roles.includes(r)), bound: s.jkt !== null });
+      return 'admin-me';
+    }
+    if (path === '/v1/admin/feedback') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.editor, ROLES.evaluator]);
+      const q = queueFilter(req.url ?? '');
+      const items = await d.guideStore.queue(q);
+      send(res, 200, { counts: await d.guideStore.queueCounts(), items: items.map(queueView),
+        next: items.length === q.limit ? `${items[items.length - 1]!.createdAt}_${items[items.length - 1]!.id}` : null });
+      return 'feedback-queue';
+    }
+    const fr = new RegExp(`^/v1/admin/feedback/${UUID}:review$`).exec(path);
+    if (fr?.[1]) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const s = await staff(req, [ROLES.editor, ROLES.evaluator]);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some((k) => k !== 'review' && k !== 'note')) throw new Problem(400, 'the body is {review, note?}');
+      if (b.review !== 'reviewed' && b.review !== 'corrected') throw new Problem(400, 'review is reviewed or corrected');
+      // Corrected means the corpus was corrected: an editor's word (P10-D7, §8.6 step 6).
+      if (b.review === 'corrected' && !s.roles.includes(ROLES.editor)) throw new Problem(403, 'only an editor marks feedback as corrected');
+      if (b.note !== undefined && (typeof b.note !== 'string' || !b.note.trim() || b.note.length > 600)) throw new Problem(400, 'note is 1 to 600 characters');
+      // A staff note is redacted like a person's comment: it must not carry what the redaction removed (P10-SEC2).
+      const note = typeof b.note === 'string' ? redact(b.note.trim()).text.slice(0, 600) : null;
+      await d.guideStore.review(fr[1], b.review, `staff:${s.subject}`, note);
+      send(res, 200, { feedback_id: fr[1], review: b.review });
+      return 'feedback-review';
+    }
+    const w = new RegExp(`^/v1/admin/corpus/sources/${UUID}:withdraw$`).exec(path);
+    if (w?.[1]) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const s = await staff(req, ROLES.editor);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'reason') throw new Problem(400, 'the body is {reason}');
+      if (typeof b.reason !== 'string' || b.reason.trim().length < 3 || b.reason.length > 300) throw new Problem(400, 'reason is 3 to 300 characters');
+      const source = await d.store.withdraw(w[1], `staff:${s.subject}`, redact(b.reason.trim()).text.slice(0, 300));
+      send(res, 200, { source: view(source), corpus_version: await d.store.corpusVersion() });
+      return 'corpus-withdraw';
+    }
     const m = new RegExp(`^/v1/admin/corpus/sources/${UUID}:reindex$`).exec(path);
     if (m?.[1]) {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
@@ -303,6 +424,8 @@ export function createGuideServer(d: Deps): Server {
         if (e instanceof FeedbackExists) return problem(res, 409, 'this answer already has feedback');
         if (e instanceof EvalRunning) return problem(res, 409, 'an evaluation is already running');
         if (e instanceof NotFound) return problem(res, 404, 'no such source');
+        if (e instanceof SourceNotActive) return problem(res, 409, 'this source is not active');
+        if (e instanceof FeedbackNotFound) return problem(res, 404, 'no such feedback');
         if (e instanceof DraftsRefused) return problem(res, 403, 'Phase 5 drafts are refused in this environment');
         if (e instanceof ContentError) return problem(res, 422, 'the source\'s content was refused');
         if (e instanceof CatalogueUnavailable) return problem(res, 503, 'the directory is not available');

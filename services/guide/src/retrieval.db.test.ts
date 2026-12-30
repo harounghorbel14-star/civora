@@ -145,12 +145,15 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
   });
 
   it('a withdrawn source is not served', async () => {
-    await owner.query(`update guide.source set status = 'withdrawn' where procedure_code = 'TN-FIN-001'`);
+    // As the admin console's withdrawal records it (work package 8b): who, when and why, or the table refuses it.
+    await owner.query(`update guide.source set status = 'withdrawn', withdrawn_by = 'staff:test', withdrawn_at = now(), withdrawal_reason = 'test'
+      where procedure_code = 'TN-FIN-001'`);
     try {
       const x = await new Retriever(pool, 'test').search('Comment obtenir un identifiant fiscal ?');
       assert.ok(!x.procedures.some((p) => p.code === 'TN-FIN-001'));
     } finally {
-      await owner.query(`update guide.source set status = 'active' where procedure_code = 'TN-FIN-001'`);
+      await owner.query(`update guide.source set status = 'active', withdrawn_by = null, withdrawn_at = null, withdrawal_reason = null
+        where procedure_code = 'TN-FIN-001'`);
     }
   });
 

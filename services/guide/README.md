@@ -27,7 +27,7 @@ their content signatures checked (`pnpm arch:check`, rule 6).
 | `migrations-public/…_guide-eval.sql` | Evaluation runs and their results, in the `guide` schema |
 | `templates/` | Prompt templates, versioned files (`guide.answer` v1 and v2, PROPOSED wording; v2 asks for cited JSON lines, which the runtime enforces) |
 | `src/auth/staff.ts` | Staff access tokens (audience `civora-guide`, role `guide-editor`, the cell operator's tenant) |
-| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`, `GET`/`POST /v1/admin/eval/runs`, `GET /v1/admin/eval/runs/{id}` (role `guide-evaluator`; editors read); public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback` |
+| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/corpus/sources/{id}:withdraw` (editors), `GET /v1/admin/me`, `GET /v1/admin/feedback` (the review queue), `POST /v1/admin/feedback/{id}:review` (`corrected`: editors only), `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`, `GET`/`POST /v1/admin/eval/runs`, `GET /v1/admin/eval/runs/{id}` (role `guide-evaluator`; editors read); public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback` |
 | `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
 | `src/tools/fetch-models.ts` | Fetch the pack's model files at their pinned revisions, kept only if their SHA-256 is the pack's (`node dist/src/tools/fetch-models.js <directory>`); `--key` prints a cache key of the pins. The weights never go in the repository |
 | `src/tools/draft-golden.ts` | Regenerate the draft golden sets from their sources (`node dist/src/tools/draft-golden.js content/tn/curation`); not once a set is under review |
@@ -50,7 +50,9 @@ and outside dev and test `CATALOGUE_URL` (https). `GUIDE_DRAFTS_DIR` is refused 
 links to published procedures; `GUIDE_TRUST_PROXY=true` only when every caller writes `X-Forwarded-For` itself: the web
 app's server, with guide-ai reachable from it alone (docs/phase-10/08 §3), or the edge gateway if a route is ever opened. `GUIDE_MODELS_DIR` (an absolute
 path) holds the pack's model files: each is checked against its SHA-256 before it loads, and a missing or different file
-stops the start. Node 22.12 or later (the runtime is an ES module loaded with `require`). With it, `load-drafts.js` also
+stops the start. Staff tokens may be bound to a key (DPoP, docs/phase-10/09): `GUIDE_PUBLIC_URLS` (origins, comma
+separated; required outside dev and test) are the base URLs proofs are made for, and `GUIDE_DPOP_REQUIRED_CLIENTS`
+(default `civora-guide-web`) the clients whose tokens must be bound. Node 22.12 or later (the runtime is an ES module loaded with `require`). With it, `load-drafts.js` also
 embeds the passages (it then needs `GUIDE_OPERATOR_TENANT`), and a reindex adds vectors to passages that lack them.
 
 ```sh

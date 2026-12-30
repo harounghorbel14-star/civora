@@ -61,6 +61,7 @@ async function main(): Promise<void> {
   const server = createGuideServer({
     store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
+    publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,
     // Ready when both databases answer and both schemas are migrated (a query on a missing table throws).
     ready: async () => {
       const corpus = (await pool.query('SELECT 1 FROM guide.corpus_state')).rowCount === 1;

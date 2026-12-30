@@ -33,7 +33,7 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept); Phase 10 work package 6: the SHA-256 of each evaluation set file and of the sources a draft golden set was generated from (not a secret; recorded with each run so its numbers can be traced to the files); Phase 10 work package 7: the SHA-256 of each model file, checked against the country pack's pin before a model loads and after a fetch (integrity of pinned public weights, not a secret), a cache key from those pins, and the fixed sample of an evaluation run (ordering by digest, not a secret)",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept); Phase 10 work package 6: the SHA-256 of each evaluation set file and of the sources a draft golden set was generated from (not a secret; recorded with each run so its numbers can be traced to the files); Phase 10 work package 7: the SHA-256 of each model file, checked against the country pack's pin before a model loads and after a fetch (integrity of pinned public weights, not a secret), a cache key from those pins, and the fixed sample of an evaluation run (ordering by digest, not a secret); Phase 10 work package 8b: guide-ai's DPoP checks for staff tokens (ath, the proof identifier's digest kept two minutes)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
@@ -54,13 +54,14 @@
         "services/guide/src/tools/draft-golden.ts",
         "services/guide/src/eval/runs.ts",
         "services/guide/src/gateway/llama.mts",
-        "services/guide/src/tools/fetch-models.ts"
+        "services/guide/src/tools/fetch-models.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
       "primitive": "jws",
       "algorithm": "ES256",
-      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only)",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "packages/offline-verify/src/index.ts",
@@ -72,47 +73,52 @@
         "services/health-bridge/src/auth/keycloak.ts",
         "services/health-bridge/src/auth/own-tokens.ts",
         "services/health-bridge/src/keys/key-service.ts",
-        "services/health-bridge/src/keys/openbao.ts"
+        "services/health-bridge/src/keys/openbao.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
       "primitive": "jws",
       "algorithm": "ES384",
-      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys)",
+      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys); Phase 10 work package 8b: in DPoP proofs on guide-ai's admin routes",
       "files": [
-        "services/health-bridge/src/auth/dpop.ts"
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
       "primitive": "jws",
       "algorithm": "EdDSA",
-      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys)",
+      "purpose": "Accepted in DPoP proofs only (RFC 9449 client keys); Phase 10 work package 8b: in DPoP proofs on guide-ai's admin routes",
       "files": [
-        "services/health-bridge/src/auth/dpop.ts"
+        "services/health-bridge/src/auth/dpop.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
       "primitive": "jws",
       "algorithm": "PS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only); Phase 10: guide-ai staff tokens from Keycloak (verification only)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "services/guide/src/auth/staff.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
-        "services/health-bridge/src/auth/keycloak.ts"
+        "services/health-bridge/src/auth/keycloak.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
       "primitive": "jws",
       "algorithm": "RS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default); Phase 10: guide-ai staff tokens from Keycloak (verification only)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "services/guide/src/auth/staff.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
-        "services/health-bridge/src/auth/keycloak.ts"
+        "services/health-bridge/src/auth/keycloak.ts",
+        "services/guide/src/auth/dpop.ts"
       ]
     },
     {
