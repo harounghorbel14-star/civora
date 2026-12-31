@@ -185,6 +185,8 @@ The secret is shown once, when the conversation is created. Only its SHA-256 is 
 | `POST /v1/guide/conversations/{id}/messages` | `{text}`, 1 to 1,000 characters; `Authorization: Bearer <token>` | 200, the answer of §4.4 with its `message_id` |
 | `POST /v1/guide/feedback` | `{conversation_id, message_id, rating, reason?, comment?}`; the conversation's token | 201 `{feedback_id}`; 409 if the answer already has feedback |
 
+10b (work package 10, part a): a signed-in person who has turned their history on starts a conversation with their own Guide token instead, and the answer adds `in_history`. Their history has routes of its own under `/v1/guide/me`, each needing that token and a proof ([13](13-opt-in-history-design.md) §5). Without a token, nothing here changes.
+
 The routes are anonymous: no account, and no personal data is asked for. Errors are problem documents:
 
 | Status | When |
@@ -254,6 +256,9 @@ Every label comes from a fixed list in `src/metrics.ts`; anything else is counte
 | `GUIDE_DIRECTORY_SITE_URL` | none | The directory's origin (no path), for links to published procedures. https outside dev and test |
 | `GUIDE_TRUST_PROXY` | `false` | `true` behind the edge gateway only |
 | `GUIDE_METRICS_PORT` | `9464` | The metrics' port (S10-2). Must differ from `PORT` |
+| `OIDC_ISSUER_CITIZENS` | none | 10b: the citizens realm whose Guide tokens open a person's history ([13](13-opt-in-history-design.md) §7). Without it the history routes answer 404 |
+| `OIDC_JWKS_URL_CITIZENS` | the issuer's keys | https outside dev and test |
+| `GUIDE_CITIZEN_CLIENTS` | `civora-guide-web` | The clients whose bound tokens are accepted |
 
 `pnpm --filter @civora/guide run migrate:store` applies the store's migration (`DATABASE_URL` as the store's owner). Readiness (`/healthz/ready`) now needs both databases, with both schemas migrated.
 

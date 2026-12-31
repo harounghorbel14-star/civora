@@ -2,7 +2,8 @@ import { notFound } from 'next/navigation';
 import { FEEDBACK_REASONS } from '@/lib/guide';
 import { isLang } from '@/lib/locales';
 import { CATALOGUES } from '@/lib/messages';
-import { config } from '@/server/context';
+import { hasGuideHistory } from '@/lib/guide-admin';
+import { config, currentSession, loginUrl } from '@/server/context';
 import { GuideChat } from './GuideChat';
 
 /**
@@ -18,13 +19,19 @@ export default async function GuidePage({ params }: { params: Promise<{ lang: st
   if (cfg.appMode !== 'citizen' || !cfg.guideUrl) notFound();
   const catalogue = CATALOGUES[lang];
   // The raw texts: a few have placeholders the conversation fills in ({n}, {section}).
-  const text = Object.fromEntries(Object.entries(catalogue).filter(([k, v]) => k.startsWith('guide.') && typeof v === 'string')) as Record<string, string>;
+  const text = Object.fromEntries(Object.entries(catalogue).filter(([k, v]) => (k.startsWith('guide.') || k === 'gh.kept' || k === 'gh.manage') && typeof v === 'string')) as Record<string, string>;
+  // 10b (P10-D8): a signed-in person may keep a history of their conversations; the link says where.
+  const history = hasGuideHistory(cfg) ? `/${lang}/guide/history` : null;
+  const signedIn = history ? (await currentSession()) !== null : false;
   return (
     <section className="stack">
       <h1>{text['guide.title']}</h1>
       <p>{text['guide.intro']}</p>
       <p className="notice notice-info" data-testid="guide-disclaimer">{text['guide.disclaimer']}</p>
       <GuideChat lang={lang} text={text} reasons={[...FEEDBACK_REASONS]} />
+      {history && (signedIn
+        ? <p><a href={history} data-testid="guide-history-link">{catalogue['gh.manage'] as string}</a></p>
+        : <p className="hint" data-testid="guide-history-sign-in">{catalogue['gh.signIn'] as string} <a href={loginUrl(history)}>{catalogue['gh.signInLink'] as string}</a></p>)}
     </section>
   );
 }

@@ -80,7 +80,7 @@ describe('calls to guide-ai’s admin API', () => {
       const h = init.headers as Record<string, string>;
       assert.equal(h.authorization, 'DPoP g-at2', 'a DPoP token, never a bearer one');
       assert.equal(h['x-request-id'], 'req-1');
-      assert.equal(init.redirect, undefined);
+      assert.equal(init.redirect, 'error', 'the token and its proof never follow a redirect (10b)');
       const { payload } = await jwtVerify(h.dpop, guideKey.pub, { typ: 'dpop+jwt' });
       assert.deepEqual([payload.htm, payload.htu, payload.ath], ['POST', `http://guide-ai:3300/v1/admin/feedback/${ID}:review`, b64sha256('g-at2')]);
       assert.equal(init.body, JSON.stringify({ review: 'reviewed' }));

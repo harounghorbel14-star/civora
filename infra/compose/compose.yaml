@@ -322,6 +322,9 @@ services:
       # Staff tokens name the issuer as the browser sees it; guide-ai fetches the keys inside the cell.
       OIDC_ISSUER_STAFF: http://localhost:8080/realms/civora-staff
       OIDC_JWKS_URL_STAFF: http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs
+      # 10b (docs/phase-10/13): a signed-in citizen's opt-in history, with the Guide's client in the citizens realm.
+      OIDC_ISSUER_CITIZENS: http://localhost:8080/realms/civora-citizens
+      OIDC_JWKS_URL_CITIZENS: http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs
       # A random dev-only tenant (dev-cell-up.sh): give a staff account this tenant_id and a Guide role to use the console.
       GUIDE_OPERATOR_TENANT: ${GUIDE_OPERATOR_TENANT:?run infra/scripts/dev-cell-up.sh}
       GUIDE_DRAFTS_DIR: /drafts

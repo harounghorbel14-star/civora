@@ -3,6 +3,8 @@ import type { Pool } from 'pg';
 
 /** How long a conversation, its messages and their feedback are kept (PROPOSED P10-PV3; DI-38; counsel, Q10-1). */
 export const RETENTION_DAYS = 30;
+/** 10b (P10-D8): how long a signed-in person's history is kept, from each conversation's start. PROPOSED (P10-PV17, Q10-1). */
+export const HISTORY_DAYS = 90;
 
 export type Refusal = 'low-confidence' | 'eligibility' | 'legal-advice' | 'medical' | 'political' | 'religious' | 'no-content';
 
@@ -31,6 +33,29 @@ export class ConversationFull extends Error {}
 export class MessageNotFound extends Error {}
 export class FeedbackExists extends Error {}
 export class FeedbackNotFound extends Error {}
+
+/** A conversation in a person's history (10b): what they asked first, redacted, and how many exchanges. */
+export interface HistoryItem {
+  id: string;
+  createdAt: Date;
+  expiresAt: Date;
+  messages: number;
+  firstQuestion: string | null;
+}
+
+/** One exchange of a conversation in a person's history: as stored (the question redacted). */
+export interface HistoryMessage {
+  id: string;
+  position: number;
+  question: string;
+  outcome: 'answered' | 'refused';
+  refusal: string | null;
+  answer: string | null;
+  procedures: string[];
+  citations: unknown[];
+  draft: boolean;
+  createdAt: Date;
+}
 
 export type Review = 'new' | 'reviewed' | 'corrected';
 
@@ -88,16 +113,109 @@ export class GuideStore {
     return new Date(from.getTime() + RETENTION_DAYS * 86_400_000);
   }
 
-  async createConversation(): Promise<{ id: string; token: string; expiresAt: Date }> {
+  /**
+   * A new conversation. With an owner who has the history on (10b), it is kept in their history for HISTORY_DAYS and
+   * the person row lives at least as long; otherwise it is anonymous, as in 10a (also for a signed-in person with the
+   * history off). `kept` says which.
+   */
+  async createConversation(owner: string | null = null): Promise<{ id: string; token: string; expiresAt: Date; kept: boolean }> {
     const id = randomUUID();
     const token = randomBytes(32).toString('base64url');
     const now = this.now();
+    if (owner) {
+      const expiresAt = new Date(now.getTime() + HISTORY_DAYS * 86_400_000);
+      // One statement: the conversation is owned only if the person row exists, and extends it.
+      const r = await this.pool.query(
+        `WITH p AS (
+           UPDATE guide_store.person SET expires_at = greatest(expires_at, $6) WHERE subject = $7 AND expires_at > $4 RETURNING subject
+         )
+         INSERT INTO guide_store.conversation (id, token_hash, channel, created_at, expires_at, owner)
+         SELECT $1, $2, $3, $4, $5, subject FROM p`,
+        [id, sha256(token), 'web', now, expiresAt, expiresAt, owner],
+      );
+      if (r.rowCount === 1) return { id, token, expiresAt, kept: true };
+    }
     const expiresAt = this.expiry(now);
     await this.pool.query(
       'INSERT INTO guide_store.conversation (id, token_hash, channel, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)',
       [id, sha256(token), 'web', now, expiresAt],
     );
-    return { id, token, expiresAt };
+    return { id, token, expiresAt, kept: false };
+  }
+
+  /** Whether this person has the history on, and since when (10b). */
+  async person(subject: string): Promise<{ since: Date; expiresAt: Date } | null> {
+    const r = await this.pool.query<{ history_since: Date; expires_at: Date }>(
+      'SELECT history_since, expires_at FROM guide_store.person WHERE subject = $1 AND expires_at > $2', [subject, this.now()],
+    );
+    return r.rows[0] ? { since: r.rows[0].history_since, expiresAt: r.rows[0].expires_at } : null;
+  }
+
+  /** Turns the history on: from now on, this person's new conversations are kept. Earlier ones are not linked. */
+  async historyOn(subject: string): Promise<{ since: Date }> {
+    const now = this.now();
+    const r = await this.pool.query<{ history_since: Date }>(
+      `INSERT INTO guide_store.person (subject, history_since, expires_at) VALUES ($1, $2, $3)
+       ON CONFLICT (subject) DO UPDATE SET
+         -- A row that expired but was not purged yet starts again from now.
+         history_since = CASE WHEN guide_store.person.expires_at <= $2 THEN excluded.history_since ELSE guide_store.person.history_since END,
+         expires_at = greatest(guide_store.person.expires_at, excluded.expires_at)
+       RETURNING history_since`,
+      [subject, now, new Date(now.getTime() + HISTORY_DAYS * 86_400_000)],
+    );
+    return { since: r.rows[0]!.history_since };
+  }
+
+  /** Turns the history off and deletes it: the person row and every conversation it owns, with their messages and feedback. */
+  async historyOff(subject: string): Promise<{ conversations: number }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const c = await client.query('SELECT 1 FROM guide_store.conversation WHERE owner = $1', [subject]);
+      await client.query('DELETE FROM guide_store.person WHERE subject = $1', [subject]);
+      await client.query('COMMIT');
+      return { conversations: c.rowCount ?? 0 };
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** This person's conversations, newest first, that have not expired. Only theirs: every query filters on the owner. */
+  async history(subject: string, limit = 50): Promise<HistoryItem[]> {
+    const r = await this.pool.query<{ id: string; created_at: Date; expires_at: Date; messages: number; first: string | null }>(
+      `SELECT c.id, c.created_at, c.expires_at, c.messages,
+              (SELECT left(m.question, 160) FROM guide_store.message m WHERE m.conversation_id = c.id ORDER BY m.position LIMIT 1) AS first
+         FROM guide_store.conversation c
+        WHERE c.owner = $1 AND c.expires_at > $2
+        ORDER BY c.created_at DESC, c.id LIMIT $3`, [subject, this.now(), limit],
+    );
+    return r.rows.map((x) => ({ id: x.id, createdAt: x.created_at, expiresAt: x.expires_at, messages: x.messages, firstQuestion: x.first }));
+  }
+
+  /** One of this person's conversations, its exchanges in order; ConversationNotFound if it is not theirs (or has expired). */
+  async historyConversation(subject: string, id: string): Promise<{ item: HistoryItem; messages: HistoryMessage[] }> {
+    const c = await this.pool.query<{ created_at: Date; expires_at: Date; messages: number }>(
+      'SELECT created_at, expires_at, messages FROM guide_store.conversation WHERE id = $1 AND owner = $2 AND expires_at > $3', [id, subject, this.now()],
+    );
+    const row = c.rows[0];
+    if (!row) throw new ConversationNotFound('no such conversation in this history');
+    const m = await this.pool.query<{ id: string; position: number; question: string; outcome: 'answered' | 'refused'; refusal: string | null; answer: string | null;
+      procedures: string[]; citations: unknown[]; draft: boolean; created_at: Date }>(
+      `SELECT id, position, question, outcome, refusal, answer, procedures, citations, draft, created_at
+         FROM guide_store.message WHERE conversation_id = $1 ORDER BY position`, [id],
+    );
+    const messages = m.rows.map((x) => ({ id: x.id, position: x.position, question: x.question, outcome: x.outcome, refusal: x.refusal, answer: x.answer,
+      procedures: x.procedures, citations: x.citations, draft: x.draft, createdAt: x.created_at }));
+    return { item: { id, createdAt: row.created_at, expiresAt: row.expires_at, messages: row.messages, firstQuestion: messages[0] ? Array.from(messages[0].question).slice(0, 160).join('') : null }, messages };
+  }
+
+  /** Deletes one of this person's conversations, with its messages and feedback. False if it is not theirs. */
+  async deleteHistoryConversation(subject: string, id: string): Promise<boolean> {
+    const r = await this.pool.query('DELETE FROM guide_store.conversation WHERE id = $1 AND owner = $2', [id, subject]);
+    return r.rowCount === 1;
   }
 
   /** The conversation if the secret matches and it has not expired; otherwise ConversationNotFound (the same either way). */
@@ -242,6 +360,8 @@ export class GuideStore {
          SELECT id FROM gone`, [now]);
       const fb = await client.query('DELETE FROM guide_store.feedback WHERE expires_at <= $1', [now]);
       const conv = await client.query('DELETE FROM guide_store.conversation WHERE expires_at <= $1', [now]);
+      // 10b: a person whose history has nothing left to keep (each owned conversation has gone first, counted above).
+      await client.query('DELETE FROM guide_store.person WHERE expires_at <= $1', [now]);
       await client.query('COMMIT');
       return { conversations: conv.rowCount ?? 0, messages: msgs.rowCount ?? 0, feedback: fb.rowCount ?? 0 };
     } catch (e) {

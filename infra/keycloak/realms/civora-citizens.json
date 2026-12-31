@@ -413,8 +413,66 @@
       ]
     },
     {
+      "clientId": "civora-guide-web",
+      "name": "CIVORA web app, the Guide's history (Phase 10, P10-D8)",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "https://app.civora-cell.invalid/auth/guide/callback"
+      ],
+      "webOrigins": [
+        "https://app.civora-cell.invalid"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://app.civora-cell.invalid/*",
+        "civora.client-kind": "guide",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "",
+        "token.endpoint.auth.signing.alg": "ES256",
+        "require.pushed.authorization.requests": "true",
+        "dpop.bound.access.tokens": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience civora-guide",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "civora-guide",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "pairwise subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sha256-pairwise-sub-mapper",
+          "config": {
+            "sectorIdentifierUri": "",
+            "pairwiseSubAlgorithmSalt": ""
+          }
+        }
+      ]
+    },
+    {
       "clientId": "civora-health",
       "name": "civora-health-bridge API (resource server, Phase 7)",
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false
+    },
+    {
+      "clientId": "civora-guide",
+      "name": "guide-ai, a person's history (resource server, Phase 10, P10-D8): Keycloak adds the civora-guide audience only when this client exists",
       "publicClient": false,
       "bearerOnly": true,
       "standardFlowEnabled": false,

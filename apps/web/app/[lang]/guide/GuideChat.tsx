@@ -35,6 +35,7 @@ export function GuideChat({ lang, text, reasons }: { lang: 'ar' | 'fr' | 'en'; t
         <section role="log" aria-labelledby="guide-log-title" className="guide-log" data-testid="guide-log">
           <h2 id="guide-log-title">{text['guide.conversation']}</h2>
           {shown.map((e) => <ExchangeView key={e.answer.messageId} e={e} lang={lang} text={text} reasons={reasons} />)}
+          {state.kept && <p className="hint" data-testid="guide-kept">{text['gh.kept']} <a href={`/${lang}/guide/history`}>{text['gh.manage']}</a></p>}
         </section>
       )}
       <form action={action} className="stack" data-testid="guide-form" aria-busy={pending}>

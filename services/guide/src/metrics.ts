@@ -14,10 +14,10 @@ import type { Refusal as GuideRefusal } from './store/guide-store';
 export const ROUTES = [
   'live', 'ready', 'corpus-list', 'corpus-register', 'corpus-reindex', 'corpus-withdraw', 'admin-me', 'feedback-queue', 'feedback-review',
   'retrieval-search', 'gateway', 'agent-stop', 'agent-resume', 'eval-runs', 'eval-start', 'eval-run', 'guide-conversation', 'guide-message',
-  'guide-feedback', 'unknown',
+  'guide-feedback', 'me', 'history-on', 'history-off', 'history-list', 'history-read', 'history-delete', 'unknown',
 ] as const;
 /** The public routes' limits (guard/rate-limit.ts). */
-export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback'] as const;
+export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback', 'history'] as const;
 export type LimitName = (typeof LIMITS)[number];
 /** What became of a question: answered, or the Guide's refusal (store/guide-store.ts). */
 export const RESULTS = ['answered', 'low-confidence', 'eligibility', 'legal-advice', 'medical', 'political', 'religious', 'no-content'] as const satisfies readonly ('answered' | GuideRefusal)[];

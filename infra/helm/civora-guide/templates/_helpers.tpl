@@ -43,6 +43,9 @@ the two databases' Secrets, never the same one (P10-A2).
 {{- if not .Values.identity.issuerStaff -}}
 {{- fail "identity.issuerStaff is required (the staff realm, for the admin routes)" -}}
 {{- end -}}
+{{- if and .Values.identity.issuerCitizens (eq .Values.identity.issuerCitizens .Values.identity.issuerStaff) -}}
+{{- fail "identity.issuerCitizens must not be the staff realm (docs/phase-10/13)" -}}
+{{- end -}}
 {{- if not .Values.catalogue.url -}}
 {{- fail "catalogue.url is required: the Guide answers from the published catalogue only (the drafts are dev and test only, P10-DEC2)" -}}
 {{- end -}}
@@ -52,6 +55,9 @@ the two databases' Secrets, never the same one (P10-A2).
 {{- end -}}
 {{- if and .Values.directorySiteUrl (not (hasPrefix "https://" .Values.directorySiteUrl)) -}}
 {{- fail "directorySiteUrl must be https outside dev and test" -}}
+{{- end -}}
+{{- if and .Values.identity.issuerCitizens (not (hasPrefix "https://" .Values.identity.issuerCitizens)) -}}
+{{- fail "identity.issuerCitizens must be https outside dev and test" -}}
 {{- end -}}
 {{- if not .Values.publicUrls -}}
 {{- fail "publicUrls is required outside dev and test: DPoP proofs name the URL they were made for" -}}

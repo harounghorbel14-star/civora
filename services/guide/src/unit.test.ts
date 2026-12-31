@@ -45,6 +45,18 @@ describe('environment and configuration (fail closed)', () => {
     assert.equal(loadConfig({ ...staging, OIDC_JWKS_URL_STAFF: 'https://keycloak-service.keycloak.svc:8443/realms/civora-staff/protocol/openid-connect/certs' }).staffJwksUrl,
       'https://keycloak-service.keycloak.svc:8443/realms/civora-staff/protocol/openid-connect/certs');
     assert.equal(loadConfig({ ...BASE, OIDC_JWKS_URL_STAFF: 'http://keycloak:8080/k' }).staffJwksUrl, 'http://keycloak:8080/k');
+    // 10b (P10-D8): the citizens realm, optional; https outside dev and test, never the staff realm.
+    assert.equal(loadConfig(BASE).citizens, null);
+    const cz = loadConfig({ ...BASE, OIDC_ISSUER_CITIZENS: 'http://keycloak:8080/realms/civora-citizens/' }).citizens;
+    assert.deepEqual([cz?.issuer, cz?.jwksUrl, [...(cz?.clients ?? [])]], ['http://keycloak:8080/realms/civora-citizens',
+      'http://keycloak:8080/realms/civora-citizens/protocol/openid-connect/certs', ['civora-guide-web']]);
+    const stagingZ = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://api.test', OIDC_ISSUER_STAFF: 'https://auth.test/realms/civora-staff', GUIDE_PUBLIC_URLS: 'https://guide.test' };
+    assert.throws(() => loadConfig({ ...stagingZ, OIDC_ISSUER_CITIZENS: 'http://auth.test/realms/civora-citizens' }), /OIDC_ISSUER_CITIZENS must be https/);
+    assert.throws(() => loadConfig({ ...stagingZ, OIDC_ISSUER_CITIZENS: 'https://auth.test/realms/civora-citizens', OIDC_JWKS_URL_CITIZENS: 'http://k/certs' }), /OIDC_JWKS_URL_CITIZENS must be https/);
+    assert.equal(loadConfig({ ...stagingZ, OIDC_ISSUER_CITIZENS: 'https://auth.test/realms/civora-citizens' }).citizens?.issuer, 'https://auth.test/realms/civora-citizens');
+    assert.throws(() => loadConfig({ ...BASE, OIDC_ISSUER_CITIZENS: BASE.OIDC_ISSUER_STAFF }), /must not be the staff realm/);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_CITIZEN_CLIENTS: 'civora-guide-web' }), /need OIDC_ISSUER_CITIZENS/);
+    assert.throws(() => loadConfig({ ...BASE, OIDC_ISSUER_CITIZENS: 'http://k/realms/c', GUIDE_CITIZEN_CLIENTS: 'bad client' }), /not a client id/);
     // S10-2: the metrics on a port of their own.
     assert.equal(loadConfig(BASE).metricsPort, 9464);
     assert.throws(() => loadConfig({ ...BASE, PORT: '3200', GUIDE_METRICS_PORT: '3200' }), /must not be the API port/);
@@ -221,6 +233,9 @@ describe('abuse monitoring: names and labels from fixed lists only (P10-SEC4, S1
       ['GET', '/v1/admin/eval/runs', 'eval-runs'], ['POST', '/v1/admin/eval/runs', 'eval-start'], ['GET', `/v1/admin/eval/runs/${U}`, 'eval-run'],
       ['POST', '/v1/guide/conversations', 'guide-conversation'], ['POST', `/v1/guide/conversations/${U}/messages`, 'guide-message'],
       ['POST', '/v1/guide/feedback', 'guide-feedback'],
+      ['GET', '/v1/guide/me', 'me'], ['POST', '/v1/guide/me/history:on', 'history-on'], ['POST', '/v1/guide/me/history:off', 'history-off'],
+      ['GET', '/v1/guide/me/conversations', 'history-list'], ['GET', `/v1/guide/me/conversations/${U}`, 'history-read'],
+      ['DELETE', `/v1/guide/me/conversations/${U}`, 'history-delete'], ['POST', '/v1/guide/me/history:maybe', 'unknown'],
       ['POST', '/v1/guide/conversations/not-an-id/messages', 'unknown'], ['POST', '/v1/admin/agents/other:stop', 'unknown'], ['GET', '/metrics', 'unknown'],
     ];
     for (const [m, p, name] of cases) assert.equal(routeName(m, p), name, `${m} ${p}`);

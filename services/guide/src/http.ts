@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse, STATUS_CODES } from 'node:http';
+import type { Citizen, CitizenVerifier } from './auth/citizen';
 import { DpopError, verifyDpopProof } from './auth/dpop';
 import { ROLES, type Staff, type StaffVerifier, TokenError } from './auth/staff';
 import { CatalogueUnavailable } from './corpus/catalogue-client';
@@ -14,7 +15,7 @@ import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
 import { DISCLAIMER } from './guard/texts';
 import type { LimitName, Metrics } from './metrics';
-import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, MessageNotFound, type QueueItem,
+import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, HISTORY_DAYS, type HistoryItem, MessageNotFound, type QueueItem,
   type Review } from './store/guide-store';
 import type { Retrieval, Retriever } from './retrieval/retriever';
 import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStopped, type StopEvent } from './store/agent-stops';
@@ -74,6 +75,8 @@ export interface Deps {
   log?: (line: Record<string, unknown>) => void;
   /** Counters for abuse monitoring (P10-SEC4), served on their own port by main.ts. */
   metrics?: Metrics;
+  /** 10b (P10-D8): signed-in people's tokens, for the opt-in history. Absent: no history in this cell. */
+  citizens?: CitizenVerifier;
 }
 
 class Problem extends Error {
@@ -199,12 +202,22 @@ export function routeName(method: string, path: string): string {
   if (path === '/v1/guide/conversations') return 'guide-conversation';
   if (id('/v1/guide/conversations/{id}/messages')) return 'guide-message';
   if (path === '/v1/guide/feedback') return 'guide-feedback';
+  if (path === '/v1/guide/me') return 'me';
+  if (path === '/v1/guide/me/history:on') return 'history-on';
+  if (path === '/v1/guide/me/history:off') return 'history-off';
+  if (path === '/v1/guide/me/conversations') return 'history-list';
+  if (id('/v1/guide/me/conversations/{id}')) return method === 'DELETE' ? 'history-delete' : 'history-read';
   if (path === '/v1/admin/me') return 'admin-me';
   if (path === '/v1/admin/feedback') return 'feedback-queue';
   if (id('/v1/admin/feedback/{id}:review')) return 'feedback-review';
   if (id('/v1/admin/corpus/sources/{id}:withdraw')) return 'corpus-withdraw';
   if (id('/v1/admin/corpus/sources/{id}:reindex')) return 'corpus-reindex';
   return 'unknown';
+}
+
+/** A conversation of a person's history as the API shows it. */
+function historyView(h: HistoryItem): Record<string, unknown> {
+  return { conversation_id: h.id, created_at: h.createdAt.toISOString(), expires_at: h.expiresAt.toISOString(), messages: h.messages, first_question: h.firstQuestion };
 }
 
 const TOKEN = /^Bearer ([A-Za-z0-9_-]{43})$/;
@@ -222,6 +235,7 @@ export function createGuideServer(d: Deps): Server {
     messages: new Limiter(PUBLIC_LIMITS.messagesPerClientPer10Minutes, 600_000),
     perConversation: new Limiter(PUBLIC_LIMITS.messagesPerConversationPer10Minutes, 600_000),
     feedback: new Limiter(PUBLIC_LIMITS.feedbackPerClientPer10Minutes, 600_000),
+    history: new Limiter(PUBLIC_LIMITS.historyPerPersonPer10Minutes, 600_000),
   };
   const limit = (name: LimitName, l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait, name); };
   const secret = (req: IncomingMessage) => {
@@ -237,6 +251,41 @@ export function createGuideServer(d: Deps): Server {
     const host = req.headers.host ?? '';
     return /^[A-Za-z0-9.:[\]-]{1,255}$/.test(host) ? [`http://${host}`, `https://${host}`] : [];
   };
+
+  /** A fresh DPoP proof for this method and URL, signed with the token's key, its identifier used once (RFC 9449). */
+  async function proven(req: IncomingMessage, accessToken: string, jkt: string): Promise<void> {
+    const proof = req.headers.dpop;
+    if (typeof proof !== 'string') throw new Problem(401, 'a DPoP proof is required');
+    let path = '/';
+    try { path = new URL(req.url ?? '/', 'http://guide').pathname; } catch { /* checked by the route */ }
+    try {
+      await verifyDpopProof({ proof, method: req.method ?? 'GET', urls: baseUrls(req).map((b) => b + path), accessToken, jkt,
+        claimJti: (digest, ttl) => d.guideStore.claimDpopJti(digest, ttl) });
+    } catch (e) {
+      if (e instanceof DpopError) throw new Problem(401, 'the DPoP proof is not valid');
+      throw e;
+    }
+  }
+
+  /**
+   * 10b (P10-D8): a signed-in person's token, checked: the citizens realm, audience civora-guide, a known client, always
+   * bound to a key and sent with the DPoP scheme and a fresh proof. A staff token is refused (it names another issuer).
+   */
+  async function citizen(req: IncomingMessage): Promise<Citizen> {
+    if (!d.citizens) throw new Problem(404, 'this cell keeps no history');
+    const m = /^DPoP ([A-Za-z0-9._~+/-]{20,8192}=*)$/.exec(req.headers.authorization ?? '');
+    if (!m?.[1]) throw new Problem(401, 'a signed-in person\'s token, bound to a key (DPoP), is required');
+    let c: Citizen;
+    try {
+      c = await d.citizens.verify(m[1]);
+    } catch (e) {
+      if (e instanceof TokenError) throw new Problem(401, 'the access token is not valid');
+      throw e;
+    }
+    await proven(req, m[1], c.jkt);
+    limit('history', limits.history, c.subject);
+    return c;
+  }
 
   /**
    * The caller's staff token, checked: a bearer token, or a token bound to a key with the DPoP scheme and a fresh proof
@@ -259,17 +308,7 @@ export function createGuideServer(d: Deps): Server {
       if (scheme === 'DPoP' || (s.clientId && dpopRequired.has(s.clientId))) throw new Problem(401, 'this token must be bound to a key (DPoP)');
     } else {
       if (scheme !== 'DPoP') throw new Problem(401, 'a token bound to a key is sent with the DPoP scheme');
-      const proof = req.headers.dpop;
-      if (typeof proof !== 'string') throw new Problem(401, 'a DPoP proof is required');
-      let path = '/';
-      try { path = new URL(req.url ?? '/', 'http://guide').pathname; } catch { /* checked by the route */ }
-      try {
-        await verifyDpopProof({ proof, method: req.method ?? 'GET', urls: baseUrls(req).map((b) => b + path), accessToken: m[2], jkt: s.jkt,
-          claimJti: (digest, ttl) => d.guideStore.claimDpopJti(digest, ttl) });
-      } catch (e) {
-        if (e instanceof DpopError) throw new Problem(401, 'the DPoP proof is not valid');
-        throw e;
-      }
+      await proven(req, m[2], s.jkt);
     }
     if (s.tenantId !== d.operatorTenant || !roles.some((r) => s.roles.includes(r))) throw new Problem(403, 'this needs the cell operator\'s guide role');
     return s;
@@ -384,10 +423,13 @@ export function createGuideServer(d: Deps): Server {
     if (path === '/v1/guide/conversations') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
       limit('conversations', limits.conversations, clients.of(req));
+      // 10b: with a signed-in person's token, the conversation goes to their history if they have it on. Without one, or
+      // with the history off, it is anonymous (10a). A token that fails its checks is refused, never ignored.
+      const owner = req.headers.authorization !== undefined ? (await citizen(req)).subject : null;
       const b = (await body(req)) as Record<string, unknown> | null;
       if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
-      const c = await d.guideStore.createConversation();
-      send(res, 201, { conversation_id: c.id, token: c.token, expires_at: c.expiresAt.toISOString(), disclaimer: DISCLAIMER });
+      const c = await d.guideStore.createConversation(owner);
+      send(res, 201, { conversation_id: c.id, token: c.token, expires_at: c.expiresAt.toISOString(), disclaimer: DISCLAIMER, in_history: c.kept });
       return 'guide-conversation';
     }
     const msg = new RegExp(`^/v1/guide/conversations/${UUID}/messages$`).exec(path);
@@ -410,6 +452,53 @@ export function createGuideServer(d: Deps): Server {
       d.metrics?.answer({ refusal: a.refusal, redacted: a.record.redacted, injectionSuspected: a.record.injectionSuspected, gatewayRefusal: a.record.gatewayRefusal });
       send(res, 200, answerView(stored.id, a));
       return 'guide-message';
+    }
+    if (path === '/v1/guide/me') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      const c = await citizen(req);
+      const p = await d.guideStore.person(c.subject);
+      send(res, 200, { history: p !== null, since: p?.since.toISOString() ?? null, retention_days: HISTORY_DAYS });
+      return 'me';
+    }
+    const toggle = /^\/v1\/guide\/me\/history:(on|off)$/.exec(path);
+    if (toggle) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const c = await citizen(req);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
+      if (toggle[1] === 'on') {
+        const p = await d.guideStore.historyOn(c.subject);
+        send(res, 200, { history: true, since: p.since.toISOString(), retention_days: HISTORY_DAYS });
+        return 'history-on';
+      }
+      const gone = await d.guideStore.historyOff(c.subject);
+      send(res, 200, { history: false, deleted_conversations: gone.conversations });
+      return 'history-off';
+    }
+    if (path === '/v1/guide/me/conversations') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      const c = await citizen(req);
+      send(res, 200, { retention_days: HISTORY_DAYS, conversations: (await d.guideStore.history(c.subject)).map(historyView) });
+      return 'history-list';
+    }
+    const own = new RegExp(`^/v1/guide/me/conversations/${UUID}$`).exec(path);
+    if (own?.[1]) {
+      if (method === 'GET') {
+        const c = await citizen(req);
+        const h = await d.guideStore.historyConversation(c.subject, own[1]);
+        send(res, 200, { conversation: historyView(h.item), messages: h.messages.map((m) => ({
+          message_id: m.id, position: m.position, question: m.question, outcome: m.outcome, refusal: m.refusal, answer: m.answer,
+          procedures: m.procedures, citations: m.citations, draft: m.draft, created_at: m.createdAt.toISOString() })) });
+        return 'history-read';
+      }
+      if (method === 'DELETE') {
+        const c = await citizen(req);
+        if (!(await d.guideStore.deleteHistoryConversation(c.subject, own[1]))) throw new ConversationNotFound('no such conversation in this history');
+        res.writeHead(204, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        res.end();
+        return 'history-delete';
+      }
+      throw new Problem(405, 'method not allowed');
     }
     if (path === '/v1/guide/feedback') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');

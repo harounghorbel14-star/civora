@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createRemoteJWKSet, exportJWK, generateKeyPair, importJWK, importPKCS8, jwtVerify, type JWK, type JWTVerifyGetKey, SignJWT } from 'jose';
+import { createRemoteJWKSet, decodeJwt, exportJWK, generateKeyPair, importJWK, importPKCS8, jwtVerify, type JWK, type JWTVerifyGetKey, SignJWT } from 'jose';
 import type { WebConfig } from './config';
 import type { DpopKey, Tokens } from './session';
 
@@ -155,12 +155,30 @@ export async function refreshTokens(cfg: WebConfig, t: Tokens, dpop: DpopKey, fe
 let jwks: JWTVerifyGetKey | undefined;
 /** Verifies the ID token of a sign-in: realm keys, issuer, audience (this client), nonce. Returns the subject. */
 export async function verifyIdToken(cfg: WebConfig, idToken: string, nonce: string, keys?: JWTVerifyGetKey): Promise<string> {
+  return (await verifyIdTokenClaims(cfg, idToken, nonce, keys)).subject;
+}
+
+/** The ID token checked as verifyIdToken does: its subject, and the Keycloak session it belongs to (sid; null if none). */
+export async function verifyIdTokenClaims(cfg: WebConfig, idToken: string, nonce: string, keys?: JWTVerifyGetKey): Promise<{ subject: string; sid: string | null }> {
   jwks ??= createRemoteJWKSet(new URL(`${cfg.issuerInternal}/protocol/openid-connect/certs`), { timeoutDuration: 5000 });
   const { payload } = await jwtVerify(idToken, keys ?? jwks, { issuer: cfg.issuer, audience: cfg.clientId, algorithms: ['RS256', 'PS256', 'ES256'], clockTolerance: 30 });
   if (payload.nonce !== nonce) throw new OidcError('nonce does not match this sign-in');
   if (payload.typ !== undefined && payload.typ !== 'ID') throw new OidcError('not an ID token');
   if (typeof payload.sub !== 'string') throw new OidcError('no subject');
-  return payload.sub;
+  return { subject: payload.sub, sid: typeof payload.sid === 'string' && payload.sid.length > 0 ? payload.sid : null };
+}
+
+/**
+ * The Keycloak session (sid) of an ID token this server already verified and keeps in a session; null if it has none.
+ * Read without a signature check: the token comes from this server's own session store, never from the browser.
+ */
+export function storedSessionId(idToken: string): string | null {
+  try {
+    const sid = decodeJwt(idToken).sid;
+    return typeof sid === 'string' && sid.length > 0 ? sid : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Ends the Keycloak session (and its refresh token) from the server; failures are ignored (the local session ends anyway). */

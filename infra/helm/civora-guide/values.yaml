@@ -27,7 +27,9 @@ directorySiteUrl: ""
 
 identity:
   issuerStaff: ""             # e.g. https://auth.staging.civora.invalid/realms/civora-staff
-  keycloakInternalUrl: ""     # e.g. https://keycloak-service.keycloak.svc:8443 (the staff realm's keys are read there)
+  # 10b (docs/phase-10/13): the citizens realm, for a signed-in person's opt-in history. Empty: no history (404).
+  issuerCitizens: ""          # e.g. https://auth.staging.civora.invalid/realms/civora-citizens
+  keycloakInternalUrl: ""     # e.g. https://keycloak-service.keycloak.svc:8443 (the realms' keys are read there)
 
 # The public limits count per person: the web app's server names the person's address in X-Forwarded-For and guide-ai
 # takes the last entry (docs/phase-10/08 §3). Safe only while the web app alone can reach guide-ai: the chart refuses

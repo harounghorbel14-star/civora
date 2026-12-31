@@ -19,6 +19,8 @@
 #   8. (part guide, Phase 10 work package 8b; not in the default set) guide-ai on PostgreSQL with pgvector and the 26
 #      drafts (dev and test only, P10-DEC2), no model; the Guide console in the Workspace: its own client, guide-ai's roles
 #      and tenant, the corpus, evaluation runs, the review queue, an axe-core audit; no phone number from a question kept.
+#      10b (P10-D8): a signed-in person's history through the citizen web app (the Guide's own client in the citizens
+#      realm, a pairwise subject, the same Keycloak session): on, read, delete, off; another person's refused; axe-core.
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -235,7 +237,8 @@ for p in citizens staff; do
   before=$(python3 "$checker" "$work/$p.imported.json" --profile "$p" --live | grep -c FAIL || true)
   echo "  info civora-$p as imported, before policy: $before rule(s) not met (Keycloak's built-in defaults)"
   extra=(--smtp-host kr-mail --smtp-port 1025 --sms-sender simulated)
-  [ "$p" = citizens ] && extra+=(--provisioner-secret-out "$work/provisioner.secret" --pairwise-out "$work/pairwise.json" --web-client-jwks "$work/web-client.jwks.json" --health-client-jwks "$work/web-client.jwks.json")
+  # 10b (P10-D8): the citizen web app signs for the Guide's history client (civora-guide-web) with its own key too.
+  [ "$p" = citizens ] && extra+=(--provisioner-secret-out "$work/provisioner.secret" --pairwise-out "$work/pairwise.json" --web-client-jwks "$work/web-client.jwks.json" --health-client-jwks "$work/web-client.jwks.json" --guide-client-jwks "$work/web-client.jwks.json")
   # Phase 10: the Workspace signs for the Guide console's client (civora-guide-web) with its own key, as for civora-staff-web.
   [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret" --web-client-jwks "$work/staff-web-client.jwks.json" --health-client-jwks "$work/clinic-client.jwks.json" --guide-client-jwks "$work/staff-web-client.jwks.json")
   [ "$p" = staff ] && extra+=(--approved-keys "$approved")
@@ -243,6 +246,13 @@ for p in citizens staff; do
   if out=$(python3 "$checker" "$work/$p.live.json" --profile "$p" --live --require-approved-keys --self-test); then
     echo "  ok   live civora-$p conforms ($(grep -c 'control rejected' <<<"$out") negative controls rejected)"
   else echo "$out"; fail=1; fi
+  # 10b (P10-D8): the core mirrors the relying parties' pairwise ids; the Guide's client is pairwise so that the core
+  # cannot compute a person's subject in guide-ai, so its salt must not be in the core's file.
+  if [ "$p" = citizens ]; then
+    if python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if s and all(x.get("clientId") != "civora-guide-web" for x in s) else 1)' "$work/pairwise.json"; then
+      echo "  ok   the core's pairwise file names relying parties only, never the Guide's client (P10-D8)"
+    else echo "  FAIL the core's pairwise file names the Guide's client, or no relying party"; fail=1; fi
+  fi
 done
 # The test harness signs in as an ordinary first-party public client with PKCE (test only, never in a realm file):
 # civora-web is now confidential with PAR and DPoP, used by the web app itself and by the negative checks with its key.
@@ -341,32 +351,10 @@ if part health; then
   health_env=(HEALTH_URL="$bridge")
   stamp "health cluster up (Medplum, the bridge, the SIMULATED record source; synthetic data only); the bridge trusts these realms"
 fi
-if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas; then
-  (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
-    PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
-    WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
-    OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
-    NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
-  web_pid=$!
-  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$web/en" && { waited=1; break; }; sleep 1; done
-  [ "$waited" = 1 ] || { echo "  FAIL web app did not start"; tail -20 "$work/web.log"; exit 1; }  # bounded wait
-  stamp "citizen web app up (Next.js, backend-for-frontend) at $web"
-fi
-# The same web app deployed for the cell operator's staff (APP_MODE=editor; doc phase-5/07): the staff realm, its own
-# client (civora-staff-web: private_key_jwt, PAR, DPoP) and key.
-if part editor; then
-  editor_port=$(free_port); editor="http://localhost:$editor_port"
-  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=editor APP_ORIGIN="$editor" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
-    OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
-    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$editor_port" -H 127.0.0.1) >"$work/editor.log" 2>&1 &
-  editor_pid=$!
-  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$editor/en" && { waited=1; break; }; sleep 1; done
-  [ "$waited" = 1 ] || { echo "  FAIL editor web app did not start"; tail -20 "$work/editor.log"; exit 1; }  # bounded wait
-  stamp "staff web app (editor mode) up at $editor"
-fi
 # Phase 10 work package 8b (part guide): guide-ai as in a cell, apart from the core: the corpus in its database, the
 # conversations and feedback in another (P10-A2), each with its own least-privilege role; the 26 drafts (dev and test
-# only, P10-DEC2); no model, so every answer is quoted. It trusts this run's staff realm; the Workspace calls it.
+# only, P10-DEC2); no model, so every answer is quoted. It trusts this run's staff realm (the Workspace's console) and,
+# 10b (P10-D8), its citizens realm (a person's history, through the citizen web app). Started before both apps.
 guide_env=()
 if part guide; then
   guide_db_port=$(docker port kr-guide-db 5432/tcp | head -1 | sed 's/.*://')
@@ -385,7 +373,7 @@ if part guide; then
   guide_metrics_port=$(free_port)
   guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
-    GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" GUIDE_MODELS_DIR=)
+    GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
     || { echo "  FAIL the drafts could not be loaded into guide-ai's corpus"; tail -20 "$work/guide-load.log"; exit 1; }
   (cd "$repo" && exec "${guide_run[@]}" node services/guide/dist/src/main.js) >"$work/guide.log" 2>&1 &
@@ -393,7 +381,31 @@ if part guide; then
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$guide/healthz/ready" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL guide-ai did not start"; tail -20 "$work/guide.log"; exit 1; }  # bounded wait
   guide_env=(GUIDE_URL="$guide")
-  stamp "guide-ai up at $guide (pgvector 0.8.7; the 26 drafts; no model: every answer quoted); it trusts the staff realm"
+  stamp "guide-ai up at $guide (pgvector 0.8.7; the 26 drafts; no model: every answer quoted); it trusts the staff and citizens realms"
+fi
+# 10b (part guide, P10-D8): the citizen web app with guide-ai, for a signed-in person's history.
+if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas || part guide; then
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
+    PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
+    WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
+    OIDC_CLIENT_KEY_FILE="$work/web-client.pem" OIDC_CLIENT_KEY_ID=civora-web-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec env "${health_env[@]}" "${guide_env[@]}" node_modules/.bin/next start -p "$web_port" -H 127.0.0.1) >"$work/web.log" 2>&1 &
+  web_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$web/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL web app did not start"; tail -20 "$work/web.log"; exit 1; }  # bounded wait
+  stamp "citizen web app up (Next.js, backend-for-frontend) at $web"
+fi
+# The same web app deployed for the cell operator's staff (APP_MODE=editor; doc phase-5/07): the staff realm, its own
+# client (civora-staff-web: private_key_jwt, PAR, DPoP) and key.
+if part editor; then
+  editor_port=$(free_port); editor="http://localhost:$editor_port"
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=editor APP_ORIGIN="$editor" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
+    OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$editor_port" -H 127.0.0.1) >"$work/editor.log" 2>&1 &
+  editor_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$editor/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL editor web app did not start"; tail -20 "$work/editor.log"; exit 1; }  # bounded wait
+  stamp "staff web app (editor mode) up at $editor"
 fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
 # realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9), the
@@ -505,6 +517,10 @@ part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$m
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-console.cjs" \
   || { fail=1; echo "  info guide-ai's last requests (route, status; it logs no body):"; grep -v '"route":"health' "$work/guide.log" | tail -25 | sed 's/^/       /'; }; }
 # P10-SEC2: what the redactor removes from a question or a comment is kept nowhere: the synthetic phone number given in
+part guide && echo "A signed-in person's history with the Guide (10b, P10-D8): the Guide's own client in the citizens realm (pairwise subject, same Keycloak session), on, read, delete, off, another person's refused, axe-core, in ar, fr, en:"
+part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" GUIDE_URL="$guide" \
+  REPO_DIR="$repo" GUIDE_HISTORY_OUT="$work/guide-history.json" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-history.cjs" \
+  || { fail=1; echo "  info guide-ai's last requests (route, status; it logs no body):"; grep -v '"route":"health' "$work/guide.log" | tail -25 | sed 's/^/       /'; }; }
 # the journey is in neither of guide-ai's databases (full dumps), nor its log, nor the Workspace's.
 if part guide; then
   if [ -s "$work/guide-phone.txt" ]; then
@@ -514,6 +530,21 @@ if part guide; then
       echo "  FAIL the synthetic phone number given in a question was kept"; fail=1
     else echo "  ok   P10-SEC2: the phone number given in a question, a comment, a staff note and a stop's reason is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
   else echo "  FAIL the Guide console journey did not start (no phone number written)"; fail=1; fi
+  # 10b (P10-D8): the history keeps no phone number either, and knows people only by the Guide client's pairwise
+  # subject: no Keycloak account id (the subject the core knows) is in guide-ai's store, yet the history is there.
+  if [ -s "$work/guide-history.json" ] && [ -s "$work/civora_guide_store.sql" ]; then
+    h_phone=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["phone"])' "$work/guide-history.json")
+    h_ids=$(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["keycloakIds"]))' "$work/guide-history.json")
+    people=$(docker exec kr-guide-db psql -tA -U civora_guide -d civora_guide_store -c "select count(*) from guide_store.person" 2>/dev/null || echo 0)
+    owned=$(docker exec kr-guide-db psql -tA -U civora_guide -d civora_guide_store -c "select count(*) from guide_store.conversation where owner is not null" 2>/dev/null || echo 0)
+    if grep -qF "$h_phone" "$work/civora_guide.sql" "$work/civora_guide_store.sql" "$work/guide.log" "$work/web.log"; then
+      echo "  FAIL the synthetic phone number given to the Guide by a signed-in person was kept"; fail=1
+    elif [ -z "$h_ids" ] || grep -qF "$h_ids" "$work/civora_guide_store.sql"; then
+      echo "  FAIL a citizen's Keycloak account id is in guide-ai's store (or none was written)"; fail=1
+    elif [ "$people" -lt 1 ] || [ "$owned" -lt 1 ]; then
+      echo "  FAIL no history in guide-ai's store after the journey ($people person, $owned conversation)"; fail=1
+    else echo "  ok   P10-D8: the history ($people person, $owned conversation kept) holds neither the phone number nor any Keycloak account id; nor do guide-ai's log or the web app's"; fi
+  else echo "  FAIL the history journey did not write its record, or guide-ai's store could not be read"; fail=1; fi
 fi
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \

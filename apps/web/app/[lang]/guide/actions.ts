@@ -7,7 +7,8 @@ import {
   clientAddress, conversationOf, conversationValue, feedbackInput, guideAnswer, guidePost, guideQuestion, newConversation,
   type GuideConversation, type GuideView,
 } from '@/lib/guide';
-import { config, correlationId } from '@/server/context';
+import { guideHistoryCall, hasGuideHistory } from '@/lib/guide-admin';
+import { config, correlationId, currentSession, store } from '@/server/context';
 
 /**
  * The Guide's server actions (Phase 10 work package 8; doc phase-10/08). The browser posts its question here; this
@@ -19,7 +20,7 @@ export interface Exchange { question: string; answer: GuideView }
  * What one action returns: the exchange it made, or why it could not. Earlier exchanges are kept in the page (with
  * scripts) and never sent back: the action trusts nothing the browser held.
  */
-export type GuideState = { latest?: Exchange; error?: 'invalid' | 'busy' | 'unavailable'; question?: string; reset?: string };
+export type GuideState = { latest?: Exchange; error?: 'invalid' | 'busy' | 'unavailable'; question?: string; reset?: string; kept?: boolean };
 
 async function context(): Promise<{ client: string | null; correlationId: string }> {
   return { client: clientAddress((await headers()).get('x-forwarded-for')), correlationId: await correlationId() };
@@ -27,7 +28,14 @@ async function context(): Promise<{ client: string | null; correlationId: string
 
 async function start(ctx: { client: string | null; correlationId: string }): Promise<GuideConversation | 'busy' | null> {
   const cfg = config();
-  const r = await guidePost(cfg, '/v1/guide/conversations', {}, ctx).catch(() => null);
+  // 10b (P10-D8): a signed-in person connected to the Guide starts it with their Guide token; guide-ai keeps it in their
+  // history if they turned it on. A token guide-ai refuses is dropped (lib/guide-admin.ts) and the conversation starts
+  // anonymous: the person still gets an answer, and the page does not say it is kept.
+  const session = hasGuideHistory(cfg) ? await currentSession() : null;
+  const owned = session?.guide
+    ? await guideHistoryCall(cfg, store(), session, '/v1/guide/conversations', { method: 'POST', body: {}, correlationId: ctx.correlationId, client: ctx.client }).catch(() => null)
+    : null;
+  const r = owned && owned.status !== 401 ? owned : await guidePost(cfg, '/v1/guide/conversations', {}, ctx).catch(() => null);
   if (r?.status === 429) return 'busy';
   const c = r?.status === 201 ? newConversation(r.body) : null;
   if (!c) return null;
@@ -60,7 +68,7 @@ export async function ask(_prev: GuideState, form: FormData): Promise<GuideState
       .catch(() => null);
     if (r?.status === 200) {
       const answer = guideAnswer(r.body);
-      return answer ? { latest: { question, answer } } : { error: 'unavailable', question: kept };
+      return answer ? { latest: { question, answer }, ...(conversation.kept ? { kept: true } : {}) } : { error: 'unavailable', question: kept };
     }
     if (r?.status === 404 || r?.status === 401) { conversation = null; continue; }
     if (r?.status === 429) return { error: 'busy', question: kept };
