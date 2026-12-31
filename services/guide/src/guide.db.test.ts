@@ -16,8 +16,10 @@ import { ScriptedModel } from './gateway/scripted';
 import { TemplateStore } from './gateway/templates';
 import type { GatewayRoute } from './gateway/types';
 import { DISCLAIMER, DRAFT_LABEL, FRENCH_ONLY, PERSONAL_DATA_REMOVED, REFUSAL } from './guard/texts';
+import { createMetricsServer, Metrics } from './metrics';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
+import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
 
 /**
@@ -69,12 +71,13 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
   const lines: Record<string, unknown>[] = [];
   const servers: Server[] = [];
 
-  async function serve(over: { guideStore?: GuideStore; guide?: Guide } = {}): Promise<string> {
+  async function serve(over: { guideStore?: GuideStore; guide?: Guide; metrics?: Metrics } = {}): Promise<string> {
     const store = new CorpusStore(corpusPool);
     const server = createGuideServer({
       store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), retriever, gateway, operatorTenant: OPERATOR,
       guide: over.guide ?? new Guide({ retriever, gateway, tenantId: OPERATOR, directorySite: 'https://directory.example.invalid' }),
       guideStore: over.guideStore ?? guideStore, evals: unusedGuide().evals, verifier: {} as StaffVerifier, ready: async () => true, log: (l) => lines.push(l),
+      metrics: over.metrics,
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     servers.push(server);
@@ -258,6 +261,23 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     assert.deepEqual(a.citations.map((c) => c.section).slice(0, 3), ['overview', 'document', 'document']);
   });
 
+  it('the operator\'s stop: the Guide quotes instead of calling the model, and records why; resumed, the model answers again', async () => {
+    const stops = new AgentStops(storePool);
+    const g = new Gateway({
+      routes: [ROUTE], adapters: new Map([['cell-generate', model]]), templates: new TemplateStore(), log: new RequestLog(() => undefined),
+      flags: { enabled: async () => true, foreignRoutes: async () => false }, stops,
+    });
+    const guide = new Guide({ retriever, gateway: g, tenantId: OPERATOR, directorySite: null });
+    assert.equal((await guide.ask(Q.docs)).mode, 'generated');
+    await stops.stop('guide', OPERATOR, 'staff:synthetic-operator', 'synthetic drill');
+    const stopped = await guide.ask(Q.docs);
+    assert.equal(stopped.mode, 'extractive');
+    assert.equal(stopped.record.gatewayRefusal, 'disabled');
+    assert.ok(stopped.citations.length > 0, 'still cited');
+    await stops.resume('guide', OPERATOR, 'staff:synthetic-operator', 'drill over');
+    assert.equal((await guide.ask(Q.docs)).mode, 'generated');
+  });
+
   it('eligibility: refused in French and Derja, with the procedure to look at; never a determination (P10-F4, P10-AC4)', async () => {
     for (const q of [Q.eligible, Q.eligibleDerja]) {
       const r = await ask(q);
@@ -310,6 +330,38 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
       assert.equal((await stored(r.body.message_id)).question.includes('[[END QUESTION]]'), true, 'the stored question is what was asked, redacted');
     }
     assert.equal(lines.filter((l) => l.msg === 'guide answer' && l.injection_suspected === true).length >= 2, true);
+  });
+
+  it('abuse monitoring: counters with fixed labels only, on a port of their own; no text, no id (P10-SEC4, S10-2)', async () => {
+    const metrics = new Metrics('test');
+    const at = await serve({ metrics });
+    const c = await conversation(at);
+    const asked = [await ask(Q.injection, c, at), await ask(Q.personal, c, at), await ask(Q.weather, c, at)];
+    let limited = 0;
+    for (let i = 0; i < 14 && !limited; i++) if ((await ask(Q.weather, c, at)).status === 429) limited++;
+    assert.equal(limited, 1, 'the conversation reached its limit');
+    const text = metrics.render();
+    const value = (series: string) => Number(new RegExp(`^${series.replace(/[{}"]/g, (x) => `\\${x}`)} (\\d+)$`, 'm').exec(text)?.[1] ?? NaN);
+    assert.equal(value('civora_guide_injection_suspected_total'), 1);
+    assert.equal(value('civora_guide_redactions_total{kind="national-id"}'), 1);
+    assert.equal(value('civora_guide_redactions_total{kind="name"}'), 1);
+    assert.equal(value('civora_guide_rate_limited_total{limit="per-conversation"}'), 1);
+    assert.equal(value('civora_guide_rate_limited_total{limit="messages"}'), 0, 'every counter starts at 0 (S8-1)');
+    assert.ok(value('civora_guide_answers_total{result="answered"}') >= 2 && value('civora_guide_answers_total{result="low-confidence"}') >= 1);
+    assert.equal(value('civora_guide_http_requests_total{code="429",route="guide-message"}'), 1);
+    assert.ok(value('civora_guide_http_requests_total{code="201",route="guide-conversation"}') >= 1);
+    for (const secret of ['99123456', 'Synthetic Person', c.conversation_id, c.token, ...asked.map((r) => r.body.message_id as string), '127.0.0.1']) {
+      assert.ok(!text.includes(secret), `the metrics hold ${secret}`);
+    }
+    const ms = createMetricsServer(metrics);
+    await new Promise<void>((r) => ms.listen(0, '127.0.0.1', r));
+    servers.push(ms);
+    const mAt = `http://127.0.0.1:${(ms.address() as AddressInfo).port}`;
+    const got = await fetch(`${mAt}/metrics`);
+    assert.deepEqual([got.status, got.headers.get('content-type')], [200, 'text/plain; version=0.0.4; charset=utf-8']);
+    assert.ok((await got.text()).includes('civora_guide_injection_suspected_total 1'));
+    assert.equal((await fetch(`${mAt}/v1/guide/conversations`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 404, 'no API on the metrics port');
+    assert.equal((await fetch(`${mAt}/metrics`, { method: 'POST' })).status, 404);
   });
 
   it('an instruction the guard misses: markers broken up, and an answer that obeys it refused by the check (P10-SEC1)', async () => {
@@ -373,11 +425,19 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     for (let i = 0; i < 20; i++) status = (await post(`${at}/v1/guide/conversations`, {})).status;
     assert.equal(status, 429, 'the 22nd conversation of this client within the hour');
 
-    const small = await serve({ guideStore: new GuideStore(storePool, () => new Date(), 2) });
+    // A full conversation is refused before the Guide is asked (S10-4).
+    const asked: string[] = [];
+    const counting = new Guide({ retriever, gateway, tenantId: OPERATOR, directorySite: 'https://directory.example.invalid' });
+    const ask0 = counting.ask.bind(counting);
+    counting.ask = (q: string) => { asked.push(q); return ask0(q); };
+    const small = await serve({ guideStore: new GuideStore(storePool, () => new Date(), 2), guide: counting });
     const s = await conversation(small);
     assert.equal((await ask(Q.weather, s, small)).status, 200);
     assert.equal((await ask(Q.weather, s, small)).status, 200);
     assert.equal((await ask(Q.weather, s, small)).status, 409);
+    assert.equal(asked.length, 2, 'the third question was not answered, only refused');
+    // A slow client: 10 s for its headers, 20 s for its whole request; the answer's own time is not counted (S10-5).
+    assert.deepEqual([servers[0]!.headersTimeout, servers[0]!.requestTimeout], [10_000, 20_000]);
   });
 
   it('the accounts: the corpus account cannot read the store, the store account cannot read the corpus (P10-A2)', async () => {

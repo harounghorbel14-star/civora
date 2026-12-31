@@ -86,10 +86,23 @@ networkPolicy:
   catalogueTo:
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress } }
   cataloguePorts: [443]
+  # Prometheus, to the metrics port only (P10-SEC4, S10-2); it cannot reach the API, and the web app cannot read metrics.
+  metricsFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
 
 service:
   port: 80
   targetPort: 3200
+
+# guide-ai's counters for abuse monitoring (floods, suspected prompt injections, redactions, the gateway's refusals), on a
+# port of their own. The alerts are the group civora-guide in infra/k8s/monitoring/civora-infrastructure-alerts.yaml.
+metrics:
+  port: 9464
+serviceMonitor:
+  enabled: false              # where the Prometheus Operator runs (kube-prometheus-stack); skipped without its CRD
+  interval: 30s
+  labels: { release: kube-prometheus-stack }
 
 podAnnotations: {}
 nodeSelector: {}

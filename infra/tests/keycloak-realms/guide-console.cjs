@@ -11,6 +11,9 @@
  *     with a reason (a reason too short refused by the server), indexed again (served again); feedback marked corrected.
  *   - The evaluator: no corpus; an evaluation run started and followed to its end, its figures marked as estimates, its
  *     gates; feedback marked reviewed, a note with a phone number redacted; "corrected" not offered.
+ *   - The operator's stop without a restart (work package 9b): the evaluator stops the Guide for the whole cell, a reason
+ *     with a phone number redacted; the public Guide still answers (quoted); the evaluator is not offered a resume; the
+ *     editor resumes it, and stops and resumes Workspace AI for another organisation only; the history keeps all four.
  *   - The others: no console (guide-ai refuses them: no role, or not the operator's tenant).
  *   - The browser never calls guide-ai and holds no Guide token; the Guide token is bound to its key (DPoP).
  *   - axe-core (WCAG 2.2 A and AA) on every console page in Arabic (right to left), French and English.
@@ -218,6 +221,53 @@ const itemWith = (page, text) => page.locator('[data-testid=gc-fb-item]').filter
     await vp.goto(`${WS}/ar/workspace/guide/feedback?review=reviewed&rating=down`);
     const note = await waitFor(() => visible(vp, '[data-testid=gc-fb-reviewed]')) ? await vp.locator('[data-testid=gc-fb-reviewed]').first().textContent() : '';
     check('[ar] under "reviewed": the evaluator\'s note, the phone number redacted by guide-ai', !!note && !note.includes(PHONE) && /rappeler/.test(note), note);
+
+    // ---- The operator's stop without a restart (work package 9b) ----------------------------------------------------
+    stamp('the operator\'s stop: the evaluator stops the Guide, the editor resumes it');
+    const sw = (page, agent) => page.locator(`[data-testid=gc-switch][data-agent="${agent}"]`).first();
+    const stopForm = (page, agent) => page.locator(`[data-testid=gc-stop-form][data-agent="${agent}"]`).first();
+    check('[ar] the gateway: the Guide runs, nothing is stopped, a stop form per agent', await open(evaluator, '/ar/workspace/guide', '[data-testid=gc-stop-form]')
+      && await sw(vp, 'guide').getAttribute('data-runs') === 'true' && await visible(vp, '[data-testid=gc-no-stops]') && await vp.locator('[data-testid=gc-stop-form]').count() === 2,
+      await state(vp, 'evaluator-stops'));
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop-reason]').fill('تمرين اصطناعي');
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop-tenant]').fill('not-an-organisation');
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop]').click();
+    check('[ar] an organisation id that is not one is refused', await hasNotice(vp, 'guideTenantInvalid') && await visible(vp, '[data-testid=gc-no-stops]'));
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop-reason]').fill(`تمرين اصطناعي، الاتصال على ${PHONE}`);
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop]').click();
+    const stopRow = vp.locator('[data-testid=gc-stop][data-agent=guide]').first();
+    const stopText = await waitFor(() => visible(vp, '[data-testid=gc-stop][data-agent=guide]')) ? await stopRow.textContent() : '';
+    check('[ar] the evaluator stops the Guide for the whole cell: stopped, its calls do not run; the reason shown, the phone number redacted by guide-ai',
+      await hasNotice(vp, 'guideAgentStopped') && await stopRow.getAttribute('data-tenant') === '*' && await sw(vp, 'guide').getAttribute('data-stopped') === 'true'
+      && await sw(vp, 'guide').getAttribute('data-runs') === 'false' && !!stopText && !stopText.includes(PHONE), stopText);
+    check('[ar] the evaluator is not offered a resume (editors only)', await vp.locator('[data-testid=gc-resume]').count() === 0 && await visible(vp, '[data-testid=gc-editors-resume]'));
+    await audit(vp, 'ar gateway with a stop in force');
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop-reason]').fill('مرة أخرى');
+    await stopForm(vp, 'guide').locator('[data-testid=gc-stop]').click();
+    check('[ar] stopping it again: already stopped', await hasNotice(vp, 'guideAlreadyStopped'));
+    const whileStopped = await feedback('Comment obtenir un certificat de nationalité ?', 'up');
+    check('the public Guide still answers while it is stopped: by quoting, cited', whileStopped.ok && whileStopped.answer.mode === 'extractive' && (whileStopped.answer.citations ?? []).length > 0,
+      JSON.stringify({ status: whileStopped.status, mode: whileStopped.answer.mode }));
+
+    check('[fr] the editor sees the stop, with a resume form', await open(editor, '/fr/workspace/guide', '[data-testid=gc-stop][data-agent=guide]')
+      && await ep.locator('[data-testid=gc-resume]').count() === 1, await state(ep, 'editor-stops'));
+    await ep.locator('[data-testid=gc-resume-reason]').fill('Fin de l\'exercice synthétique');
+    await ep.locator('[data-testid=gc-resume]').click();
+    check('[fr] the editor resumes it: the Guide runs again, no stop in force', await hasNotice(ep, 'guideAgentResumed') && await visible(ep, '[data-testid=gc-no-stops]')
+      && await sw(ep, 'guide').getAttribute('data-stopped') === 'false' && await sw(ep, 'guide').getAttribute('data-runs') === 'true');
+    await stopForm(ep, 'workspace-assistant').locator('[data-testid=gc-stop-reason]').fill('Une autre organisation seulement');
+    await stopForm(ep, 'workspace-assistant').locator('[data-testid=gc-stop-tenant]').fill(OTHER_TENANT);
+    await stopForm(ep, 'workspace-assistant').locator('[data-testid=gc-stop]').click();
+    const other = ep.locator('[data-testid=gc-stop][data-agent=workspace-assistant]').first();
+    check('[fr] Workspace AI stopped for another organisation only: the stop names it; the operator\'s own switch is not stopped',
+      await hasNotice(ep, 'guideAgentStopped') && await other.getAttribute('data-tenant') === OTHER_TENANT && await sw(ep, 'workspace-assistant').getAttribute('data-stopped') === 'false');
+    await other.locator('[data-testid=gc-resume-reason]').fill('Exercice terminé');
+    await other.locator('[data-testid=gc-resume]').click();
+    // The page after the resume (its notice), not the one the button was on.
+    const resumed = await hasNotice(ep, 'guideAgentResumed');
+    const events = await ep.locator('[data-testid=gc-stop-event]').evaluateAll((rs) => rs.map((r) => `${r.getAttribute('data-action')} ${r.getAttribute('data-agent')}`));
+    check('[fr] resumed; the history keeps all four, newest first', resumed && await visible(ep, '[data-testid=gc-no-stops]')
+      && JSON.stringify(events) === JSON.stringify(['resume workspace-assistant', 'stop workspace-assistant', 'resume guide', 'stop guide']), JSON.stringify(events));
 
     // ---- Every page in every language; the others -------------------------------------------------------------------
     for (const l of ['ar', 'fr', 'en']) {

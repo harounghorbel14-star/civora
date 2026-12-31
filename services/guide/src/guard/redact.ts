@@ -13,8 +13,8 @@ export interface Redaction {
   found: Record<string, number>;
 }
 
-const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
-/** Arabic-Indic and Persian digits as ASCII, one code unit for one, so positions do not move. */
+const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g;
+/** Arabic-Indic, Persian and full-width digits as ASCII, one code unit for one, so positions do not move (S10-3). */
 function asciiDigits(s: string): string {
   return s.replace(ARABIC_DIGITS, (d) => String((d.charCodeAt(0) & 0xf) % 10));
 }
@@ -49,7 +49,7 @@ const RULES: Rule[] = [
   { kind: 'card', re: /(?<![\d])(?:\d[\s-]?){12,18}\d(?![\d])/g, test: (m) => luhn(digitsOf(m)) },
   { kind: 'tax-id', re: /\b\d{7}\s?[A-Z]\s?\/?\s?[A-Z]\s?\/?\s?[A-Z]\s?\/?\s?\d{3}\b/g },
   { kind: 'phone', re: /(?:\+|00)\s?216[\s.-]?(?:\d[\s.-]?){7}\d\b/g },
-  { kind: 'passport', re: /\b[A-Z]{1,2}\s?\d{6,8}\b/g, test: (_m, before) => PASSPORT_CONTEXT.test(before) },
+  { kind: 'passport', re: /\b[A-Z]{1,2}\s?\d{6,8}\b/gi, test: (_m, before) => PASSPORT_CONTEXT.test(before) },
   { kind: 'date-of-birth', re: /\b\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}\b|\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g, test: (_m, before) => BIRTH_CONTEXT.test(before) },
   // Any other run of nine digits or more (an account, a file or a card number that failed its checksum).
   { kind: 'number', re: /(?<![\d])(?:\d[\s.-]?){8,}\d(?![\d])/g },

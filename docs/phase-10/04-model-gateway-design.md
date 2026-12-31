@@ -68,7 +68,7 @@ The redactor itself (P10-SEC2) is work package 5. The gateway takes its report: 
 
 - The pack gives each flag's default.
 - A tenant's overrides come from a file the operator controls (`GUIDE_FLAG_OVERRIDES_FILE`, JSON `{ tenant: { flag: value } }`). The file may set only `ai.*` flags, only flags the pack declares, and only with the pack's type. It is evaluated with OpenFeature through `@civora/feature-flags`, like the core's flags.
-- Turning a tenant's agent off takes a change to that file and a restart. Turning it off **without** a restart, from the admin console, is work package 9.
+- Turning a tenant's agent off takes a change to that file and a restart. Turning it off **without** a restart, from the admin console, is work package 9. It was built in part b ([11](11-operator-stop-design.md)): a stop for one tenant or the whole cell, held in the guide store, read by every replica within about 2 s. It only turns an agent off.
 
 ## 5. Limits, queue and usage (PROPOSED, P10-PV7)
 
@@ -141,6 +141,6 @@ None of this is acceptance.
 |---|---|
 | The llama.cpp runtime, the pinned model files, their checksum check at load, and their licences | Work package 7 (needs access to the model files; Q10-8) |
 | The redactor, the Guide API, the guardrails on the output, and keeping usage | Work package 5 |
-| An operator stop without a restart; usage in the admin console | Work package 9 |
+| An operator stop without a restart; usage in the admin console | Work package 9 (the stop: part b, [11](11-operator-stop-design.md)) |
 | Usage as metrics, and alerts | Work package 8 |
 | Limits at the edge gateway (APISIX) for `/v1/guide/*`, which needs a route there (Q10-4) | Work package 8, with the founder's approval |

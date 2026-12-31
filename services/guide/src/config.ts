@@ -4,6 +4,8 @@ import { type CivoraEnvironment, civoraEnvironment, isDevOrTest } from './enviro
 export interface GuideConfig {
   environment: CivoraEnvironment;
   port: number;
+  /** The metrics' own port (P10-SEC4), never the API's: Prometheus reads it, nothing calls the API through it. */
+  metricsPort: number;
   publicDatabaseUrl: string;
   /** The directory's public API, for published procedures. */
   catalogueUrl: string | null;
@@ -66,6 +68,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   const devOrTest = isDevOrTest(environment);
   const port = Number(env.PORT ?? '3200');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT is not a port number');
+  const metricsPort = Number(env.GUIDE_METRICS_PORT ?? '9464');
+  if (!Number.isInteger(metricsPort) || metricsPort < 1 || metricsPort > 65535) throw new Error('GUIDE_METRICS_PORT is not a port number');
+  if (metricsPort === port) throw new Error('GUIDE_METRICS_PORT must not be the API port');
   const modelsDir = env.GUIDE_MODELS_DIR || null;
   if (modelsDir && !modelsDir.startsWith('/')) throw new Error('GUIDE_MODELS_DIR: an absolute path');
   const draftsDir = env.GUIDE_DRAFTS_DIR || null;
@@ -77,6 +82,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (catalogueUrl && !devOrTest && !catalogueUrl.startsWith('https://')) throw new Error('CATALOGUE_URL must be https outside dev and test');
   const staffIssuer = required(env, 'OIDC_ISSUER_STAFF');
   if (!devOrTest && !staffIssuer.startsWith('https://')) throw new Error('OIDC_ISSUER_STAFF must be https outside dev and test');
+  // The keys that sign staff tokens: read over plain http, anyone on the path could replace them (S10-1; the core's rule).
+  const staffJwksUrl = env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`;
+  if (!devOrTest && !staffJwksUrl.startsWith('https://')) throw new Error('OIDC_JWKS_URL_STAFF must be https outside dev and test');
   const operatorTenant = required(env, 'GUIDE_OPERATOR_TENANT');
   if (!UUID.test(operatorTenant)) throw new Error('GUIDE_OPERATOR_TENANT is not a tenant id');
   const countryPack = env.COUNTRY_PACK || 'tn';
@@ -97,8 +105,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   const dpopRequiredClients = new Set((env.GUIDE_DPOP_REQUIRED_CLIENTS ?? 'civora-guide-web').split(',').map((c) => c.trim()).filter(Boolean));
   for (const c of dpopRequiredClients) if (!/^[A-Za-z0-9._-]{1,255}$/.test(c)) throw new Error(`GUIDE_DPOP_REQUIRED_CLIENTS: ${c} is not a client id`);
   return {
-    environment, port, publicDatabaseUrl, catalogueUrl, draftsDir,
-    staffIssuer, staffJwksUrl: env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`, localJwksFile, operatorTenant,
+    environment, port, metricsPort, publicDatabaseUrl, catalogueUrl, draftsDir,
+    staffIssuer, staffJwksUrl, localJwksFile, operatorTenant,
     countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
     modelsDir, publicUrls, dpopRequiredClients,
   };

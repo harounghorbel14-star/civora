@@ -1,16 +1,17 @@
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
-import { gatewayOf, sourcesOf } from '@/lib/guide-admin';
+import { AGENTS, ALL_TENANTS, gatewayOf, sourcesOf } from '@/lib/guide-admin';
 import { isLang } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { dateOf } from '@/server/cases';
 import { guideAdmin, guideConsoleSession, guideMe } from '@/server/guide-console';
-import { reindexGuideSource, withdrawGuideSource } from './actions';
+import { reindexGuideSource, resumeGuideAgent, stopGuideAgent, withdrawGuideSource } from './actions';
 import { ConsoleNav, NoConsole } from './ConsoleNav';
 
 /**
  * The Guide console (Phase 10 work package 8b, P10-D7; doc phase-10/09): the corpus's sources (editors: index again,
- * withdraw) and the model gateway (routes, the operator's switches, use). guide-ai decides who may see and do what; this
+ * withdraw) and the model gateway (routes, the operator's switches, use), and the operator's stop of an agent without a
+ * restart (work package 9b: any Guide role stops, an editor resumes). guide-ai decides who may see and do what; this
  * page offers each action only to the role guide-ai allows it to. Synthetic data and the drafts only.
  */
 export default async function GuideConsole({ params, searchParams }: {
@@ -116,15 +117,87 @@ export default async function GuideConsole({ params, searchParams }: {
               <h3>{t.t('gc.gateway.switches')}</h3>
               <table className="worklist" data-testid="gc-switches">
                 <caption className="visually-hidden">{t.t('gc.gateway.switches')}</caption>
-                <thead><tr><th scope="col">{t.t('gc.gateway.col.agent')}</th><th scope="col">{t.t('gc.gateway.col.enabled')}</th><th scope="col">{t.t('gc.gateway.col.foreign')}</th></tr></thead>
+                <thead><tr>
+                  <th scope="col">{t.t('gc.gateway.col.agent')}</th><th scope="col">{t.t('gc.gateway.col.enabled')}</th><th scope="col">{t.t('gc.gateway.col.foreign')}</th>
+                  <th scope="col">{t.t('gc.gateway.col.stopped')}</th><th scope="col">{t.t('gc.gateway.col.runs')}</th>
+                </tr></thead>
                 <tbody>
                   {gateway.switches.map((s) => (
-                    <tr key={s.agent} data-testid="gc-switch" data-agent={s.agent} data-enabled={s.enabled ? 'true' : 'false'}>
+                    <tr key={s.agent} data-testid="gc-switch" data-agent={s.agent} data-enabled={s.enabled ? 'true' : 'false'} data-stopped={s.stopped ? 'true' : 'false'} data-runs={s.runs ? 'true' : 'false'}>
                       <th scope="row" dir="ltr">{s.agent}</th><td>{t.t(s.enabled ? 'gc.yes' : 'gc.no')}</td><td>{t.t(s.foreignRoutes ? 'gc.yes' : 'gc.no')}</td>
+                      <td>{t.t(s.stopped ? 'gc.yes' : 'gc.no')}</td><td>{t.t(s.runs ? 'gc.yes' : 'gc.no')}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <h3 id="gc-stops-title">{t.t('gc.stops.title')}</h3>
+              <p>{t.t('gc.stops.hint')}</p>
+              {gateway.stops === null && <p role="alert" data-testid="gc-stops-unreadable">{t.t('gc.stops.unreadable')}</p>}
+              {gateway.stops?.length === 0 && <p data-testid="gc-no-stops">{t.t('gc.stops.none')}</p>}
+              {gateway.stops && gateway.stops.length > 0 && (
+                <>
+                  <table className="worklist" data-testid="gc-stops">
+                    <caption className="visually-hidden">{t.t('gc.stops.inForce')}</caption>
+                    <thead><tr>
+                      <th scope="col">{t.t('gc.gateway.col.agent')}</th><th scope="col">{t.t('gc.stops.col.scope')}</th><th scope="col">{t.t('gc.stops.col.since')}</th>
+                      <th scope="col">{t.t('gc.stops.col.by')}</th><th scope="col">{t.t('gc.stops.col.reason')}</th>
+                      {editor && <th scope="col">{t.t('gc.corpus.col.actions')}</th>}
+                    </tr></thead>
+                    <tbody>
+                      {gateway.stops.map((s) => (
+                        <tr key={`${s.agent} ${s.tenant}`} data-testid="gc-stop" data-agent={s.agent} data-tenant={s.tenant}>
+                          <th scope="row" dir="ltr">{s.agent}</th>
+                          <td>{s.tenant === ALL_TENANTS ? t.t('gc.stops.cell') : <span dir="ltr">{s.tenant}</span>}</td>
+                          <td>{dateOf(s.stoppedAt, lang, true)}</td><td dir="ltr">{s.stoppedBy}</td><td>{s.reason}</td>
+                          {editor && (
+                            <td>
+                              <form action={resumeGuideAgent} className="stack" data-testid="gc-resume-form">
+                                <input type="hidden" name="lang" value={lang} /><input type="hidden" name="agent" value={s.agent} /><input type="hidden" name="tenant" value={s.tenant} />
+                                <label>{t.t('gc.stops.resumeReason')} <span className="visually-hidden">{s.agent}</span>
+                                  <input name="reason" required minLength={3} maxLength={300} data-testid="gc-resume-reason" />
+                                </label>
+                                <button type="submit" data-testid="gc-resume" aria-label={`${t.t('gc.stops.resume')} ${s.agent}`}>{t.t('gc.stops.resume')}</button>
+                              </form>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!editor && <p data-testid="gc-editors-resume">{t.t('gc.stops.editorsResume')}</p>}
+                </>
+              )}
+              {AGENTS.map((agent) => (
+                <form key={agent} action={stopGuideAgent} className="stack" data-testid="gc-stop-form" data-agent={agent}>
+                  <fieldset>
+                    <legend>{t.t('gc.stops.stopTitle')} <span dir="ltr">{agent}</span></legend>
+                    <input type="hidden" name="lang" value={lang} /><input type="hidden" name="agent" value={agent} />
+                    <label>{t.t('gc.stops.reason')} <input name="reason" required minLength={3} maxLength={300} data-testid="gc-stop-reason" /></label>
+                    <label>{t.t('gc.stops.tenant')} <input name="tenant" dir="ltr" maxLength={36} autoComplete="off" data-testid="gc-stop-tenant" /></label>
+                    <button type="submit" data-testid="gc-stop">{t.t('gc.stops.stop', { agent })}</button>
+                  </fieldset>
+                </form>
+              ))}
+              <h4>{t.t('gc.stops.history')}</h4>
+              {gateway.stopHistory === null ? <p role="status">{t.t('gc.stops.unreadable')}</p>
+                : gateway.stopHistory.length === 0 ? <p data-testid="gc-no-stop-history">{t.t('gc.stops.noHistory')}</p> : (
+                  <table className="worklist" data-testid="gc-stop-history">
+                    <caption className="visually-hidden">{t.t('gc.stops.history')}</caption>
+                    <thead><tr>
+                      <th scope="col">{t.t('gc.stops.col.when')}</th><th scope="col">{t.t('gc.gateway.col.agent')}</th><th scope="col">{t.t('gc.stops.col.scope')}</th>
+                      <th scope="col">{t.t('gc.stops.col.action')}</th><th scope="col">{t.t('gc.stops.col.by')}</th><th scope="col">{t.t('gc.stops.col.reason')}</th>
+                    </tr></thead>
+                    <tbody>
+                      {gateway.stopHistory.map((e) => (
+                        <tr key={e.id} data-testid="gc-stop-event" data-action={e.action} data-agent={e.agent}>
+                          <th scope="row">{dateOf(e.at, lang, true)}</th><td dir="ltr">{e.agent}</td>
+                          <td>{e.tenant === ALL_TENANTS ? t.t('gc.stops.cell') : <span dir="ltr">{e.tenant}</span>}</td>
+                          <td>{t.t(`gc.stops.action.${e.action}`)}</td><td dir="ltr">{e.actor}</td><td>{e.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               <h3>{t.t('gc.gateway.usage')}</h3>
               {gateway.usage.length === 0 ? <p data-testid="gc-no-usage">{t.t('gc.gateway.noUsage')}</p> : (
                 <table className="worklist" data-testid="gc-usage">

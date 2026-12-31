@@ -62,7 +62,7 @@ The official texts exist in Arabic and French only. The Guide does not translate
 
 ### 3.1 Redaction (P10-SEC2)
 
-Arabic-Indic digits (٠–٩, ۰–۹) are read as digits first. The redactor then replaces each item it finds with a placeholder (`[email]`, `[phone]`…) and counts it. It never keeps what it removed.
+Arabic-Indic digits (٠–٩, ۰–۹) and full-width digits (０–９) are read as digits first (full-width since finding S10-3, [12](12-security-self-review-and-10a-checklist.md)). The redactor then replaces each item it finds with a placeholder (`[email]`, `[phone]`…) and counts it. It never keeps what it removed.
 
 | Kind | What it matches |
 |---|---|
@@ -72,7 +72,7 @@ Arabic-Indic digits (٠–٩, ۰–۹) are read as digits first. The redactor th
 | `card` | 13 to 19 digits that pass the Luhn check |
 | `tax-id` | A tax identifier: 7 digits, three letters and 3 digits, with or without slashes (`1234567A/M/A/000`) |
 | `phone` | +216 or 00216 followed by 8 digits; or 8 digits that start like a Tunisian number (2, 3, 4, 5, 7, 9) |
-| `passport` | One or two letters and 6 to 8 digits, after a passport word |
+| `passport` | One or two letters, in either case, and 6 to 8 digits, after a passport word (lower case since S10-3) |
 | `date-of-birth` | A date after a birth word ("né le", "born", "مولود"…) |
 | `national-id` | 8 digits after an identity-card word ("CIN", "carte d'identité", "بطاقة التعريف"…) |
 | `number` | Any other run of 8 digits or more |
@@ -210,11 +210,13 @@ A client is a keyed hash of its address. The key is random per process, and the 
 
 The limits are in memory: each replica counts on its own, and a restart resets them. Limits at the edge gateway come with its route (Q10-4).
 
+A conversation that has its 50 messages is refused (409) before retrieval and before the model (finding S10-4). A request has 10 seconds to send its headers and 20 seconds to send all of itself; a slow sender gets a 408 (finding S10-5). Answering is not bound by these: a slow model call still returns its answer.
+
 ### 6.2 Not on the edge gateway
 
 The routes are public by design, but **they are not opened on APISIX**. Opening them, and with which limits, is the founder's decision (Q10-4). Until then they are reachable only inside the cell, from dev and from CI.
 
-### 6.3 Logs (P10-SEC4)
+### 6.3 Logs and metrics (P10-SEC4)
 
 Each answer adds one line, `guide answer`. The line holds:
 
@@ -225,6 +227,25 @@ Each answer adds one line, `guide answer`. The line holds:
 
 It holds **no text**, neither the question nor the answer. The gateway's own line has keyed hashes only ([04](04-model-gateway-design.md) §7). The tests look for the synthetic identity number and the synthetic name in every log line.
 
+Since finding S10-2 ([12](12-security-self-review-and-10a-checklist.md)), the same facts are also counters, for Prometheus. They are served on a port of their own (`GUIDE_METRICS_PORT`, 9464), never on the API port. The chart lets only Prometheus reach that port, and only that port.
+
+| Counter | Labels |
+|---|---|
+| `civora_guide_http_requests_total` | `route` (the route's name, or `unknown`), `code` |
+| `civora_guide_rate_limited_total` | `limit`: `conversations`, `messages`, `per-conversation`, `feedback` |
+| `civora_guide_answers_total` | `result`: `answered`, or the refusal |
+| `civora_guide_injection_suspected_total` | none |
+| `civora_guide_redactions_total` | `kind`: the redactor's kinds, or `other` |
+| `civora_guide_gateway_refusals_total` | `reason`: the gateway's refusals |
+
+Every label comes from a fixed list in `src/metrics.ts`; anything else is counted as `unknown` or `other`. So no text, id, address or token can become a label, and the number of series is fixed. Every counter starts at 0, so the first rise after a start is seen (Phase 8 finding S8-1). The alerts are the group `civora-guide` in `infra/k8s/monitoring/civora-infrastructure-alerts.yaml`, with PROPOSED thresholds (P10-PV16):
+
+| Alert | When | Severity |
+|---|---|---|
+| `CivoraGuideFlood` | More than 100 requests refused by the limits in 10 minutes, in a cell | ticket |
+| `CivoraGuideInjectionAttempts` | More than 20 suspected injections in an hour, in a cell | ticket |
+| `CivoraGuideQuotaExhausted` | The model quota refused a call in the last 15 minutes, for 5 minutes | ticket |
+
 ## 7. Settings
 
 | Variable | Default | What |
@@ -232,6 +253,7 @@ It holds **no text**, neither the question nor the answer. The gateway's own lin
 | `GUIDE_STORE_DATABASE_URL` | required | The guide store, as `civora_guide_store_app`. Must differ from `GUIDE_PUBLIC_DATABASE_URL` |
 | `GUIDE_DIRECTORY_SITE_URL` | none | The directory's origin (no path), for links to published procedures. https outside dev and test |
 | `GUIDE_TRUST_PROXY` | `false` | `true` behind the edge gateway only |
+| `GUIDE_METRICS_PORT` | `9464` | The metrics' port (S10-2). Must differ from `PORT` |
 
 `pnpm --filter @civora/guide run migrate:store` applies the store's migration (`DATABASE_URL` as the store's owner). Readiness (`/healthz/ready`) now needs both databases, with both schemas migrated.
 
@@ -254,7 +276,8 @@ The questions in these tests are the developer's checks of the mechanism. They a
 |---|---|
 | The red-team set (injection, eligibility, advice, identity numbers, toxic input); the golden sets; measured redaction and refusal | Work package 6 (draft sets; people review them, Q10-3) |
 | A real model, and the share of answers it gives that pass the check | Work package 7 |
-| The web widget; usage, refusals and injection attempts as metrics, and alerts; limits at the edge gateway | Work package 8 (the edge route needs the founder, Q10-4) |
+| The web widget; limits at the edge gateway | Work package 8 (the edge route needs the founder, Q10-4) |
+| Usage, refusals and injection attempts as metrics, and alerts | Done in work package 9c (S10-2, §6.3) |
 | The feedback review queue and corpus corrections | Work package 9 |
 | Offices and phone lines in refusals (§4.4) | Needs offices in the corpus (content team, B-03) |
 | Hand-off to a person | 10b (P10-D11) |

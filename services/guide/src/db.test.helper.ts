@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { Client } from 'pg';
 import type { Guide } from './answer/guide';
-import { Gateway } from './gateway/gateway';
+import { Gateway, type GatewayOptions } from './gateway/gateway';
 import { RequestLog } from './gateway/request-log';
 import { TemplateStore } from './gateway/templates';
 import type { EvalRunner } from './eval/runs';
@@ -93,10 +93,10 @@ export async function dropDatabase(adminUrl: string, dbName: string): Promise<vo
 }
 
 /** A gateway with no model route, as the Tunisian pack has today: every model call is refused. */
-export function testGateway(): Gateway {
+export function testGateway(stops?: GatewayOptions['stops']): Gateway {
   return new Gateway({
     routes: [], adapters: new Map(), templates: new TemplateStore(), log: new RequestLog(() => undefined),
-    flags: { enabled: async () => true, foreignRoutes: async () => false },
+    flags: { enabled: async () => true, foreignRoutes: async () => false }, ...(stops ? { stops } : {}),
   });
 }
 

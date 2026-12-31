@@ -10,6 +10,8 @@ import { CONTENT_TYP, HttpCatalogue, verifies } from './corpus/catalogue-client'
 import { canonicalJson, ContentError, procedureContent } from './corpus/content';
 import { DraftsRefused, loadDrafts } from './corpus/drafts';
 import { loadConfig } from './config';
+import { routeName } from './http';
+import { Metrics, ROUTES } from './metrics';
 import { civoraEnvironment, ENVIRONMENTS } from './environment';
 import { normalise, terms } from './text/normalise';
 
@@ -38,6 +40,15 @@ describe('environment and configuration (fail closed)', () => {
     assert.throws(() => loadConfig({ ...staging, CATALOGUE_URL: undefined }), /CATALOGUE_URL is not set/);
     assert.throws(() => loadConfig({ ...staging, CATALOGUE_URL: 'http://directory.example' }), /must be https/);
     assert.throws(() => loadConfig({ ...staging, OIDC_ISSUER_STAFF: 'http://kc.example/realms/civora-staff' }), /must be https/);
+    // S10-1: the key set too, as in the core; in dev and test the cell's own Keycloak over http is fine.
+    assert.throws(() => loadConfig({ ...staging, OIDC_JWKS_URL_STAFF: 'http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs' }), /OIDC_JWKS_URL_STAFF must be https/);
+    assert.equal(loadConfig({ ...staging, OIDC_JWKS_URL_STAFF: 'https://keycloak-service.keycloak.svc:8443/realms/civora-staff/protocol/openid-connect/certs' }).staffJwksUrl,
+      'https://keycloak-service.keycloak.svc:8443/realms/civora-staff/protocol/openid-connect/certs');
+    assert.equal(loadConfig({ ...BASE, OIDC_JWKS_URL_STAFF: 'http://keycloak:8080/k' }).staffJwksUrl, 'http://keycloak:8080/k');
+    // S10-2: the metrics on a port of their own.
+    assert.equal(loadConfig(BASE).metricsPort, 9464);
+    assert.throws(() => loadConfig({ ...BASE, PORT: '3200', GUIDE_METRICS_PORT: '3200' }), /must not be the API port/);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_METRICS_PORT: 'x' }), /not a port number/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_OPERATOR_TENANT: 'operator' }), /not a tenant id/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_PUBLIC_DATABASE_URL: '' }), /GUIDE_PUBLIC_DATABASE_URL is not set/);
   });
@@ -194,5 +205,35 @@ describe('published content: digest and signature (P5-SEC2)', async () => {
     await assert.rejects(new HttpCatalogue('https://directory.test', serve({ integrity: { content_digest: 'x' } })).published('TN-TST-001'), /differ/);
     await assert.rejects(new HttpCatalogue('https://directory.test', serve({ sources: [] })).published('TN-TST-001'), ContentError);
     await assert.rejects(new HttpCatalogue('https://directory.test', serve({})).published('TN-TST-002'), /no such published service/);
+  });
+});
+
+describe('abuse monitoring: names and labels from fixed lists only (P10-SEC4, S10-2)', () => {
+  const U = '0b8f5a3e-1d2c-4e5f-8a9b-0c1d2e3f4a5b';
+  it('every route is named from its method and path, also when it fails; anything else is unknown', () => {
+    const cases: [string, string, string][] = [
+      ['GET', '/healthz/live', 'live'], ['GET', '/healthz/ready', 'ready'],
+      ['GET', '/v1/admin/corpus/sources', 'corpus-list'], ['POST', '/v1/admin/corpus/sources', 'corpus-register'],
+      ['POST', `/v1/admin/corpus/sources/${U}:reindex`, 'corpus-reindex'], ['POST', `/v1/admin/corpus/sources/${U}:withdraw`, 'corpus-withdraw'],
+      ['GET', '/v1/admin/me', 'admin-me'], ['GET', '/v1/admin/feedback', 'feedback-queue'], ['POST', `/v1/admin/feedback/${U}:review`, 'feedback-review'],
+      ['POST', '/v1/admin/retrieval/search', 'retrieval-search'], ['GET', '/v1/admin/gateway', 'gateway'],
+      ['POST', '/v1/admin/agents/guide:stop', 'agent-stop'], ['POST', '/v1/admin/agents/workspace-assistant:resume', 'agent-resume'],
+      ['GET', '/v1/admin/eval/runs', 'eval-runs'], ['POST', '/v1/admin/eval/runs', 'eval-start'], ['GET', `/v1/admin/eval/runs/${U}`, 'eval-run'],
+      ['POST', '/v1/guide/conversations', 'guide-conversation'], ['POST', `/v1/guide/conversations/${U}/messages`, 'guide-message'],
+      ['POST', '/v1/guide/feedback', 'guide-feedback'],
+      ['POST', '/v1/guide/conversations/not-an-id/messages', 'unknown'], ['POST', '/v1/admin/agents/other:stop', 'unknown'], ['GET', '/metrics', 'unknown'],
+    ];
+    for (const [m, p, name] of cases) assert.equal(routeName(m, p), name, `${m} ${p}`);
+    assert.deepEqual([...new Set(cases.map((c) => c[2]))].sort(), [...ROUTES].sort(), 'the metrics list every route, and only those');
+  });
+  it('a value from outside the lists never becomes a label', () => {
+    const m = new Metrics('t');
+    m.request('/v1/guide/conversations/secret', 200);
+    m.answer({ refusal: 'anything', redacted: { 'a person\'s name': 2, phone: 1 }, injectionSuspected: false, gatewayRefusal: 'made-up' });
+    const text = m.render();
+    assert.ok(text.includes('civora_guide_http_requests_total{code="200",route="unknown"} 1'));
+    assert.ok(text.includes('civora_guide_answers_total{result="answered"} 1'));
+    assert.ok(text.includes('civora_guide_redactions_total{kind="other"} 2') && text.includes('civora_guide_redactions_total{kind="phone"} 1'));
+    assert.ok(!/secret|anything|made-up|person/.test(text));
   });
 });

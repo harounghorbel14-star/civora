@@ -15,6 +15,7 @@ import { CorpusStore } from './corpus/store';
 import { dropDatabase, freshGuideDatabase, freshStoreDatabase, migrate, migrateStore, testGateway, unusedGuide } from './db.test.helper';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
+import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
 
 /**
@@ -44,6 +45,7 @@ describe('the admin console\'s routes on PostgreSQL (work package 8b, P10-D7)', 
   let dpopKey: Awaited<ReturnType<typeof generateKeyPair>>;
   let dpopJwk: JWK;
   let jkt = '';
+  let stops: AgentStops;
 
   const EDITOR = ['guide-editor'];
   const EVALUATOR = ['guide-evaluator'];
@@ -96,9 +98,10 @@ describe('the admin console\'s routes on PostgreSQL (work package 8b, P10-D7)', 
     jkt = await calculateJwkThumbprint(dpopJwk, 'sha256');
 
     const retriever = new Retriever(corpusPool, 'test');
-    const gateway = testGateway();
+    stops = new AgentStops(storePool);
+    const gateway = testGateway(stops);
     server = createGuideServer({
-      store, pipeline, retriever, gateway, operatorTenant: OPERATOR, evals: unusedGuide().evals,
+      store, pipeline, retriever, gateway, operatorTenant: OPERATOR, evals: unusedGuide().evals, stops,
       guide: new Guide({ retriever, gateway, tenantId: OPERATOR, directorySite: null }),
       guideStore: new GuideStore(storePool), verifier: new StaffVerifier(ISS, 'http://unused', join(tmp, 'jwks.json')),
       ready: async () => true, log: () => undefined,
@@ -108,6 +111,7 @@ describe('the admin console\'s routes on PostgreSQL (work package 8b, P10-D7)', 
   });
 
   after(async () => {
+    stops?.close();
     await new Promise((r) => server?.close(r));
     await corpusPool?.end();
     await storePool?.end();
@@ -297,6 +301,78 @@ describe('the admin console\'s routes on PostgreSQL (work package 8b, P10-D7)', 
       assert.equal(r.body.changed, true, 'a source served again is a change, though its content is the same');
       assert.equal((await search(ed)).procedures[0]!.code, 'TN-AIN-001');
       await assert.rejects(corpusOwner.query("UPDATE guide.source SET status = 'withdrawn' WHERE id = $1", [gone.id]), /source_withdrawal_recorded/);
+    });
+  });
+  describe('the operator\'s stop without a restart (work package 9b, ADR-026)', () => {
+    const gateway = async (token: string) => (await call('GET', '/v1/admin/gateway', { token })).body;
+    const stop = async (token: string, agent: string, body: unknown) => call('POST', `/v1/admin/agents/${agent}:stop`, { token, body });
+    const resume = async (token: string, agent: string, body: unknown) => call('POST', `/v1/admin/agents/${agent}:resume`, { token, body });
+
+    it('any Guide role stops an agent for the whole cell, at once; the switches, the stops and the history show it, the reason redacted', async () => {
+      const ev = await bound(EVALUATOR);
+      const before = await gateway(ev);
+      assert.deepEqual(before.switches.guide, { enabled: true, foreign_routes: false, stopped: false, runs: true });
+      assert.deepEqual(before.stops, []);
+      const r = await stop(ev, 'guide', { reason: `synthetic drill, called in by ${SYNTHETIC_CIN}` });
+      assert.equal(r.status, 200);
+      assert.equal(r.body.stopped, true);
+      assert.equal(r.body.stop.tenant, '*');
+      assert.equal(r.body.stop.stopped_by, 'staff:staff-subject-1');
+      assert.ok(!r.body.stop.reason.includes(SYNTHETIC_CIN), 'the reason is redacted');
+      const now = await gateway(ev);
+      assert.deepEqual(now.switches.guide, { enabled: true, foreign_routes: false, stopped: true, runs: false });
+      assert.deepEqual(now.switches['workspace-assistant'], { enabled: true, foreign_routes: false, stopped: false, runs: true });
+      assert.deepEqual(now.stops.map((s: { agent: string; tenant: string }) => [s.agent, s.tenant]), [['guide', '*']]);
+      assert.deepEqual(now.stop_history.map((e: { action: string; agent: string }) => [e.action, e.agent]), [['stop', 'guide']]);
+      assert.ok(!JSON.stringify(now.stop_history).includes(SYNTHETIC_CIN));
+      assert.equal((await stop(await bound(EDITOR), 'guide', { reason: 'again' })).status, 409);
+      // The public Guide still answers while it is stopped: from quotes, without the model.
+      const c = (await publicPost('/v1/guide/conversations', {})).body as { conversation_id: string; token: string };
+      const a = await publicPost(`/v1/guide/conversations/${c.conversation_id}/messages`, { text: 'Quels documents faut-il pour l’aide judiciaire ?' }, c.token);
+      assert.equal(a.status, 200);
+      assert.equal(a.body.mode, 'extractive');
+    });
+
+    it('only an editor resumes; resuming returns to the switch, and the history keeps both', async () => {
+      assert.equal((await resume(await bound(EVALUATOR), 'guide', { reason: 'not mine to do' })).status, 403);
+      const ed = await bound(EDITOR);
+      const r = await resume(ed, 'guide', { reason: 'drill over' });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { stopped: false, agent: 'guide', tenant: '*' });
+      const now = await gateway(ed);
+      assert.deepEqual(now.switches.guide, { enabled: true, foreign_routes: false, stopped: false, runs: true });
+      assert.deepEqual(now.stops, []);
+      assert.deepEqual(now.stop_history.map((e: { action: string }) => e.action), ['resume', 'stop']);
+      assert.equal((await resume(ed, 'guide', { reason: 'once more' })).status, 409);
+    });
+
+    it('a stop for one tenant: the switches of the operator\'s tenant show it only when it is that tenant', async () => {
+      const ed = await bound(EDITOR);
+      const other = randomUUID();
+      assert.equal((await stop(ed, 'workspace-assistant', { reason: 'another tenant', tenant: other })).status, 200);
+      let now = await gateway(ed);
+      assert.equal(now.switches['workspace-assistant'].stopped, false);
+      assert.deepEqual(now.stops.map((s: { agent: string; tenant: string }) => [s.agent, s.tenant]), [['workspace-assistant', other]]);
+      assert.equal((await stop(ed, 'workspace-assistant', { reason: 'the operator too', tenant: OPERATOR })).status, 200);
+      now = await gateway(ed);
+      assert.equal(now.switches['workspace-assistant'].stopped, true);
+      assert.equal((await resume(ed, 'workspace-assistant', { reason: 'not the whole cell' })).status, 409, 'resuming the cell does not lift a tenant\'s stop');
+      for (const tenant of [other, OPERATOR]) assert.equal((await resume(ed, 'workspace-assistant', { reason: 'done', tenant })).status, 200);
+      assert.deepEqual((await gateway(ed)).stops, []);
+    });
+
+    it('refuses a bad body, an unknown agent, another method, and anyone without a Guide role of the operator\'s tenant', async () => {
+      const ed = await bound(EDITOR);
+      for (const b of [{}, { reason: 'no' }, { reason: 'x'.repeat(301) }, { reason: 'ok reason', extra: 1 }, { reason: 'ok reason', tenant: '*' },
+        { reason: 'ok reason', tenant: 'not-a-tenant' }, { reason: 'ok reason', tenant: 7 }, [], null]) {
+        assert.equal((await stop(ed, 'guide', b)).status, 400, JSON.stringify(b));
+      }
+      assert.equal((await stop(ed, 'another-agent', { reason: 'unknown' })).status, 404);
+      assert.equal((await call('GET', '/v1/admin/agents/guide:stop', { token: ed })).status, 405);
+      assert.equal((await stop(await bound(['citizen']), 'guide', { reason: 'no role' })).status, 403);
+      assert.equal((await stop(await bound(EDITOR, { tenant_id: randomUUID() }), 'guide', { reason: 'another tenant\'s staff' })).status, 403);
+      assert.equal((await call('POST', '/v1/admin/agents/guide:stop', { token: ed, proof: null, body: { reason: 'no proof' } })).status, 401);
+      assert.deepEqual((await gateway(ed)).stops, [], 'nothing refused was stopped');
     });
   });
 });

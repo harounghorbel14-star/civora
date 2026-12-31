@@ -382,7 +382,8 @@ if part guide; then
     && DATABASE_URL="$guide_admin/civora_guide_store" node_modules/.bin/node-pg-migrate up --migrations-dir migrations-store --migration-file-language sql \
       --migrations-table schema_migrations_guide_store --check-order >/dev/null)
   guide_port=$(free_port); guide="http://127.0.0.1:$guide_port"
-  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+  guide_metrics_port=$(free_port)
+  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
@@ -511,7 +512,7 @@ if part guide; then
     if [ ! -s "$work/civora_guide_store.sql" ]; then echo "  FAIL guide-ai's store could not be read"; fail=1
     elif grep -qF "$(cat "$work/guide-phone.txt")" "$work/civora_guide.sql" "$work/civora_guide_store.sql" "$work/guide.log" "$work/workspace.log"; then
       echo "  FAIL the synthetic phone number given in a question was kept"; fail=1
-    else echo "  ok   P10-SEC2: the phone number given in a question, a comment and a staff note is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
+    else echo "  ok   P10-SEC2: the phone number given in a question, a comment, a staff note and a stop's reason is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
   else echo "  FAIL the Guide console journey did not start (no phone number written)"; fail=1; fi
 fi
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
