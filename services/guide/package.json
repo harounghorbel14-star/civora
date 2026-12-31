@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/src/main.js",
     "test": "node --test \"dist/src/**/*.test.js\"",
-    "migrate:public": "node-pg-migrate up --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_guide --check-order"
+    "migrate:public": "node-pg-migrate up --migrations-dir migrations-public --migration-file-language sql --migrations-table schema_migrations_guide --check-order",
+    "migrate:store": "node-pg-migrate up --migrations-dir migrations-store --migration-file-language sql --migrations-table schema_migrations_guide_store --check-order"
   },
   "dependencies": {
     "@civora/country-packs": "workspace:*",
@@ -29,6 +30,7 @@
     "!dist/**/*.test.*",
     "!dist/**/*.map",
     "migrations-public",
+    "migrations-store",
     "templates"
   ]
 }

@@ -11,7 +11,7 @@ import { Client, Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
 import { type Embedder, CorpusPipeline } from './corpus/pipeline';
 import { CorpusStore } from './corpus/store';
-import { dropDatabase, freshGuideDatabase, migrate, testGateway } from './db.test.helper';
+import { dropDatabase, freshGuideDatabase, migrate, testGateway, unusedGuide } from './db.test.helper';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 import { terms } from './text/normalise';
@@ -92,7 +92,7 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
       .setIssuer(ISS).setAudience('civora-guide').setSubject(randomUUID()).setIssuedAt().setExpirationTime('5m').sign(k.privateKey);
     const store = new CorpusStore(pool);
     server = createGuideServer({
-      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), retriever: new Retriever(pool, 'test'), gateway: testGateway(), operatorTenant: OPERATOR,
+      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), retriever: new Retriever(pool, 'test'), gateway: testGateway(), ...unusedGuide(), operatorTenant: OPERATOR,
       verifier: new StaffVerifier(ISS, 'http://unused', join(tmp, 'jwks.json')), ready: async () => true, log: () => undefined,
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

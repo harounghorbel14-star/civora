@@ -14,7 +14,7 @@ import { normalise, terms } from './text/normalise';
 const repo = resolve(__dirname, '..', '..', '..', '..');
 const DRAFTS = resolve(repo, 'content', 'tn', 'curation');
 const BASE = {
-  CIVORA_ENV: 'test', GUIDE_PUBLIC_DATABASE_URL: 'postgres://x@localhost/x', OIDC_ISSUER_STAFF: 'http://kc.test/realms/civora-staff',
+  CIVORA_ENV: 'test', GUIDE_PUBLIC_DATABASE_URL: 'postgres://x@localhost/x', GUIDE_STORE_DATABASE_URL: 'postgres://y@localhost/y', OIDC_ISSUER_STAFF: 'http://kc.test/realms/civora-staff',
   GUIDE_OPERATOR_TENANT: '4b0c8f3e-2f7a-4c1e-9d2a-7f6b5e4d3c21',
 };
 
@@ -38,6 +38,19 @@ describe('environment and configuration (fail closed)', () => {
     assert.throws(() => loadConfig({ ...staging, OIDC_ISSUER_STAFF: 'http://kc.example/realms/civora-staff' }), /must be https/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_OPERATOR_TENANT: 'operator' }), /not a tenant id/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_PUBLIC_DATABASE_URL: '' }), /GUIDE_PUBLIC_DATABASE_URL is not set/);
+  });
+
+  it('the guide store: its own database, never pg-public; the directory site and the proxy setting are checked (P10-A2)', () => {
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: '' }), /GUIDE_STORE_DATABASE_URL is not set/);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: BASE.GUIDE_PUBLIC_DATABASE_URL }), /must not be pg-public/);
+    const c = loadConfig(BASE);
+    assert.deepEqual([c.directorySite, c.trustProxy], [null, false]);
+    assert.equal(loadConfig({ ...BASE, GUIDE_DIRECTORY_SITE_URL: 'http://localhost:4321/' }).directorySite, 'http://localhost:4321');
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_DIRECTORY_SITE_URL: 'https://directory.example/fr/' }), /an origin, without a path/);
+    const staging = { ...BASE, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example', OIDC_ISSUER_STAFF: 'https://kc.example/realms/civora-staff' };
+    assert.throws(() => loadConfig({ ...staging, GUIDE_DIRECTORY_SITE_URL: 'http://directory.example' }), /must be https/);
+    assert.equal(loadConfig({ ...BASE, GUIDE_TRUST_PROXY: 'true' }).trustProxy, true);
+    assert.throws(() => loadConfig({ ...BASE, GUIDE_TRUST_PROXY: 'yes' }), /true or false/);
   });
 
   it('the service started with no configuration exits 1 naming CIVORA_ENV', () => {

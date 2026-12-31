@@ -20,6 +20,12 @@ export interface GuideConfig {
   countryPacksDir: string | null;
   /** Tenants' overrides of the ai.* switches, from a file the operator controls. */
   flagOverridesFile: string | null;
+  /** The guide store (T2, DI-38): a database of its own, never pg-public. */
+  storeDatabaseUrl: string;
+  /** The public directory's site, for deep links to published procedures (P10-F3). */
+  directorySite: string | null;
+  /** Behind the edge gateway: take the client's address from the last X-Forwarded-For entry. */
+  trustProxy: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -51,9 +57,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (!/^[a-z]{2}$/.test(countryPack)) throw new Error('COUNTRY_PACK is not a pack id');
   const countryPacksDir = env.COUNTRY_PACKS_DIR?.trim() || null;
   if (countryPacksDir && !devOrTest) throw new Error(`COUNTRY_PACKS_DIR is for dev and test only (here ${environment}): packs come from the image`);
+  const publicDatabaseUrl = required(env, 'GUIDE_PUBLIC_DATABASE_URL');
+  const storeDatabaseUrl = required(env, 'GUIDE_STORE_DATABASE_URL');
+  if (storeDatabaseUrl === publicDatabaseUrl) throw new Error('GUIDE_STORE_DATABASE_URL must not be pg-public: conversations are T2 (P10-A2)');
+  const directorySite = env.GUIDE_DIRECTORY_SITE_URL?.replace(/\/+$/, '') || null;
+  if (directorySite && !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(directorySite)) throw new Error('GUIDE_DIRECTORY_SITE_URL is an origin, without a path');
+  if (directorySite && !devOrTest && !directorySite.startsWith('https://')) throw new Error('GUIDE_DIRECTORY_SITE_URL must be https outside dev and test');
+  const trust = env.GUIDE_TRUST_PROXY ?? 'false';
+  if (trust !== 'true' && trust !== 'false') throw new Error('GUIDE_TRUST_PROXY is true or false');
   return {
-    environment, port, publicDatabaseUrl: required(env, 'GUIDE_PUBLIC_DATABASE_URL'), catalogueUrl, draftsDir,
+    environment, port, publicDatabaseUrl, catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl: env.OIDC_JWKS_URL_STAFF || `${staffIssuer}/protocol/openid-connect/certs`, localJwksFile, operatorTenant,
-    countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null,
+    countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
   };
 }
