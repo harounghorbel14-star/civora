@@ -1,0 +1,10 @@
+apiVersion: v2
+name: civora-guide
+description: The CIVORA Guide's service, guide-ai (Phase 10, docs/phase-10/10). Answers questions about public procedures from the published, signed catalogue only, on the CPU, with the country pack's pinned models when they are mounted and quoted passages otherwise. Deployed per country cell next to civora-core. The Phase 5 drafts are never served here (P10-DEC2).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+annotations:
+  civora.io/phase: "10"
+  civora.io/data-classification: "T3 public reference data (the corpus, on pg-public); T2 redacted conversations and feedback (the guide store, its own cluster, DI-38)"

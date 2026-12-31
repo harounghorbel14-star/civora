@@ -58,6 +58,28 @@ label="directory network policy: in from the gateway and monitoring; out to DNS,
 run bash -c "helm template x '$d' --kube-version 1.33.4 -f '$d/values-staging.yaml' --set image.digest=$fake_digest | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; e=p['egress']; assert [f['namespaceSelector']['matchLabels']['kubernetes.io/metadata.name'] for f in p['ingress'][0]['from']]==['ingress','observability']; assert len(e)==3 and e[1]['ports']==[{'port':3000,'protocol':'TCP'}] and e[2]['ports']==[{'port':443,'protocol':'TCP'}] and '10.0.0.0/8' in e[2]['to'][0]['ipBlock']['except']\" && helm template x '$d' --kube-version 1.33.4 -f '$d/values-local.yaml' | python3 -c \"import sys,yaml; p=[d for d in yaml.safe_load_all(sys.stdin) if d and d['kind']=='NetworkPolicy'][0]['spec']; assert len(p['egress'])==2, 'no internet without the link check'\""
 label="core network policy lets the directory's pods in"
 run bash -c "helm template x '$root/infra/helm/civora-core' --kube-version 1.33.4 -f '$root/infra/helm/civora-core/values-staging.yaml' --set image.digest=$fake_digest | grep -A2 'podSelector:   # a pod of the cell' | grep -q 'app.kubernetes.io/name: civora-directory'"
+# The CIVORA Guide's chart (Phase 10, docs/phase-10/10 §3): guide-ai and its two migration Jobs, next to the core.
+g="$root/infra/helm/civora-guide"
+gs="-f '$g/values-staging.yaml' --set image.digest=$fake_digest --set operatorTenant=7a1d0000-0000-4000-8000-000000000011"
+label="guide chart: helm lint (local; staging with a digest and the operator's tenant)"
+run bash -c "helm lint '$g' -f '$g/values-local.yaml' >/dev/null && helm lint '$g' $gs >/dev/null"
+label="guide chart refuses: staging as committed, and each unsafe value (no digest or tenant, http, one Secret for both databases, no migration owner, no public URL, the client's address trusted from anyone but the web app)"
+run bash -c "! helm template x '$g' --kube-version 1.33.4 -f '$g/values-staging.yaml' >/dev/null 2>&1 || exit 1
+  for bad in image.digest= operatorTenant= operatorTenant=operator catalogue.url= catalogue.url=http://api.staging.civora.invalid \
+      identity.issuerStaff=http://auth.staging.civora.invalid/realms/civora-staff directorySiteUrl=http://www.staging.civora.invalid \
+      storeDatabase.secret.name=civora-guide-public-db storeDatabase.migrationsSecret.name= environment=production publicUrls=null \
+      networkPolicy.enabled=false networkPolicy.ingressFromNamespaces={ingress} networkPolicy.ingressFromPods=null; do
+    helm template x '$g' --kube-version 1.33.4 $gs --set \$bad >/dev/null 2>&1 && { echo \"not refused: \$bad\"; exit 1; }
+  done; exit 0"
+for v in local staging; do
+  args="-f '$g/values-local.yaml'"; [[ "$v" != "local" ]] && args="$gs"
+  label="guide chart values-$v: server dry-run under restricted Pod Security (migration Jobs included)"
+  run bash -c "helm template civora-guide '$g' --kube-version 1.33.4 -n $ns $args | psa_apply $ns"
+done
+label="guide chart (local, staging, with models): in from the web app only; out to DNS, the databases, Keycloak and the catalogue; Secrets as files; no drafts"
+run bash -c "c='$root/infra/tests/guide-k8s/check-rendered.py'; helm template x '$g' --kube-version 1.33.4 -f '$g/values-local.yaml' | python3 \"\$c\" >/dev/null && helm template x '$g' --kube-version 1.33.4 $gs | python3 \"\$c\" >/dev/null && helm template x '$g' --kube-version 1.33.4 $gs --set models.existingClaim=guide-models | python3 \"\$c\" --models >/dev/null"
+label="control: the guide check fails when guide-ai is opened to the edge gateway (Q10-4) or to the internet"
+run bash -c "c='$root/infra/tests/guide-k8s/check-rendered.py'; ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.ingressFromNamespaces=[\"ingress\"]' | python3 \"\$c\" >/dev/null 2>&1 && ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.catalogueTo=[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}]' | python3 \"\$c\" >/dev/null 2>&1"
 # The health cluster's chart (Phase 7, S7-6; docs/phase-7/08 §5). Runtime proof (pods, hooks, TLS, NetworkPolicy
 # enforcement, upgrade): infra/tests/health-k8s/run.sh on k3s, nightly.
 h="$root/infra/helm/civora-health"

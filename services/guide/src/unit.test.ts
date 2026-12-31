@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { exportJWK, generateKeyPair, type JWK } from 'jose';
 import { chunks } from './corpus/chunker';
@@ -56,6 +58,22 @@ describe('environment and configuration (fail closed)', () => {
   it('the guide store: its own database, never pg-public; the directory site and the proxy setting are checked (P10-A2)', () => {
     assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: '' }), /GUIDE_STORE_DATABASE_URL is not set/);
     assert.throws(() => loadConfig({ ...BASE, GUIDE_STORE_DATABASE_URL: BASE.GUIDE_PUBLIC_DATABASE_URL }), /must not be pg-public/);
+    // In a cluster the URLs come from mounted Secrets (work package 9): NAME_FILE, never with NAME as well.
+    const dir = mkdtempSync(join(tmpdir(), 'guide-config-'));
+    try {
+      writeFileSync(join(dir, 'public'), 'postgres://f@localhost/f\n');
+      writeFileSync(join(dir, 'empty'), '\n');
+      const fromFile = { ...BASE, GUIDE_PUBLIC_DATABASE_URL: undefined, GUIDE_PUBLIC_DATABASE_URL_FILE: join(dir, 'public') };
+      assert.equal(loadConfig(fromFile).publicDatabaseUrl, 'postgres://f@localhost/f');
+      assert.throws(() => loadConfig({ ...fromFile, GUIDE_PUBLIC_DATABASE_URL: 'postgres://x@localhost/x' }), /GUIDE_PUBLIC_DATABASE_URL and GUIDE_PUBLIC_DATABASE_URL_FILE are both set/);
+      assert.throws(() => loadConfig({ ...fromFile, GUIDE_PUBLIC_DATABASE_URL_FILE: join(dir, 'empty') }), /GUIDE_PUBLIC_DATABASE_URL_FILE: the file is empty/);
+      assert.throws(() => loadConfig({ ...fromFile, GUIDE_PUBLIC_DATABASE_URL_FILE: join(dir, 'missing') }), /cannot be read/);
+      const storeFromFile = { ...BASE, GUIDE_STORE_DATABASE_URL: undefined, GUIDE_STORE_DATABASE_URL_FILE: join(dir, 'public') };
+      assert.equal(loadConfig(storeFromFile).storeDatabaseUrl, 'postgres://f@localhost/f');
+      assert.throws(() => loadConfig({ ...fromFile, GUIDE_STORE_DATABASE_URL: undefined, GUIDE_STORE_DATABASE_URL_FILE: join(dir, 'public') }), /must not be pg-public/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     const c = loadConfig(BASE);
     assert.deepEqual([c.directorySite, c.trustProxy], [null, false]);
     assert.equal(loadConfig({ ...BASE, GUIDE_DIRECTORY_SITE_URL: 'http://localhost:4321/' }).directorySite, 'http://localhost:4321');

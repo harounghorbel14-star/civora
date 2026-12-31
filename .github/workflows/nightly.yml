@@ -18,6 +18,7 @@ on:
       - "infra/compose/**"
       - "services/core/**"
       - "services/health-bridge/**"
+      - "services/guide/**"
       - "infra/keycloak/**"
       - "apps/web/**"
       - "packages/country-packs/**"

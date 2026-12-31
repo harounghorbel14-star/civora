@@ -43,6 +43,7 @@ CIVORA_ENV=dev GUIDE_PUBLIC_DATABASE_URL=postgres://civora_guide_app:<pw>@localh
 ```
 
 The service needs `CIVORA_ENV` (no default), `GUIDE_PUBLIC_DATABASE_URL`, `GUIDE_STORE_DATABASE_URL` (not `pg-public`),
+each of the two URLs either in its variable or in the file `<NAME>_FILE` names (a Secret mounted in a cluster; never both),
 `OIDC_ISSUER_STAFF`, `GUIDE_OPERATOR_TENANT`,
 and outside dev and test `CATALOGUE_URL` (https). `GUIDE_DRAFTS_DIR` is refused outside dev and test. `COUNTRY_PACK`
 (default `tn`) gives the model routes and the agents' switches; `COUNTRY_PACKS_DIR` is for dev and test only;
@@ -59,6 +60,14 @@ embeds the passages (it then needs `GUIDE_OPERATOR_TENANT`), and a reindex adds 
 node services/guide/dist/src/tools/fetch-models.js /srv/guide-models     # about 1.7 GB, from huggingface.co
 GUIDE_MODELS_DIR=/srv/guide-models ...                                     # the same variables as above
 ```
+
+## Image and deployment
+
+`docker build -f services/guide/Dockerfile -t civora-guide:dev .` from the repository root (Debian: the llama.cpp CPU
+binary links glibc). The image holds no draft and no model; `infra/tests/guide-image/smoke.sh` runs it with no route
+out (`IMAGE=civora-guide:dev`, and `MODELS_DIR=<directory>` to load the models). The dev cell runs it
+(`infra/scripts/dev-cell-up.sh`; with the models, `-f infra/compose/guide-models.compose.yaml`), and
+`infra/helm/civora-guide` deploys it with its network policies (docs/phase-10/10).
 
 ## Tests
 

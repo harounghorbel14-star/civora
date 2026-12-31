@@ -25,19 +25,28 @@ x-pgenv: &pgenv
 
 services:
   # --- Data tier (ADR-003): one cluster per trust zone ---
-  pg-public:            # T3 public reference data (services directory, rule-pack texts)
+  pg-public:            # T3 public reference data (services directory, rule-pack texts, the Guide's corpus)
     <<: *pg
+    # Phase 10 (P10-A1, DI-37): the Guide's corpus needs pgvector. PostgreSQL 16 with pgvector 0.8.7, pinned by digest
+    # (the image CI tests the guide against). It is Debian (glibc) where postgres:16-alpine is musl: text sorts
+    # differently, so a cluster made by the old image is not reused (its indexes would be wrong); see the volume below.
+    image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     environment:
       <<: *pgenv
       POSTGRES_USER: civora_public
       POSTGRES_PASSWORD: ${PG_PUBLIC_PASSWORD:?run infra/scripts/dev-cell-up.sh}
       POSTGRES_DB: civora_public
       PG_PUBLIC_APP_PASSWORD: ${PG_PUBLIC_APP_PASSWORD:?run infra/scripts/dev-cell-up.sh}
+      PG_GUIDE_APP_PASSWORD: ${PG_GUIDE_APP_PASSWORD:?run infra/scripts/dev-cell-up.sh}
     ports: ["127.0.0.1:5433:5432"]
+    # guide: guide-ai reads its corpus here and reaches nothing else of the cell's data tier.
+    networks: [default, guide]
     volumes:
-      - pg-public:/var/lib/postgresql/data
+      - pg-public-v2:/var/lib/postgresql/data
       # The application's account for the catalogue (Phase 5); dev-cell-up.sh runs it again for older volumes.
       - ./postgres/public-app-role.sh:/docker-entrypoint-initdb.d/20-app-role.sh:ro
+      # guide-ai's account for its corpus (Phase 10); the guide's migrations grant it what it may do.
+      - ./postgres/guide-app-role.sh:/docker-entrypoint-initdb.d/30-guide-role.sh:ro
 
   pg-core:              # T1/T2 tenant and case data; hosts the keycloak database in dev only
     <<: *pg
@@ -62,6 +71,22 @@ services:
       POSTGRES_DB: civora_audit
     ports: ["127.0.0.1:5435:5432"]
     volumes: ["pg-consent-audit:/var/lib/postgresql/data"]
+
+  pg-guide-store:       # T2 the Guide's conversations and feedback (Phase 10, DI-38): redacted text only, every row expires
+    <<: *pg
+    # A cluster of its own, never pg-public (P10-A2) and never pg-core: guide-ai holds no credential for the core's
+    # database (ADR-026), and the core is not on this network.
+    environment:
+      <<: *pgenv
+      POSTGRES_USER: civora_guide_store
+      POSTGRES_PASSWORD: ${PG_GUIDE_STORE_PASSWORD:?run infra/scripts/dev-cell-up.sh}
+      POSTGRES_DB: civora_guide_store
+      PG_GUIDE_STORE_APP_PASSWORD: ${PG_GUIDE_STORE_APP_PASSWORD:?run infra/scripts/dev-cell-up.sh}
+    ports: ["127.0.0.1:5436:5432"]
+    networks: [guide-store]
+    volumes:
+      - pg-guide-store:/var/lib/postgresql/data
+      - ./postgres/guide-store-init.sh:/docker-entrypoint-initdb.d/10-guide-store-app.sh:ro
 
   redis:                # cache, rate limits, BullMQ queues (ADR-008)
     image: redis:7-alpine
@@ -111,7 +136,8 @@ services:
       CIVORA_SIMULATED_SMS: allowed
     ports: ["127.0.0.1:8080:8080"]
     # health-edge: the health-bridge reads the realms' keys here; Keycloak is the only cell service it shares a network with.
-    networks: [default, health-edge]
+    # guide: guide-ai reads the staff realm's keys here (its admin API checks staff tokens).
+    networks: [default, health-edge, guide]
     # Realms imported on first start; infra/scripts/dev-cell-up.sh then applies the post-import policy and checks
     # the live realms (infra/keycloak/apply-realm-policy.py, infra/scripts/check-realm-security.py --live).
     volumes:
@@ -251,8 +277,95 @@ services:
     depends_on:
       core: { condition: service_healthy }
 
+  # --- The CIVORA Guide (Phase 10; docs/phase-10/10): guide-ai, its migrations and, in dev only, the Phase 5 drafts ---
+  # guide-ai is on its own networks: guide (pg-public, Keycloak), guide-store (its store) and guide-ingress (its port).
+  # It cannot reach pg-core, the core, Redis, OpenBao or the object store. Docker publishes no port from an internal
+  # network, so guide-ingress is an ordinary one and gives guide-ai a route out here; in a cluster the chart's
+  # NetworkPolicy allows none, and infra/tests/guide-image/smoke.sh runs the image with none. No model by default:
+  # every answer quotes the official passages. With the pack's models: -f guide-models.compose.yaml (see that file).
+  guide-migrate-public:
+    image: civora-guide:dev
+    command: ["node", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "up", "--migrations-dir", "migrations-public", "--migration-file-language", "sql", "--migrations-table", "schema_migrations_guide", "--check-order"]
+    environment:
+      DATABASE_URL: postgres://civora_public:${PG_PUBLIC_PASSWORD}@pg-public:5432/civora_public
+    networks: [guide]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      # After the catalogue's: that job waits until the first start's initialisation (and its roles) is done.
+      core-migrate-public: { condition: service_completed_successfully }
+    restart: "no"
+
+  guide-migrate-store:
+    image: civora-guide:dev
+    # The healthcheck can pass before the first start's initialisation ends: a few tries, then a clear failure.
+    command: ["sh", "-c", "for i in $$(seq 1 30); do node node_modules/node-pg-migrate/bin/node-pg-migrate.js up --migrations-dir migrations-store --migration-file-language sql --migrations-table schema_migrations_guide_store --check-order && exit 0; sleep 2; done; exit 1"]
+    environment:
+      DATABASE_URL: postgres://civora_guide_store:${PG_GUIDE_STORE_PASSWORD}@pg-guide-store:5432/civora_guide_store
+    networks: [guide-store]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      pg-guide-store: { condition: service_healthy }
+    restart: "no"
+
+  guide-load-drafts:    # dev only (P10-DEC2): the 26 Phase 5 drafts, read-only; refused by guide-ai outside dev and test
+    image: civora-guide:dev
+    command: ["node", "dist/src/tools/load-drafts.js"]
+    environment: &guide-env
+      CIVORA_ENV: dev
+      COUNTRY_PACK: tn
+      GUIDE_PUBLIC_DATABASE_URL: postgres://civora_guide_app:${PG_GUIDE_APP_PASSWORD}@pg-public:5432/civora_public
+      GUIDE_STORE_DATABASE_URL: postgres://civora_guide_store_app:${PG_GUIDE_STORE_APP_PASSWORD}@pg-guide-store:5432/civora_guide_store
+      # Staff tokens name the issuer as the browser sees it; guide-ai fetches the keys inside the cell.
+      OIDC_ISSUER_STAFF: http://localhost:8080/realms/civora-staff
+      OIDC_JWKS_URL_STAFF: http://keycloak:8080/realms/civora-staff/protocol/openid-connect/certs
+      # A random dev-only tenant (dev-cell-up.sh): give a staff account this tenant_id and a Guide role to use the console.
+      GUIDE_OPERATOR_TENANT: ${GUIDE_OPERATOR_TENANT:?run infra/scripts/dev-cell-up.sh}
+      GUIDE_DRAFTS_DIR: /drafts
+    volumes:
+      - ../../content/tn/curation:/drafts:ro
+    networks: [guide]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      guide-migrate-public: { condition: service_completed_successfully }
+      guide-migrate-store: { condition: service_completed_successfully }
+    restart: "no"
+
+  guide-ai:
+    image: civora-guide:dev
+    restart: unless-stopped
+    environment:
+      <<: *guide-env
+      # The web app (run on the host: GUIDE_URL=http://localhost:3200) sends no X-Forwarded-For here.
+      GUIDE_TRUST_PROXY: "false"
+    ports: ["127.0.0.1:3200:3200"]
+    networks: [guide, guide-store, guide-ingress]
+    volumes:
+      - ../../content/tn/curation:/drafts:ro
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      guide-load-drafts: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+
+networks:
+  guide: { internal: true }
+  guide-store: { internal: true }
+  guide-ingress: {}
+
 volumes:
-  pg-public: {}
+  # pg-public-v2: the cluster made by the pgvector (glibc) image. A pg-public volume made by the old image is left as
+  # it was and not used; dev-cell-up.sh names it, and the developer removes it once nothing in it is needed.
+  pg-public-v2: {}
+  pg-guide-store: {}
   pg-core: {}
   pg-consent-audit: {}
   redis: {}

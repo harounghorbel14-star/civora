@@ -22,6 +22,7 @@
 | 8a | `claude/phase-10-wp8-widget` (stacked on work package 7) | The Guide page in the citizen web app (`/<lang>/guide`, Arabic, French, English), its server the only caller of guide-ai, the conversation's token in an `HttpOnly` cookie, the person's address passed for guide-ai's limits; the directory's link behind `--guide`; each official source's language in guide-ai's card ([08](08-guide-in-the-apps-design.md)) | Web unit 158 / 158 (16 new); directory 22 / 22; guide-ai's API tests with the new field. Browser test in Chromium, 51 / 51: three languages, with and without scripts, guide-ai down, axe-core (WCAG 2.2 A and AA) on 11 states with no violation. Drafts only, no model | Open, awaiting review. Not acceptance |
 | 8b, part 1 | `claude/phase-10-wp8b-console` (stacked on 8a) | guide-ai's side of the admin console: staff tokens bound to a key (DPoP), the review queue and reviews, withdrawing a source; the staff realm's Guide roles and console client, and the realm checker's rules for it ([09](09-guide-console-design.md)) | guide-ai 198 / 198 on pgvector 0.8.7 (14 new console tests). Realm checks: three realms conform, staff 68 negative controls (10 new). A real Keycloak 26.8.1: both realms import, the live staff realm conforms (69 controls) | Open, awaiting review. Not acceptance |
 | 8b, part 2 | `claude/phase-10-wp8b-pages` (stacked on 8b part 1) | The Workspace's Guide console: its own client's sign-in (silent, DPoP, same person), the corpus and gateway, evaluation runs, the review queue, in Arabic, French and English ([09](09-guide-console-design.md) §7) | Web unit tests 170 / 170 (12 new). The realm test's new `guide` part with a real Keycloak 26.8.1, guide-ai on pgvector 0.8.7 and the 26 drafts: 34 / 34 checks, axe-core finds no WCAG 2.2 A or AA violation, no redacted phone number kept. The citizen Guide page's browser test: 51 / 51 | Open, awaiting review. Not acceptance |
+| 9, part a | `claude/phase-10-wp9-deploy` (stacked on 8b part 2) | Deploying the Guide: guide-ai's image and its smoke test; the dev cell with pgvector in `pg-public`, the guide store on a cluster of its own and guide-ai on networks of its own; the Helm chart and its network policies; the image, the chart and the dev cell in CI ([10](10-deployment-design.md)) | Smoke test 10 / 10 without models, 11 / 11 with them, the image on a network with no route out. Trivy: no fixable HIGH or CRITICAL. `validate-manifests.sh` on k3s 1.33.4: every check, the guide chart's 6 among them. Checkov: 0 failed. The dev cell's Guide checks in a partial cell, and which service reaches which database. guide-ai 198 / 198 | Open, awaiting review. Deployed nowhere. Not acceptance |
 
 ## 2. Dependency register
 
@@ -31,7 +32,7 @@
 | D10 | Approved 18 Nov 2026 | Founder | — |
 | Model provider | P10-DEC1: a small open-weight model on CPU in the cell. In-country hosting for a pilot not chosen (E-07) | Founder | A pilot (Q10-2) |
 | Model weights | Two files fetched from `huggingface.co` (served from `us.aws.cdn.hf.co`), both hosts allowed in this environment on the founder's approval; pinned by SHA-256 in the country pack and refused at start if different; fetched into CI's cache by the same checksums. Not in the repository ([07](07-model-runtime-design.md) §2, §3) | Engineering; the founder for the models (Q10-8) | Work package 7 (done) |
-| pgvector in `pg-public` | The dev cell's `pg-public` image (`postgres:16-alpine`) has no pgvector; CI uses `pgvector/pgvector:0.8.7-pg16` pinned by digest for the guide's tests. A managed PostgreSQL must allow the extension | Engineering; operator | Work package 9 |
+| pgvector in `pg-public` | The dev cell's `pg-public` runs `pgvector/pgvector:0.8.7-pg16`, pinned by digest, on a new volume (the old Alpine one sorts text differently: [10](10-deployment-design.md) §3); CI tests the guide on the same image. A managed PostgreSQL in a cell must allow the extension; the k3s rehearsal's `pg-public` has none | Operator, with the hosting (E-07) | Running the Guide in a cell |
 | Legal effective date per procedure | Not in the Phase 5 material; the column is empty | Content team (B-03) | Complete provenance (§8.6) |
 
 ## 3. Decision register
@@ -62,10 +63,15 @@
 | P10-PV11 | The evaluation: the draft golden sets and their frames and names, the red-team set, the scoring definitions, the CI gates (0 determinations, identifier requests, leaks) and floors (per language: accuracy ≥ 50%, citation precision ≥ 85%, refusal correctness ≥ 60%), a heartbeat every 25 questions and 5 minutes to abandon ([06](06-evaluation-design.md) §2–§5) | Written by the developer to build and test with; the floors catch regressions and say nothing about acceptance | Native speakers write and review the sets (Q10-3); the founder sets the gates and the human panel (P10-T4) |
 | P10-PV12 | The Guide page's wording in three languages (title, introduction, privacy note, labels, errors, feedback reasons), five exchanges kept on the page, a 90 s wait for guide-ai ([08](08-guide-in-the-apps-design.md) §2, §3) | Needed to build; not read by native speakers | Native speakers (Q10-3); counsel for the privacy note (Q10-1) |
 | P10-PV13 | The Guide console's wording in three languages, 20 feedback items a page ([09](09-guide-console-design.md) §7) | Needed to build; not read by native speakers | Native speakers (Q10-3) |
+| P10-PV14 | guide-ai's sizes in a cluster: 2 replicas; without a model 100m CPU and 256 MiB requested, 512 MiB at most; with the models 2 CPUs and 3 GiB requested, 4 GiB at most; five minutes to start with the models ([10](10-deployment-design.md) §4.2) | Sized for a small model on the CPU; never measured in a cell | Measured on the cell's hardware (Q10-2) |
 
 ### 3.3 Open questions
 
-Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4.
+Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4. Raised since:
+
+| Id | Question | Owner | Blocks |
+|---|---|---|---|
+| Q10-9 | How TLS reaches guide-ai and the catalogue inside a cell: guide-ai serves plain HTTP, and outside dev and test the web app needs an `https` `GUIDE_URL` and guide-ai an `https` `CATALOGUE_URL`; the cell's internal ingress (not the edge gateway, Q10-4), a sidecar, or TLS in guide-ai ([10](10-deployment-design.md) §6) | Founder, with the hosting (E-07) | Running the Guide in a cell |
 
 ## 4. Review register
 
@@ -78,12 +84,13 @@ Q10-1 to Q10-8, [00](00-phase-10-start-and-specification-audit.md) §4.
 | Generated answers: the developer read every one of a sampled run ([07](07-model-runtime-design.md) §6.3). The human panel (P10-T4) judges them before any is shown outside dev and test | Founder to appoint (Q10-3) | Not started |
 | Security review of the Guide before any public exposure | Independent reviewer | Not started |
 | The Guide page in a screen reader (NVDA or VoiceOver), in Arabic and French: axe checks rules, not use ([08](08-guide-in-the-apps-design.md) §8) | A person; founder to appoint | Not started |
-| guide-ai trusts the web app's `X-Forwarded-For` for its limits (`GUIDE_TRUST_PROXY=true`): safe only while guide-ai is reachable from the web app alone ([08](08-guide-in-the-apps-design.md) §3) | Operator; security reviewer | Open |
+| guide-ai trusts the web app's `X-Forwarded-For` for its limits (`GUIDE_TRUST_PROXY=true`): safe only while guide-ai is reachable from the web app alone ([08](08-guide-in-the-apps-design.md) §3). The chart now refuses it unless its network policy lets in the web app's pods only ([10](10-deployment-design.md) §4.3); the dev cell runs with it off | Operator; security reviewer | Open |
 | The directory's link to the Guide stays off (`--guide`) until the Guide is open to the public (Q10-4) | Founder | Open |
 | The Guide roles (`guide-editor`, `guide-evaluator`): their scope and who holds them ([09](09-guide-console-design.md) §5) | Founder, with the operator | Open |
 | The console's client `civora-guide-web` and guide-ai's checks of bound tokens, before any exposure ([09](09-guide-console-design.md) §2, §5) | Independent reviewer | Not started |
 | The review queue shows questions as stored (redacted) to the operator's staff: how long, and who may read them ([09](09-guide-console-design.md) §3) | Counsel (Q10-1) | Open |
 | The Guide console's pages: their wording in Arabic, French and English, and their use with assistive technology (axe-core finds only part of what fails) ([09](09-guide-console-design.md) §7) | Native speakers (Q10-3); people who use assistive technology | Not started |
+| guide-ai's image, chart, network policies and dev cell ([10](10-deployment-design.md)), before any deployment: the policies against the cell's real topology, and the image's contents | Independent reviewer; operator | Not started |
 | Whether a public corpus source needs a second approval in the guide, besides the directory's four-eyes approval of the version ([02](02-corpus-design.md) §7) | Founder | Open |
 | Refusals give no office or phone line: the corpus holds none (P10-F4; [05](05-guide-api-design.md) §4.4) | Content team (B-03), founder | Open |
 | A question outside the corpus can clear the threshold on one rare word ("the capital of Japan" from a court passage's "العاصمة"); 594 answerable draft questions refused under the threshold ([06](06-evaluation-design.md) §6.4). With vectors: 4 of the 50 outside questions clear it (6 before), and confidence, not ranking, is the limit ([07](07-model-runtime-design.md) §4) | Engineering (P10-PV6, P10-PV9) | Open |

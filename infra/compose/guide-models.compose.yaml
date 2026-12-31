@@ -1,0 +1,13 @@
+# The CIVORA Guide with the country pack's models (Phase 10, P10-DEC1; PROPOSED models P10-PV1, P10-PV2), on the CPU.
+# Optional: without this file guide-ai calls no model and every answer quotes the official passages.
+#   node services/guide/dist/src/tools/fetch-models.js "$HOME/.cache/civora/guide-models"   # about 1.7 GB, once
+#   GUIDE_MODELS_HOST_DIR="$HOME/.cache/civora/guide-models" \
+#     docker compose -f infra/compose/compose.yaml -f infra/compose/guide-models.compose.yaml up -d guide-ai
+# The weights are never in the image or the repository. guide-ai checks each file against the pack's SHA-256 before it
+# loads it, and stops if one is missing or different. The model's licence and use terms are an open question (Q10-8).
+services:
+  guide-ai:
+    environment:
+      GUIDE_MODELS_DIR: /models
+    volumes:
+      - ${GUIDE_MODELS_HOST_DIR:?the directory fetch-models.js filled}:/models:ro

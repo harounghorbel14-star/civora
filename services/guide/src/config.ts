@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type CivoraEnvironment, civoraEnvironment, isDevOrTest } from './environment';
 
 export interface GuideConfig {
@@ -45,6 +46,20 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return v;
 }
 
+/**
+ * A credential from NAME, or from the file NAME_FILE names: in a cluster, a Secret mounted as a file (not an environment
+ * variable, which other processes and crash reports can show). Never both, so which one counts is never a guess.
+ */
+function secret(env: NodeJS.ProcessEnv, name: string): string {
+  const file = env[`${name}_FILE`];
+  if (file && env[name]) throw new Error(`${name} and ${name}_FILE are both set`);
+  if (!file) return required(env, name);
+  let v: string;
+  try { v = readFileSync(file, 'utf8').trim(); } catch { throw new Error(`${name}_FILE: the file cannot be read`); }
+  if (!v) throw new Error(`${name}_FILE: the file is empty`);
+  return v;
+}
+
 /** Fails closed: a missing value stops the start, and dev-only settings are refused anywhere else. */
 export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   const environment = civoraEnvironment(env);
@@ -68,8 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (!/^[a-z]{2}$/.test(countryPack)) throw new Error('COUNTRY_PACK is not a pack id');
   const countryPacksDir = env.COUNTRY_PACKS_DIR?.trim() || null;
   if (countryPacksDir && !devOrTest) throw new Error(`COUNTRY_PACKS_DIR is for dev and test only (here ${environment}): packs come from the image`);
-  const publicDatabaseUrl = required(env, 'GUIDE_PUBLIC_DATABASE_URL');
-  const storeDatabaseUrl = required(env, 'GUIDE_STORE_DATABASE_URL');
+  const publicDatabaseUrl = secret(env, 'GUIDE_PUBLIC_DATABASE_URL');
+  const storeDatabaseUrl = secret(env, 'GUIDE_STORE_DATABASE_URL');
   if (storeDatabaseUrl === publicDatabaseUrl) throw new Error('GUIDE_STORE_DATABASE_URL must not be pg-public: conversations are T2 (P10-A2)');
   const directorySite = env.GUIDE_DIRECTORY_SITE_URL?.replace(/\/+$/, '') || null;
   if (directorySite && !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(directorySite)) throw new Error('GUIDE_DIRECTORY_SITE_URL is an origin, without a path');
