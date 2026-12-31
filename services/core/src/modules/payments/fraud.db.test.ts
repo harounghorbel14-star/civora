@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 8 week 6: fraud alerts (P8-SEC4; migration 1767571200000). The check counts payment attempts and the provider's
@@ -112,7 +113,7 @@ describe('payments fraud alerts (Phase 8 week 6, P8-SEC4)', { skip: !adminUrl &&
     await db?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

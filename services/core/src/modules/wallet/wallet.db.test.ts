@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { softwareKey, STATUS, StatusList } from '@civora/credentials';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 4 week 1: the wallet schema (P4-DB1..DB5) on a real PostgreSQL, used as the least-privilege role
@@ -50,7 +51,7 @@ describe('wallet schema (Phase 4, P4-DB1..DB5)', { skip: !adminUrl && 'TEST_DATA
     await app?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

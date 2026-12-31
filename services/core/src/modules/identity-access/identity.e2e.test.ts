@@ -9,6 +9,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 3 week 1, end to end: the real application on a real PostgreSQL, connected as the least-privilege role
@@ -63,7 +64,7 @@ describe('identity and mandates, end to end (Phase 3 week 1)', { skip: !adminUrl
     await app?.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

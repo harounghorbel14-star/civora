@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 weeks 1 and 2: the cases schema (P6-DB1..DB4) as the least-privilege application role. Tenant isolation
@@ -69,7 +70,7 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     await owner?.end();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 

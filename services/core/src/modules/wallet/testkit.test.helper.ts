@@ -6,6 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client } from 'pg';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Test kit for the wallet's end-to-end tests (not a test itself); named *.test.helper.ts so it is left out of the image (package "files") and is not run as a test: a fresh database migrated as the owner and used by
@@ -90,7 +91,7 @@ export async function startWalletCell(adminUrl: string, register: (admin: Client
       await admin.end();
       const r = new Client({ connectionString: adminUrl });
       await r.connect();
-      await r.query(`drop database if exists ${dbName} with (force)`);
+      await dropTestDatabase(r, dbName);
       await r.end();
     },
   };

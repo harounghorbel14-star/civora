@@ -15,6 +15,7 @@ import type { Cases } from './cases.service';
 import { dueAt, extendedDue } from './sla';
 import { CASES } from './tokens';
 import { ensureAppRole } from '../../common/app-role.test.helper';
+import { dropTestDatabase } from '../../common/drop-database.test.helper';
 
 /**
  * Phase 6 weeks 1 and 2, end to end: the case API (P6-API1, P6-API4) on the real application, the core database as the
@@ -119,7 +120,7 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     await app?.close();
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
+    await dropTestDatabase(admin, dbName);
     await admin.end();
   });
 
