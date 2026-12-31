@@ -46,6 +46,18 @@ export interface ProcedureHit {
   score: number;
 }
 
+export interface ProcedureFacts {
+  sourceId: string;
+  code: string;
+  slug: string;
+  kind: ProcedureHit['kind'];
+  reviewStatus: ProcedureHit['reviewStatus'];
+  title: Record<string, string>;
+  institution: Record<string, string>;
+  onlineUrl: string | null;
+  officialSources: { url: string; title: string; publisher: string }[];
+}
+
 export interface Retrieval {
   analysis: AnalysedQuestion;
   mode: 'bm25' | 'hybrid';
@@ -106,9 +118,9 @@ export class Retriever {
   }
 
   /** The chunks nearest to a text by cosine similarity, with the configured model's vectors only; null without a model. */
-  async nearest(question: string): Promise<Map<string, number> | null> {
-    if (!this.embed) return null;
-    const e = await this.embed([question]);
+  async nearest(question: string, embed: Embedder | undefined = this.embed): Promise<Map<string, number> | null> {
+    if (!embed) return null;
+    const e = await embed([question]);
     const v = e.vectors[0];
     // A zero vector has no direction: cosine distance is undefined for it.
     if (!v || !v.some((x) => x !== 0)) return null;
@@ -120,6 +132,25 @@ export class Retriever {
     return new Map(r.rows.map((x) => [x.id, Number(x.sim)]));
   }
 
+  /** How many sources this environment serves: none means there is nothing to answer from (staging and beyond, today). */
+  async servedSources(): Promise<number> {
+    return Number((await this.pool.query(`SELECT count(*) AS n FROM guide.source WHERE status = 'active' AND served_in = ANY($1::text[])`, [this.servedIn])).rows[0].n);
+  }
+
+  /** What a person needs to act: the institution, the official pages, the online service, the slug for the directory page. */
+  async facts(sourceIds: string[]): Promise<Map<string, ProcedureFacts>> {
+    if (!sourceIds.length) return new Map();
+    const r = await this.pool.query<{ id: string; procedure_code: string; procedure_slug: string; kind: ProcedureFacts['kind']; review_status: ProcedureFacts['reviewStatus'];
+      title: Record<string, string>; institution: Record<string, string> | null; online_url: string | null; official_sources: { url: string; title: string; publisher: string }[] }>(
+      `SELECT id, procedure_code, procedure_slug, kind, review_status, title, institution, online_url, official_sources
+         FROM guide.source WHERE id = ANY($1::uuid[]) AND status = 'active' AND served_in = ANY($2::text[])`, [sourceIds, this.servedIn]);
+    return new Map(r.rows.map((x) => [x.id, {
+      sourceId: x.id, code: x.procedure_code, slug: x.procedure_slug, kind: x.kind, reviewStatus: x.review_status, title: x.title,
+      institution: x.institution ?? {}, onlineUrl: x.online_url,
+      officialSources: x.official_sources.map((o) => ({ url: o.url, title: o.title, publisher: o.publisher })),
+    }]));
+  }
+
   private async rows(ids: string[]): Promise<Row[]> {
     if (!ids.length) return [];
     return (await this.pool.query<Row>(
@@ -127,10 +158,14 @@ export class Retriever {
          FROM guide.chunk c JOIN guide.source s ON s.id = c.source_id WHERE c.id = ANY($1::uuid[])`, [ids])).rows;
   }
 
-  async search(question: string): Promise<Retrieval> {
+  /**
+   * `embed` replaces the configured embedder for one search: the Guide passes one bound to the redacted question's
+   * report, so the gateway knows what the text carries (work package 5).
+   */
+  async search(question: string, opts: { embed?: Embedder } = {}): Promise<Retrieval> {
     const corpusVersion = Number((await this.pool.query('SELECT version FROM guide.corpus_state')).rows[0].version);
     const analysis = analyseQuestion(question, await this.skeletonIndex(corpusVersion));
-    const [lexical, dense] = await Promise.all([this.bm25(analysis), this.nearest(question)]);
+    const [lexical, dense] = await Promise.all([this.bm25(analysis), this.nearest(question, opts.embed ?? this.embed)]);
     // Hybrid only when vectors of the configured model were found; otherwise BM25 alone, and the result says so.
     const mode: Retrieval['mode'] = dense?.size ? 'hybrid' : 'bm25';
 

@@ -11,7 +11,7 @@ import { Client, Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
 import { type Embedder, CorpusPipeline } from './corpus/pipeline';
 import { CorpusStore } from './corpus/store';
-import { dropDatabase, freshGuideDatabase, migrate } from './db.test.helper';
+import { dropDatabase, freshGuideDatabase, migrate, testGateway, unusedGuide } from './db.test.helper';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 import { terms } from './text/normalise';
@@ -92,7 +92,7 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
       .setIssuer(ISS).setAudience('civora-guide').setSubject(randomUUID()).setIssuedAt().setExpirationTime('5m').sign(k.privateKey);
     const store = new CorpusStore(pool);
     server = createGuideServer({
-      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), retriever: new Retriever(pool, 'test'), operatorTenant: OPERATOR,
+      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), retriever: new Retriever(pool, 'test'), gateway: testGateway(), ...unusedGuide(), operatorTenant: OPERATOR,
       verifier: new StaffVerifier(ISS, 'http://unused', join(tmp, 'jwks.json')), ready: async () => true, log: () => undefined,
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -207,5 +207,23 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
     assert.equal(ok.body.language, 'msa');
     assert.ok(ok.body.passages.every((p: { source_urls: string[] }) => p.source_urls.length > 0));
     assert.equal((await call(await token({ tenant_id: OPERATOR, realm_access: { roles: ['guide-editor'] } }), { question: 'pension alimentaire' })).status, 200);
+  });
+
+  it('the gateway route: routes, templates, limits, switches and usage, for the operator\'s evaluators and editors (P10-D3)', async () => {
+    const get = async (auth: string | null, method = 'GET') => {
+      const r = await fetch(`${base}/v1/admin/gateway`, { method, headers: auth ? { authorization: `Bearer ${auth}` } : {} });
+      return { status: r.status, body: await r.json() as Record<string, any> };
+    };
+    assert.equal((await get(null)).status, 401);
+    assert.equal((await get(await token({ tenant_id: randomUUID(), realm_access: { roles: ['guide-editor'] } }))).status, 403);
+    const t = await token({ tenant_id: OPERATOR, realm_access: { roles: ['guide-evaluator'] } });
+    assert.equal((await get(t, 'POST')).status, 405);
+    const ok = await get(t);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.routes, []);
+    assert.deepEqual(ok.body.templates.map((x: { id: string; version: number; status: string }) => [x.id, x.version, x.status]), [['guide.answer', 1, 'proposed']]);
+    assert.equal(ok.body.limits.concurrent, 2);
+    assert.deepEqual(ok.body.switches.guide, { enabled: true, foreign_routes: false });
+    assert.deepEqual(ok.body.usage, []);
   });
 });

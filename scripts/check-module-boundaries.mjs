@@ -108,7 +108,8 @@ for (const dir of [join(root, 'services'), join(root, 'apps')]) {
 const guideDir = join(root, 'services', 'guide');
 let guideFiles = [];
 try { guideFiles = walk(join(guideDir, 'src')); } catch { /* no guide in this tree */ }
-const GUIDE_PACKAGES = new Set(['jose', 'pg', 'node-pg-migrate']);
+// The country pack (model routes, the agents' switches) and the flag provider are shared packages, read-only here.
+const GUIDE_PACKAGES = new Set(['jose', 'pg', 'node-pg-migrate', '@civora/country-packs', '@civora/feature-flags']);
 const catalogueTables = /\bcatalogue\.(service|service_version|requirement|source|office|version_office|canonical_content|normalise)\b/;
 for (const file of guideFiles) {
   for (const spec of importsOf(file)) {
