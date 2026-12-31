@@ -240,7 +240,12 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     const decided = await until(async () => (await inbox(t.citizen!)).items.find((i) => i.about.id === caseId && i.event === 'case.transitioned' && i.title.startsWith('Une décision')));
     ctx.diagnostic(`P6-AC3 measured after approve: in-app ${Date.parse(decided.value.at) - Date.parse(decided.value.occurredAt)} ms after the change was committed`);
     await until(() => mails.find((m) => m.to === 'sms.21600000011@sms.civora-cell.invalid' && m.text.includes('décision')));
-    await until(async () => ((await inbox(t.citizen!)).items.find((i) => i.id === decided.value.id)?.delivery.sms === 'sent' ? true : undefined));
+    // The e-mail and the SMS of one change fall due microseconds apart and are marked one at a time, in an order that is
+    // not guaranteed (a tie, or a retry): wait for both.
+    await until(async () => {
+      const d = (await inbox(t.citizen!)).items.find((i) => i.id === decided.value.id)?.delivery;
+      return d?.sms === 'sent' && d.email === 'sent' ? true : undefined;
+    });
 
     const box = await inbox(t.citizen!);
     assert.deepEqual(box.items.filter((i) => i.about.id === caseId).map((i) => i.title), [
@@ -284,7 +289,9 @@ describe('notifications, end to end, and P6-AC3 timed (Phase 6 week 6)', { skip:
     assert.equal(mail.value.subject, `طلبك ${opened.body.reference} يحتاج إلى معلومات منك`);
     const item = await until(async () => {
       const i = (await inbox(t.citizenAr!, 'ar')).items.find((x) => x.about.id === id && x.title === 'طلبك يحتاج إلى معلومات منك');
-      return i && i.delivery.sms && i.delivery.email === 'sent' ? i : undefined;
+      // Each message is marked on its own (here the e-mail sent, then the SMS marked skipped): wait until
+      // neither is pending, or a state in between is read as the outcome.
+      return i && i.delivery.email === 'sent' && i.delivery.sms && i.delivery.sms !== 'pending' ? i : undefined;
     });
     assert.deepEqual(item.value.delivery, { email: 'sent', sms: 'skipped' });
     assert.ok(!mails.some((m) => m.to.includes('21600000012')), 'an unverified number gets nothing');
