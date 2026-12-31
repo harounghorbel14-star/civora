@@ -1,5 +1,4 @@
 import { strict as assert } from 'node:assert';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
@@ -11,8 +10,10 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
 import { CorpusPipeline } from './corpus/pipeline';
+import { dropDatabase, freshGuideDatabase, migrate, testGateway, unusedGuide } from './db.test.helper';
 import { CorpusStore } from './corpus/store';
 import { createGuideServer } from './http';
+import { Retriever } from './retrieval/retriever';
 import { normalise } from './text/normalise';
 
 /**
@@ -23,8 +24,7 @@ import { normalise } from './text/normalise';
  */
 const adminUrl = process.env.GUIDE_TEST_DATABASE_URL;
 if (process.env.CIVORA_GUIDE_DB_TESTS === 'required' && !adminUrl) throw new Error('CIVORA_GUIDE_DB_TESTS=required but GUIDE_TEST_DATABASE_URL is not set');
-const pkg = resolve(__dirname, '..', '..');
-const repo = resolve(pkg, '..', '..');
+const repo = resolve(__dirname, '..', '..', '..', '..');
 const DRAFTS = resolve(repo, 'content', 'tn', 'curation');
 const ISS = 'http://kc.test/realms/civora-staff';
 const OPERATOR = randomUUID();
@@ -39,26 +39,14 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
   let token: (claims: Record<string, unknown>) => Promise<string>;
 
   before(async () => {
-    dbName = `guide_db_${Date.now()}_${process.pid}`;
-    const admin = new Client({ connectionString: adminUrl });
-    await admin.connect();
-    await admin.query(`create database ${dbName}`);
-    const appPw = 'test-only-civora-guide-app';
-    try { await admin.query('create role civora_guide_app login nobypassrls'); } catch { /* exists */ }
-    await admin.query(`alter role civora_guide_app login nobypassrls password '${appPw}'`);
-    await admin.end();
-    const u = new URL(adminUrl as string);
-    u.pathname = `/${dbName}`;
-    owner = new Client({ connectionString: u.toString() });
+    const db = await freshGuideDatabase(adminUrl as string, 'guide_db');
+    dbName = db.dbName;
+    owner = new Client({ connectionString: db.ownerUrl });
     await owner.connect();
     // Phase 5's catalogue schema stands in for the other owner on pg-public: the guide's account must see none of it.
     await owner.query('create schema catalogue; create table catalogue.service (id int); revoke all on schema catalogue from public');
-    execFileSync(resolve(pkg, 'node_modules', '.bin', 'node-pg-migrate'),
-      ['up', '--migrations-dir', 'migrations-public', '--migration-file-language', 'sql', '--migrations-table', 'schema_migrations_guide', '--check-order'],
-      { cwd: pkg, env: { ...process.env, DATABASE_URL: u.toString() }, stdio: 'pipe' });
-    u.username = 'civora_guide_app';
-    u.password = appPw;
-    pool = new Pool({ connectionString: u.toString(), max: 5 });
+    migrate(db.ownerUrl);
+    pool = new Pool({ connectionString: db.appUrl, max: 5 });
 
     tmp = mkdtempSync(join(tmpdir(), 'guide-test-'));
     const k = await generateKeyPair('ES256', { extractable: true });
@@ -67,7 +55,7 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
       .setIssuer(ISS).setAudience('civora-guide').setSubject(randomUUID()).setIssuedAt().setExpirationTime('5m').sign(k.privateKey);
     const store = new CorpusStore(pool);
     server = createGuideServer({
-      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), operatorTenant: OPERATOR,
+      store, pipeline: new CorpusPipeline(store, 'test', null, DRAFTS), operatorTenant: OPERATOR, retriever: new Retriever(pool, 'test'), gateway: testGateway(), ...unusedGuide(),
       verifier: new StaffVerifier(ISS, 'http://unused', join(tmp, 'jwks.json')),
       ready: async () => (await pool.query('select 1 from guide.corpus_state')).rowCount === 1, log: () => undefined,
     });
@@ -80,10 +68,7 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
     await pool?.end();
     await owner?.end();
     if (tmp) rmSync(tmp, { recursive: true, force: true });
-    const admin = new Client({ connectionString: adminUrl });
-    await admin.connect();
-    await admin.query(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    await dropDatabase(adminUrl as string, dbName);
   });
 
   it('normalises exactly as the directory\'s SQL function (P5-A3)', async () => {

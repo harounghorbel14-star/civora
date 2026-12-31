@@ -328,6 +328,12 @@ importers:
 
   services/guide:
     dependencies:
+      '@civora/country-packs':
+        specifier: workspace:*
+        version: link:../../packages/country-packs
+      '@civora/feature-flags':
+        specifier: workspace:*
+        version: link:../../packages/feature-flags
       jose:
         specifier: 6.2.15
         version: 6.2.15

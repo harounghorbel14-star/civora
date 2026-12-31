@@ -6,6 +6,13 @@ import { ContentError } from './corpus/content';
 import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
 import type { CorpusStore, SourceRecord } from './corpus/store';
+import { type Guide, type GuideAnswer } from './answer/guide';
+import type { Gateway } from './gateway/gateway';
+import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
+import { redact } from './guard/redact';
+import { DISCLAIMER } from './guard/texts';
+import { ConversationFull, ConversationNotFound, FeedbackExists, type GuideStore, MessageNotFound } from './store/guide-store';
+import type { Retrieval, Retriever } from './retrieval/retriever';
 
 /**
  * guide-ai's HTTP interface. Plain node:http, as the health bridge: a small surface to review.
@@ -13,6 +20,15 @@ import type { CorpusStore, SourceRecord } from './corpus/store';
  *   GET  /v1/admin/corpus/sources                     the corpus, for the admin console (P10-D7)
  *   POST /v1/admin/corpus/sources                     register a source (P10-API3)
  *   POST /v1/admin/corpus/sources/{id}:reindex        fetch, chunk and index it again (P10-API3)
+ *   POST /v1/admin/retrieval/search                   what retrieval finds for a question, for evaluators and editors
+ *                                                     (P10-D7; no model is called)
+ *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches and
+ *                                                     the usage of the last two days (P10-D3, P10-D7)
+ *   POST /v1/guide/conversations                      anonymous: a conversation and its secret (P10-API1)
+ *   POST /v1/guide/conversations/{id}/messages        a question; the answer, cited, or a refusal (P10-API1)
+ *   POST /v1/guide/feedback                           thumbs up or down on one answer (P10-API2, P10-F5)
+ * The /v1/guide routes are public in design, but not opened on the edge gateway without the founder (Q10-4); they take
+ * the conversation's secret as a bearer token, and are rate-limited per client and per conversation (P10-SEC3).
  * Admin routes: staff realm, the cell operator's tenant, role guide-editor. Errors are RFC 9457 problem details with a
  * fixed title; request input is never echoed. Logs carry the route, status and request id, never a body.
  */
@@ -22,6 +38,12 @@ const MAX_BODY = 4 * 1024;
 export interface Deps {
   store: CorpusStore;
   pipeline: CorpusPipeline;
+  retriever: Retriever;
+  gateway: Gateway;
+  guide: Guide;
+  guideStore: GuideStore;
+  /** Behind the edge gateway: the client's address is the last X-Forwarded-For entry. */
+  trustProxy?: boolean;
   verifier: StaffVerifier;
   operatorTenant: string;
   ready: () => Promise<boolean>;
@@ -66,10 +88,51 @@ export function view(s: SourceRecord): Record<string, unknown> {
   };
 }
 
+export function retrievalView(r: Retrieval): Record<string, unknown> {
+  return {
+    language: r.analysis.detected.language, language_confidence: r.analysis.detected.confidence, intents: r.analysis.intents,
+    terms: r.analysis.terms.map((t) => ({ term: t.term, weight: Math.round(t.weight * 1000) / 1000, via: t.via })),
+    mode: r.mode, corpus_version: r.corpusVersion, coverage: r.coverage, margin: r.margin, confidence: r.confidence,
+    procedures: r.procedures.map((p) => ({ code: p.code, source_id: p.sourceId, review_status: p.reviewStatus, title: p.title, score: p.score })),
+    passages: r.passages.map((p) => ({ chunk_id: p.chunkId, procedure_code: p.procedureCode, language: p.language, section: p.section,
+      position: p.position, text: p.text, source_urls: p.sourceUrls, score: p.score })),
+  };
+}
+
+/** What a person sees of an answer: never the store's record. */
+export function answerView(messageId: string, a: GuideAnswer): Record<string, unknown> {
+  return {
+    message_id: messageId, outcome: a.outcome, refusal: a.refusal, mode: a.mode, language: a.language, ui_language: a.ui_language,
+    text: a.text, citations: a.citations, procedure: a.procedure, suggestions: a.suggestions, walkthrough: a.walkthrough,
+    confidence: Math.round(a.confidence * 1000) / 1000, draft: a.draft, notices: a.notices, disclaimer: a.disclaimer,
+  };
+}
+
+const TOKEN = /^Bearer ([A-Za-z0-9_-]{43})$/;
+const FEEDBACK_REASONS = ['wrong', 'incomplete', 'unclear', 'not-cited', 'out-of-date', 'other'];
+
+class TooMany extends Error {
+  constructor(readonly retryAfter: number) { super('too many requests'); }
+}
+
 export function createGuideServer(d: Deps): Server {
   const log = d.log ?? ((l) => process.stdout.write(`${JSON.stringify(l)}\n`));
+  const clients = new ClientKey(d.trustProxy ?? false);
+  const limits = {
+    conversations: new Limiter(PUBLIC_LIMITS.conversationsPerClientPerHour, 3_600_000),
+    messages: new Limiter(PUBLIC_LIMITS.messagesPerClientPer10Minutes, 600_000),
+    perConversation: new Limiter(PUBLIC_LIMITS.messagesPerConversationPer10Minutes, 600_000),
+    feedback: new Limiter(PUBLIC_LIMITS.feedbackPerClientPer10Minutes, 600_000),
+  };
+  const limit = (l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait); };
+  const secret = (req: IncomingMessage) => {
+    const m = TOKEN.exec(req.headers.authorization ?? '');
+    if (!m?.[1]) throw new Problem(401, 'the conversation\'s token is required');
+    return m[1];
+  };
 
-  async function staff(req: IncomingMessage, role: string): Promise<Staff> {
+  async function staff(req: IncomingMessage, role: string | string[]): Promise<Staff> {
+    const roles = Array.isArray(role) ? role : [role];
     const h = req.headers.authorization ?? '';
     const m = /^Bearer ([A-Za-z0-9._~+/=-]{20,8192})$/.exec(h);
     if (!m?.[1]) throw new Problem(401, 'a staff access token is required');
@@ -80,7 +143,7 @@ export function createGuideServer(d: Deps): Server {
       if (e instanceof TokenError) throw new Problem(401, 'the access token is not valid');
       throw e;
     }
-    if (s.tenantId !== d.operatorTenant || !s.roles.includes(role)) throw new Problem(403, 'this needs the cell operator\'s guide role');
+    if (s.tenantId !== d.operatorTenant || !roles.some((r) => s.roles.includes(r))) throw new Problem(403, 'this needs the cell operator\'s guide role');
     return s;
   }
 
@@ -110,6 +173,70 @@ export function createGuideServer(d: Deps): Server {
       }
       throw new Problem(405, 'method not allowed');
     }
+    if (path === '/v1/admin/retrieval/search') {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.evaluator, ROLES.editor]);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'question') throw new Problem(400, 'the body is {question}');
+      if (typeof b.question !== 'string' || !b.question.trim() || b.question.length > 1000) throw new Problem(400, 'question is 1 to 1000 characters');
+      send(res, 200, retrievalView(await d.retriever.search(b.question)));
+      return 'retrieval-search';
+    }
+    if (path === '/v1/admin/gateway') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.evaluator, ROLES.editor]);
+      send(res, 200, { ...d.gateway.describe(), switches: await d.gateway.switches(d.operatorTenant), usage: d.gateway.usage() });
+      return 'gateway';
+    }
+    if (path === '/v1/guide/conversations') {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      limit(limits.conversations, clients.of(req));
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
+      const c = await d.guideStore.createConversation();
+      send(res, 201, { conversation_id: c.id, token: c.token, expires_at: c.expiresAt.toISOString(), disclaimer: DISCLAIMER });
+      return 'guide-conversation';
+    }
+    const msg = new RegExp(`^/v1/guide/conversations/${UUID}/messages$`).exec(path);
+    if (msg?.[1]) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const token = secret(req);
+      limit(limits.messages, clients.of(req));
+      const b = (await body(req)) as Record<string, unknown> | null;
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'text') throw new Problem(400, 'the body is {text}');
+      if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 1000) throw new Problem(400, 'text is 1 to 1000 characters');
+      const conv = await d.guideStore.open(msg[1], token);
+      limit(limits.perConversation, conv.id);
+      const a = await d.guide.ask(b.text);
+      const stored = await d.guideStore.addMessage(conv.id, a.record);
+      log({ level: 'info', msg: 'guide answer', outcome: a.outcome, refusal: a.refusal, mode: a.mode, language: a.language,
+        redacted: a.record.redacted, injection_suspected: a.record.injectionSuspected, gateway_refusal: a.record.gatewayRefusal,
+        check_failures: a.record.checkFailures, confidence: Math.round(a.confidence * 1000) / 1000 });
+      send(res, 200, answerView(stored.id, a));
+      return 'guide-message';
+    }
+    if (path === '/v1/guide/feedback') {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const token = secret(req);
+      limit(limits.feedback, clients.of(req));
+      const b = (await body(req)) as Record<string, unknown> | null;
+      const keys = b && typeof b === 'object' && !Array.isArray(b) ? Object.keys(b) : null;
+      if (!keys || !['conversation_id', 'message_id', 'rating'].every((k) => keys.includes(k)) || keys.some((k) => !['conversation_id', 'message_id', 'rating', 'reason', 'comment'].includes(k))) {
+        throw new Problem(400, 'the body is {conversation_id, message_id, rating, reason?, comment?}');
+      }
+      const f = b as Record<string, unknown>;
+      const uuid = new RegExp(`^${UUID}$`);
+      if (typeof f.conversation_id !== 'string' || !uuid.test(f.conversation_id) || typeof f.message_id !== 'string' || !uuid.test(f.message_id)) throw new Problem(400, 'conversation_id and message_id are ids');
+      if (f.rating !== 'up' && f.rating !== 'down') throw new Problem(400, 'rating is up or down');
+      if (f.reason !== undefined && (typeof f.reason !== 'string' || !FEEDBACK_REASONS.includes(f.reason))) throw new Problem(400, `reason is one of ${FEEDBACK_REASONS.join(', ')}`);
+      if (f.comment !== undefined && (typeof f.comment !== 'string' || !f.comment.trim() || f.comment.length > 500)) throw new Problem(400, 'comment is 1 to 500 characters');
+      const conv = await d.guideStore.open(f.conversation_id, token);
+      // A comment is a person's words too: redacted before it is stored (P10-SEC2).
+      const comment = typeof f.comment === 'string' ? redact(f.comment).text.slice(0, 600) : null;
+      const r = await d.guideStore.addFeedback(conv.id, f.message_id, { rating: f.rating, reason: (f.reason as string | undefined) ?? null, comment });
+      send(res, 201, { feedback_id: r.id });
+      return 'guide-feedback';
+    }
     const m = new RegExp(`^/v1/admin/corpus/sources/${UUID}:reindex$`).exec(path);
     if (m?.[1]) {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
@@ -133,6 +260,11 @@ export function createGuideServer(d: Deps): Server {
       .then((n) => { name = n; })
       .catch((e: unknown) => {
         if (e instanceof Problem) return problem(res, e.status, e.detail);
+        if (e instanceof TooMany) { res.setHeader('retry-after', String(e.retryAfter)); return problem(res, 429, 'too many requests: wait and try again'); }
+        if (e instanceof ConversationNotFound) return problem(res, 404, 'no such conversation');
+        if (e instanceof ConversationFull) return problem(res, 409, 'the conversation is full: start a new one');
+        if (e instanceof MessageNotFound) return problem(res, 404, 'no such answer in this conversation');
+        if (e instanceof FeedbackExists) return problem(res, 409, 'this answer already has feedback');
         if (e instanceof NotFound) return problem(res, 404, 'no such source');
         if (e instanceof DraftsRefused) return problem(res, 403, 'Phase 5 drafts are refused in this environment');
         if (e instanceof ContentError) return problem(res, 422, 'the source\'s content was refused');
