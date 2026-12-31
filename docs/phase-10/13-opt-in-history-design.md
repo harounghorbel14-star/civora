@@ -4,7 +4,7 @@
 |---|---|
 | Written | 31 December 2026 |
 | Status | Built and tested on synthetic people and questions and the 26 drafts: in guide-ai's tests on PostgreSQL, in the web app's tests, and through the citizen web app in Chromium against the real citizens realm (§8). **Deployed nowhere.** The `/v1/guide/*` routes, these included, are **not opened on the edge gateway** (Q10-4). How long the history is kept, what turning it off deletes, its limit and its wording are **PROPOSED** (P10-PV17). The lawful basis is counsel's (Q10-1). **Not reviewed. Not acceptance**: Phase 10 is NOT accepted, and 10a is NOT accepted ([01](01-registers-and-acceptance-record.md) §5) |
-| Specification | P10-D8: "10b opt-in history: `guide.conversation`, only for a signed-in person who opts in, retention-limited, deletable by that person". P10-DB6: "`guide.conversation` (10b, opt-in, retention-limited)". The roadmap's work package 10 ([00](00-phase-10-start-and-specification-audit.md) §5): "10b: opt-in history; explanation of notices with local redaction". This record is part a, the history. Part b, the notices (P10-D9), is not built |
+| Specification | P10-D8: "10b opt-in history: `guide.conversation`, only for a signed-in person who opts in, retention-limited, deletable by that person". P10-DB6: "`guide.conversation` (10b, opt-in, retention-limited)". The roadmap's work package 10 ([00](00-phase-10-start-and-specification-audit.md) §5): "10b: opt-in history; explanation of notices with local redaction". This record is part a, the history. Part b, the notices (P10-D9), is [14](14-notice-explanation-design.md) |
 
 ## 1. What part a builds
 
@@ -210,8 +210,8 @@ A cell that does not trust a citizens realm (no `OIDC_ISSUER_CITIZENS`) answers 
 
 ## 9. What is not done
 
-- **Part b, the notices** (P10-D9): a person explains a notice they received, with local redaction. Photos need an OCR
-  engine decision. Not built.
+- **Part b, the notices** (P10-D9): built after this record, in [14](14-notice-explanation-design.md). A kept notice is
+  a conversation of its own in the history, of kind `notice`. Photos need an OCR engine decision (Q10-10).
 - **No export.** The person can read and delete, but cannot download their history. A right of access through the
   core's export (Phase 4) does not include guide-ai's store. That is a question for counsel (Q10-1) and the founder.
 - **No continuation.** A kept conversation is read-only. Continuing one would mean handing its secret back to the

@@ -232,7 +232,7 @@ describe('abuse monitoring: names and labels from fixed lists only (P10-SEC4, S1
       ['POST', '/v1/admin/agents/guide:stop', 'agent-stop'], ['POST', '/v1/admin/agents/workspace-assistant:resume', 'agent-resume'],
       ['GET', '/v1/admin/eval/runs', 'eval-runs'], ['POST', '/v1/admin/eval/runs', 'eval-start'], ['GET', `/v1/admin/eval/runs/${U}`, 'eval-run'],
       ['POST', '/v1/guide/conversations', 'guide-conversation'], ['POST', `/v1/guide/conversations/${U}/messages`, 'guide-message'],
-      ['POST', '/v1/guide/feedback', 'guide-feedback'],
+      ['POST', '/v1/guide/feedback', 'guide-feedback'], ['POST', '/v1/guide/notices:explain', 'guide-notice'],
       ['GET', '/v1/guide/me', 'me'], ['POST', '/v1/guide/me/history:on', 'history-on'], ['POST', '/v1/guide/me/history:off', 'history-off'],
       ['GET', '/v1/guide/me/conversations', 'history-list'], ['GET', `/v1/guide/me/conversations/${U}`, 'history-read'],
       ['DELETE', `/v1/guide/me/conversations/${U}`, 'history-delete'], ['POST', '/v1/guide/me/history:maybe', 'unknown'],
@@ -245,10 +245,12 @@ describe('abuse monitoring: names and labels from fixed lists only (P10-SEC4, S1
     const m = new Metrics('t');
     m.request('/v1/guide/conversations/secret', 200);
     m.answer({ refusal: 'anything', redacted: { 'a person\'s name': 2, phone: 1 }, injectionSuspected: false, gatewayRefusal: 'made-up' });
+    m.notice({ refusal: 'anything', redacted: { 'a person\'s address': 1, address: 1 }, injectionSuspected: false, gatewayRefusal: 'made-up', kept: false });
     const text = m.render();
+    assert.ok(text.includes('civora_guide_notices_total{kept="no",result="answered"} 1') && text.includes('civora_guide_redactions_total{kind="address"} 1'));
     assert.ok(text.includes('civora_guide_http_requests_total{code="200",route="unknown"} 1'));
     assert.ok(text.includes('civora_guide_answers_total{result="answered"} 1'));
-    assert.ok(text.includes('civora_guide_redactions_total{kind="other"} 2') && text.includes('civora_guide_redactions_total{kind="phone"} 1'));
+    assert.ok(text.includes('civora_guide_redactions_total{kind="other"} 3') && text.includes('civora_guide_redactions_total{kind="phone"} 1'));
     assert.ok(!/secret|anything|made-up|person/.test(text));
   });
 });

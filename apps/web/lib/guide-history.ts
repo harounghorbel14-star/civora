@@ -12,9 +12,10 @@ const text = (v: unknown, max: number): string | null => (typeof v === 'string' 
 const CODE = /^TN-[A-Z]{3}-[0-9]{3}$/;
 
 export interface HistoryStatus { on: boolean; since: string | null; retentionDays: number }
-export interface HistoryItem { id: string; createdAt: string; expiresAt: string; messages: number; firstQuestion: string | null }
+/** kind: a conversation of questions, or a notice the person asked the Guide to keep with its explanation (P10-D9). */
+export interface HistoryItem { id: string; createdAt: string; expiresAt: string; messages: number; firstQuestion: string | null; kind: 'question' | 'notice' }
 export interface HistoryExchange {
-  id: string; position: number; question: string; answered: boolean; answer: string | null; procedures: string[]; draft: boolean; createdAt: string;
+  id: string; position: number; kind: 'question' | 'notice'; question: string; answered: boolean; answer: string | null; procedures: string[]; draft: boolean; createdAt: string;
 }
 
 /** GET /v1/guide/me: whether the history is on, since when, and how long it keeps a conversation. */
@@ -34,8 +35,10 @@ function itemOf(v: unknown): HistoryItem | null {
   const expiresAt = iso(x.expires_at);
   const messages = count(x.messages, 1000);
   const firstQuestion = x.first_question === null ? null : text(x.first_question, 200);
-  if (!createdAt || !expiresAt || messages === null || (x.first_question !== null && firstQuestion === null)) return null;
-  return { id: x.conversation_id, createdAt, expiresAt, messages, firstQuestion };
+  // guide-ai before work package 10b sent no kind: a conversation of questions.
+  const kind = x.kind === undefined || x.kind === 'question' ? 'question' : x.kind === 'notice' ? 'notice' : null;
+  if (!createdAt || !expiresAt || messages === null || kind === null || (x.first_question !== null && firstQuestion === null)) return null;
+  return { id: x.conversation_id, createdAt, expiresAt, messages, firstQuestion, kind };
 }
 
 /** GET /v1/guide/me/conversations: the person's conversations, newest first. */
@@ -56,14 +59,17 @@ export function historyConversationOf(body: unknown): { item: HistoryItem; excha
     const m = obj(v);
     if (!m || typeof m.message_id !== 'string' || !UUID.test(m.message_id)) return null;
     const position = count(m.position, 1000);
-    const question = text(m.question, 1200);
+    const kind = m.kind === undefined || m.kind === 'question' ? 'question' : m.kind === 'notice' ? 'notice' : null;
+    if (kind === null) return null;
+    // A kept notice is longer than a question: guide-ai's limits, 6,000 and 1,200 characters.
+    const question = text(m.question, kind === 'notice' ? 6000 : 1200);
     const createdAt = iso(m.created_at);
     const answered = m.outcome === 'answered';
     if (position === null || question === null || !createdAt || (!answered && m.outcome !== 'refused')) return null;
     const answer = m.answer === null ? null : text(m.answer, 20_000);
     if ((m.answer !== null && answer === null) || (answered && answer === null)) return null;
     if (!Array.isArray(m.procedures) || !m.procedures.every((p) => typeof p === 'string' && CODE.test(p)) || typeof m.draft !== 'boolean') return null;
-    exchanges.push({ id: m.message_id, position, question, answered, answer: answered ? answer : null, procedures: m.procedures as string[], draft: m.draft, createdAt });
+    exchanges.push({ id: m.message_id, position, kind, question, answered, answer: answered ? answer : null, procedures: m.procedures as string[], draft: m.draft, createdAt });
   }
   return { item, exchanges };
 }

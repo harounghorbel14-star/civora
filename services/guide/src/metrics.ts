@@ -14,15 +14,15 @@ import type { Refusal as GuideRefusal } from './store/guide-store';
 export const ROUTES = [
   'live', 'ready', 'corpus-list', 'corpus-register', 'corpus-reindex', 'corpus-withdraw', 'admin-me', 'feedback-queue', 'feedback-review',
   'retrieval-search', 'gateway', 'agent-stop', 'agent-resume', 'eval-runs', 'eval-start', 'eval-run', 'guide-conversation', 'guide-message',
-  'guide-feedback', 'me', 'history-on', 'history-off', 'history-list', 'history-read', 'history-delete', 'unknown',
+  'guide-feedback', 'guide-notice', 'me', 'history-on', 'history-off', 'history-list', 'history-read', 'history-delete', 'unknown',
 ] as const;
 /** The public routes' limits (guard/rate-limit.ts). */
-export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback', 'history'] as const;
+export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback', 'history', 'notices'] as const;
 export type LimitName = (typeof LIMITS)[number];
 /** What became of a question: answered, or the Guide's refusal (store/guide-store.ts). */
 export const RESULTS = ['answered', 'low-confidence', 'eligibility', 'legal-advice', 'medical', 'political', 'religious', 'no-content'] as const satisfies readonly ('answered' | GuideRefusal)[];
-/** The redactor's kinds (guard/redact.ts); a kind not listed is counted as `other`. */
-export const REDACTIONS = ['name', 'email', 'bank-account', 'card', 'tax-id', 'phone', 'passport', 'date-of-birth', 'national-id', 'number', 'other'] as const;
+/** The redactors' kinds (guard/redact.ts, guard/notice-redact.ts); a kind not listed is counted as `other`. */
+export const REDACTIONS = ['name', 'email', 'bank-account', 'card', 'tax-id', 'phone', 'passport', 'date-of-birth', 'national-id', 'number', 'address', 'reference', 'place-of-birth', 'other'] as const;
 /** The model gateway's refusals (gateway/types.ts). */
 export const GATEWAY_REFUSALS = ['disabled', 'forbidden-data', 'redaction-missing', 'no-route', 'runtime-unavailable', 'quota', 'busy', 'timeout', 'model-error'] as const satisfies readonly GatewayRefusal[];
 
@@ -43,11 +43,13 @@ export class Metrics {
     fam('civora_guide_rate_limited_total', 'counter', 'Public requests refused by a limit (P10-SEC3), by limit.', { limit: LIMITS });
     fam('civora_guide_answers_total', 'counter', 'Questions to the public Guide: answered, or the refusal given.', { result: RESULTS });
     fam('civora_guide_injection_suspected_total', 'counter', 'Questions that looked like instructions to the model (P10-SEC1): counted, never obeyed.');
-    fam('civora_guide_redactions_total', 'counter', 'Personal data removed from questions before any model or the store (P10-SEC2), by kind.', { kind: REDACTIONS });
+    fam('civora_guide_notices_total', 'counter', 'Notices explained by the public Guide (P10-D9): explained or the refusal given, and whether it was kept in a history.', { result: RESULTS, kept: ['yes', 'no'] });
+    fam('civora_guide_redactions_total', 'counter', 'Personal data removed from questions and notices before any model or the store (P10-SEC2, P10-D9), by kind.', { kind: REDACTIONS });
     fam('civora_guide_gateway_refusals_total', 'counter', 'Model calls of the public Guide refused by the gateway, by reason (the Guide then quotes).', { reason: GATEWAY_REFUSALS });
     this.set('civora_guide_build_info', { version }, 1);
     for (const limit of LIMITS) this.set('civora_guide_rate_limited_total', { limit }, 0);
     for (const result of RESULTS) this.set('civora_guide_answers_total', { result }, 0);
+    for (const result of RESULTS) for (const kept of ['yes', 'no']) this.set('civora_guide_notices_total', { result, kept }, 0);
     this.set('civora_guide_injection_suspected_total', {}, 0);
     for (const kind of REDACTIONS) this.set('civora_guide_redactions_total', { kind }, 0);
     for (const reason of GATEWAY_REFUSALS) this.set('civora_guide_gateway_refusals_total', { reason }, 0);
@@ -90,6 +92,16 @@ export class Metrics {
   /** One question of the public Guide, after its answer: no text, only what the line `guide answer` logs. */
   answer(a: { refusal: string | null; redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null }): void {
     this.inc('civora_guide_answers_total', { result: a.refusal && (RESULTS as readonly string[]).includes(a.refusal) ? a.refusal : 'answered' });
+    this.common(a);
+  }
+
+  /** One notice explained (work package 10b): no text, only what the line `guide notice` logs. */
+  notice(a: { refusal: string | null; redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null; kept: boolean }): void {
+    this.inc('civora_guide_notices_total', { result: a.refusal && (RESULTS as readonly string[]).includes(a.refusal) ? a.refusal : 'answered', kept: a.kept ? 'yes' : 'no' });
+    this.common(a);
+  }
+
+  private common(a: { redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null }): void {
     if (a.injectionSuspected) this.inc('civora_guide_injection_suspected_total');
     for (const [kind, n] of Object.entries(a.redacted)) {
       if (Number.isInteger(n) && n > 0) this.inc('civora_guide_redactions_total', { kind: (REDACTIONS as readonly string[]).includes(kind) ? kind : 'other' }, n);

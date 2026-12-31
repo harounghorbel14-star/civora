@@ -225,7 +225,7 @@ describe('retrieval on PostgreSQL (P10-D2)', { skip: !adminUrl && 'GUIDE_TEST_DA
     const ok = await get(t);
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.routes, []);
-    assert.deepEqual(ok.body.templates.map((x: { id: string; version: number; status: string }) => [x.id, x.version, x.status]), [['guide.answer', 1, 'proposed'], ['guide.answer', 2, 'proposed']]);
+    assert.deepEqual(ok.body.templates.map((x: { id: string; version: number; status: string }) => [x.id, x.version, x.status]), [['guide.answer', 1, 'proposed'], ['guide.answer', 2, 'proposed'], ['guide.notice', 1, 'proposed']]);
     assert.equal(ok.body.limits.concurrent, 2);
     assert.deepEqual(ok.body.switches.guide, { enabled: true, foreign_routes: false, stopped: false, runs: true });
     assert.deepEqual(ok.body.usage, []);

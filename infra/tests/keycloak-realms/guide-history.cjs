@@ -10,6 +10,9 @@
  *   Another citizen, with a history of their own, cannot open the first one's conversation ("not found").
  *   The first deletes that conversation; turning the history off is refused without the confirmation and done with it;
  *   the next conversation is not kept.
+ *   10b part b (P10-D9; doc phase-10/14): the second citizen keeps an explained notice (with the synthetic number in it)
+ *   in their history; it is listed as a notice and reads back without the number. With the history off, asking to keep
+ *   a notice keeps nothing, and the page says so.
  *   The browser never calls guide-ai and holds no token. axe-core (WCAG 2.2 A and AA) on the history's pages in ar, fr, en.
  * Writes GUIDE_HISTORY_OUT (JSON): the synthetic phone number and the citizens' Keycloak ids, for run.sh to check that
  * neither is in guide-ai's databases (a pairwise subject is not the core's) and that the number is in no log.
@@ -132,6 +135,23 @@ async function ask(who, question) {
   return waitFor(() => visible(page, '[data-testid=guide-exchange]'), 60000);
 }
 
+/** Has a pasted notice explained (10b part b), kept in the history if asked; true when the explanation is shown. */
+async function explain(who, text, keep) {
+  const { page } = who.x;
+  if (!(await open(who, `${WEB}/${who.lang}/guide/notice`, '[data-testid=gn-form]'))) return false;
+  await page.locator('[data-testid=gn-notice]').fill(text);
+  if (keep) await page.locator('[data-testid=gn-keep]').check();
+  await page.locator('[data-testid=gn-submit]').click();
+  return waitFor(() => visible(page, '[data-testid=gn-result]'), 60000);
+}
+
+/** A synthetic notice (made-up institution wording, name and file number), with the synthetic number in it. */
+const NOTICE = `الشركة الوطنية لاستغلال وتوزيع المياه
+عدد الملف: 2026/70011
+إلى السيد منير بن علي التجريبي المحترم
+الهاتف: ${PHONE}
+وبعد، نعلمكم أن مطلب الاشتراك في الماء الصالح للشرب الذي تقدمتم به غير مكتمل. يرجى الحضور بمقر الإقليم في أجل أقصاه 30 يوما مصحوبين بنسخة من بطاقة التعريف الوطنية.`;
+
 async function axe(page, label) {
   await page.addScriptTag({ content: AXE });
   const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
@@ -193,6 +213,22 @@ async function axe(page, label) {
       && await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 1);
     await open(b, `${WEB}/ar/guide/history/${(await bp.locator('[data-testid=gh-open]').first().getAttribute('href')).split('/').pop()}`, '[data-testid=gh-conversation]');
     await a11y.push(...await axe(bp, 'ar history conversation'));
+    check('[ar] signed in and connected, the notice page offers to keep the notice', await open(b, `${WEB}/ar/guide/notice`, '[data-testid=gn-form]')
+      && await visible(bp, '[data-testid=gn-keep]') && !(await visible(bp, '[data-testid=gn-sign-in]')));
+    await a11y.push(...await axe(bp, 'ar notice form signed in'));
+    check('[ar] a notice explained and kept: the page says so, and the number is not in the text the Guide read', await explain(b, NOTICE, true)
+      && await bp.locator('[data-testid=gn-result]').getAttribute('data-kept') === 'yes' && await visible(bp, '[data-testid=gn-kept]')
+      && !(await bp.locator('[data-testid=gn-read]').innerText()).includes(PHONE) && (await bp.locator('[data-testid=gn-read]').innerText()).includes('[phone]'));
+    await a11y.push(...await axe(bp, 'ar notice kept'));
+    await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]');
+    const kept = bp.locator('[data-testid=gh-item]', { has: bp.locator('[data-testid=gh-kind-notice]') });
+    check('[ar] the history lists it as a notice, beside the conversation', await bp.locator('[data-testid=gh-item]').count() === 2 && await kept.count() === 1);
+    await kept.locator('[data-testid=gh-open]').click();
+    check('[ar] the notice reads back without the number or the name, with its explanation; read-only',
+      await waitFor(() => visible(bp, '[data-testid=gh-conversation]'), 15000) && await bp.locator('[data-testid=gh-exchange]').count() === 1
+        && !/منير|70011/.test(await bp.locator('[data-testid=gh-question]').innerText()) && !(await bp.locator('[data-testid=gh-question]').innerText()).includes(PHONE)
+        && await visible(bp, '[data-testid=gh-answer], [data-testid=gh-refused]') && await bp.locator('textarea').count() === 0);
+    await a11y.push(...await axe(bp, 'ar history notice'));
 
     await open(a, `${WEB}/fr/guide/history/${conversation}`, '[data-testid=gh-conversation]');
     check('[fr] the first citizen deletes that conversation; it is gone', await send(ap, '[data-testid=gh-delete]') === 'guideHistoryDeleted' && await visible(ap, '[data-testid=gh-empty]'));
@@ -206,7 +242,10 @@ async function axe(page, label) {
     check('[fr] turned off with it: the history is deleted', await send(ap, '[data-testid=gh-turn-off]') === 'guideHistoryOff'
       && await ap.locator('[data-testid=gh-page]').getAttribute('data-history') === 'off');
     check('[fr] the next conversation is not kept', await ask(a, 'Comment renouveler un passeport ?') && !(await visible(ap, '[data-testid=guide-kept]')));
-    check('[ar] the other citizen\'s history is untouched', await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 1);
+    check('[fr] with the history off, asking to keep a notice keeps nothing, and the page says so', await explain(a, NOTICE, true)
+      && await ap.locator('[data-testid=gn-result]').getAttribute('data-kept') === 'no' && await visible(ap, '[data-testid=gn-history-off]'));
+    await a11y.push(...await axe(ap, 'fr notice not kept'));
+    check('[ar] the other citizen\'s history is untouched', await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 2);
 
     const people = [a, b];
     check('the browser never calls guide-ai', people.every((p) => p.guideCalls.length === 0), people.flatMap((p) => p.guideCalls).slice(0, 3).join(' '));

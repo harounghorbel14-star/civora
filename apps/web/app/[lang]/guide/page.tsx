@@ -29,6 +29,7 @@ export default async function GuidePage({ params }: { params: Promise<{ lang: st
       <p>{text['guide.intro']}</p>
       <p className="notice notice-info" data-testid="guide-disclaimer">{text['guide.disclaimer']}</p>
       <GuideChat lang={lang} text={text} reasons={[...FEEDBACK_REASONS]} />
+      <p><a href={`/${lang}/guide/notice`} data-testid="guide-notice-link">{catalogue['gn.link'] as string}</a></p>
       {history && (signedIn
         ? <p><a href={history} data-testid="guide-history-link">{catalogue['gh.manage'] as string}</a></p>
         : <p className="hint" data-testid="guide-history-sign-in">{catalogue['gh.signIn'] as string} <a href={loginUrl(history)}>{catalogue['gh.signInLink'] as string}</a></p>)}

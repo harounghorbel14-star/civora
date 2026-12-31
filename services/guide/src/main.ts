@@ -1,6 +1,7 @@
 import { loadCountryPack } from '@civora/country-packs';
 import { Pool } from 'pg';
 import { Guide } from './answer/guide';
+import { NoticeExplainer } from './answer/notice';
 import { EvalRunner } from './eval/runs';
 import { loadSets } from './eval/sets';
 import { StaffVerifier } from './auth/staff';
@@ -63,13 +64,16 @@ async function main(): Promise<void> {
   const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir, embedCorpus);
   const retriever = new Retriever(pool, cfg.environment);
   const guideStore = new GuideStore(storePool);
-  const guide = new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite });
+  const guideOptions = { retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite };
+  const guide = new Guide(guideOptions);
+  // 10b (P10-D9): pasted notices, redacted in the cell; nothing of them is stored unless a signed-in person keeps one.
+  const notices = new NoticeExplainer(guideOptions, guide);
   // The sets are read when a run starts, so a run always records the files it used.
   const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
   // Abuse monitoring (P10-SEC4): counters on a port of their own, read by Prometheus only (the chart's network policy).
   const metrics = new Metrics();
   const metricsServer = createMetricsServer(metrics);
-  const server = createGuideServer({ metrics,
+  const server = createGuideServer({ metrics, notices,
     store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, stops, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,

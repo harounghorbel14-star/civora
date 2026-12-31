@@ -73,6 +73,7 @@ export default async function GuideHistoryPage({ params, searchParams }: {
               <ul className="stack" data-testid="gh-list">
                 {items.map((c) => (
                   <li key={c.id} className="card" data-testid="gh-item">
+                    {c.kind === 'notice' && <p><span className="badge" data-testid="gh-kind-notice">{t.t('gh.notice')}</span></p>}
                     <p dir="auto"><a href={`/${lang}/guide/history/${c.id}`} data-testid="gh-open">{c.firstQuestion ?? t.t('gh.noQuestion')}</a></p>
                     <p className="hint">{t.t('gh.started', { date: dateOf(c.createdAt, lang, true) })} · {t.t('gh.messages', { n: c.messages })} · {t.t('gh.expires', { date: dateOf(c.expiresAt, lang) })}</p>
                     <form action={deleteGuideConversation}>

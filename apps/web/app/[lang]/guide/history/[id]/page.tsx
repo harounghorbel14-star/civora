@@ -32,8 +32,8 @@ export default async function GuideHistoryConversation({ params }: { params: Pro
       <ol className="stack" data-testid="gh-exchanges">
         {c.exchanges.map((e) => (
           <li key={e.id} className="card" data-testid="gh-exchange">
-            <p><strong>{t.t('gh.you')}</strong></p>
-            <p dir="auto" data-testid="gh-question">{e.question}</p>
+            <p><strong>{e.kind === 'notice' ? t.t('gh.notice') : t.t('gh.you')}</strong></p>
+            <p dir="auto" style={e.kind === 'notice' ? { whiteSpace: 'pre-wrap' } : undefined} data-testid="gh-question">{e.question}</p>
             <p><strong>{t.t('gh.answer')}</strong></p>
             {e.answered
               ? <p dir="auto" style={{ whiteSpace: 'pre-wrap' }} data-testid="gh-answer">{e.answer}</p>

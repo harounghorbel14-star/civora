@@ -10,7 +10,7 @@ import { config, correlationId, store } from './context';
  * token, or when guide-ai refuses it, the answer is 401 and the page offers to connect the Guide; 503 when guide-ai
  * cannot be reached.
  */
-export async function guideHistory<T = unknown>(session: Session, path: string, init: { method?: string; body?: unknown } = {}): Promise<GuideAdminResult<T>> {
+export async function guideHistory<T = unknown>(session: Session, path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<GuideAdminResult<T>> {
   try {
     return await guideHistoryCall<T>(config(), store(), session, path, {
       ...init, correlationId: await correlationId(), client: clientAddress((await headers()).get('x-forwarded-for')),

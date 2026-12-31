@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 /** How long a conversation, its messages and their feedback are kept (PROPOSED P10-PV3; DI-38; counsel, Q10-1). */
 export const RETENTION_DAYS = 30;
@@ -41,6 +41,8 @@ export interface HistoryItem {
   expiresAt: Date;
   messages: number;
   firstQuestion: string | null;
+  /** What the conversation starts with: a question, or a notice the person asked to keep (P10-D9). */
+  kind: 'question' | 'notice';
 }
 
 /** One exchange of a conversation in a person's history: as stored (the question redacted). */
@@ -48,6 +50,7 @@ export interface HistoryMessage {
   id: string;
   position: number;
   question: string;
+  kind: 'question' | 'notice';
   outcome: 'answered' | 'refused';
   refusal: string | null;
   answer: string | null;
@@ -185,14 +188,15 @@ export class GuideStore {
 
   /** This person's conversations, newest first, that have not expired. Only theirs: every query filters on the owner. */
   async history(subject: string, limit = 50): Promise<HistoryItem[]> {
-    const r = await this.pool.query<{ id: string; created_at: Date; expires_at: Date; messages: number; first: string | null }>(
-      `SELECT c.id, c.created_at, c.expires_at, c.messages,
-              (SELECT left(m.question, 160) FROM guide_store.message m WHERE m.conversation_id = c.id ORDER BY m.position LIMIT 1) AS first
+    const r = await this.pool.query<{ id: string; created_at: Date; expires_at: Date; messages: number; first: string | null; kind: 'question' | 'notice' | null }>(
+      `SELECT c.id, c.created_at, c.expires_at, c.messages, f.first, f.kind
          FROM guide_store.conversation c
+         LEFT JOIN LATERAL (SELECT left(m.question, 160) AS first, m.kind FROM guide_store.message m
+                             WHERE m.conversation_id = c.id ORDER BY m.position LIMIT 1) f ON true
         WHERE c.owner = $1 AND c.expires_at > $2
         ORDER BY c.created_at DESC, c.id LIMIT $3`, [subject, this.now(), limit],
     );
-    return r.rows.map((x) => ({ id: x.id, createdAt: x.created_at, expiresAt: x.expires_at, messages: x.messages, firstQuestion: x.first }));
+    return r.rows.map((x) => ({ id: x.id, createdAt: x.created_at, expiresAt: x.expires_at, messages: x.messages, firstQuestion: x.first, kind: x.kind ?? 'question' }));
   }
 
   /** One of this person's conversations, its exchanges in order; ConversationNotFound if it is not theirs (or has expired). */
@@ -202,14 +206,15 @@ export class GuideStore {
     );
     const row = c.rows[0];
     if (!row) throw new ConversationNotFound('no such conversation in this history');
-    const m = await this.pool.query<{ id: string; position: number; question: string; outcome: 'answered' | 'refused'; refusal: string | null; answer: string | null;
-      procedures: string[]; citations: unknown[]; draft: boolean; created_at: Date }>(
-      `SELECT id, position, question, outcome, refusal, answer, procedures, citations, draft, created_at
+    const m = await this.pool.query<{ id: string; position: number; question: string; kind: 'question' | 'notice'; outcome: 'answered' | 'refused'; refusal: string | null;
+      answer: string | null; procedures: string[]; citations: unknown[]; draft: boolean; created_at: Date }>(
+      `SELECT id, position, question, kind, outcome, refusal, answer, procedures, citations, draft, created_at
          FROM guide_store.message WHERE conversation_id = $1 ORDER BY position`, [id],
     );
-    const messages = m.rows.map((x) => ({ id: x.id, position: x.position, question: x.question, outcome: x.outcome, refusal: x.refusal, answer: x.answer,
+    const messages = m.rows.map((x) => ({ id: x.id, position: x.position, question: x.question, kind: x.kind, outcome: x.outcome, refusal: x.refusal, answer: x.answer,
       procedures: x.procedures, citations: x.citations, draft: x.draft, createdAt: x.created_at }));
-    return { item: { id, createdAt: row.created_at, expiresAt: row.expires_at, messages: row.messages, firstQuestion: messages[0] ? Array.from(messages[0].question).slice(0, 160).join('') : null }, messages };
+    return { item: { id, createdAt: row.created_at, expiresAt: row.expires_at, messages: row.messages,
+      firstQuestion: messages[0] ? Array.from(messages[0].question).slice(0, 160).join('') : null, kind: messages[0]?.kind ?? 'question' }, messages };
   }
 
   /** Deletes one of this person's conversations, with its messages and feedback. False if it is not theirs. */
@@ -229,6 +234,55 @@ export class GuideStore {
     return { id, messages: row.messages };
   }
 
+  /**
+   * Keeps an explained notice in this person's history (P10-D9, work package 10b): a new conversation they own, holding
+   * the notice after the notice redactor and its explanation as one message. Null if they do not have the history on:
+   * then nothing is written. The database refuses a notice in a conversation nobody owns (migration 1768089600000).
+   */
+  async keepNotice(subject: string, m: StoredMessage): Promise<{ conversationId: string; messageId: string } | null> {
+    const id = randomUUID();
+    const messageId = randomUUID();
+    const now = this.now();
+    const expiresAt = new Date(now.getTime() + HISTORY_DAYS * 86_400_000);
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // No secret is handed out: nobody adds a message to it or rates it; the person reads and deletes it with their token.
+      const c = await client.query(
+        `WITH p AS (
+           UPDATE guide_store.person SET expires_at = greatest(expires_at, $5) WHERE subject = $6 AND expires_at > $3 RETURNING subject
+         )
+         INSERT INTO guide_store.conversation (id, token_hash, channel, created_at, expires_at, owner, messages)
+         SELECT $1, $2, 'web', $3, $4, subject, 1 FROM p`,
+        [id, sha256(randomBytes(32).toString('base64url')), now, expiresAt, expiresAt, subject],
+      );
+      if (c.rowCount !== 1) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      await this.insertMessage(client, messageId, id, 0, m, 'notice', now, expiresAt);
+      await client.query('COMMIT');
+      return { conversationId: id, messageId };
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async insertMessage(client: PoolClient, id: string, conversationId: string, position: number, m: StoredMessage, kind: 'question' | 'notice', now: Date, expiresAt: Date): Promise<void> {
+    await client.query(
+      `INSERT INTO guide_store.message (id, conversation_id, position, question, redacted, language, outcome, refusal, mode, answer,
+         procedures, citations, confidence, draft, corpus_version, model_sha256, template, template_digest, gateway_refusal,
+         check_failures, created_at, expires_at, kind)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+      [id, conversationId, position, m.question, JSON.stringify(m.redacted), m.language, m.outcome, m.refusal, m.mode, m.answer,
+        m.procedures, JSON.stringify(m.citations), m.confidence, m.draft, m.corpusVersion, m.modelSha256, m.template, m.templateDigest,
+        m.gatewayRefusal, JSON.stringify(m.checkFailures), now, expiresAt, kind],
+    );
+  }
+
   /** Records one exchange. The position is taken under a row lock, so two messages at once keep their order. */
   async addMessage(conversationId: string, m: StoredMessage): Promise<{ id: string; position: number }> {
     const client = await this.pool.connect();
@@ -241,16 +295,7 @@ export class GuideStore {
       if (!conv) throw new ConversationNotFound('no such conversation');
       if (conv.messages >= this.maxMessages) throw new ConversationFull('the conversation is full');
       const id = randomUUID();
-      const now = this.now();
-      await client.query(
-        `INSERT INTO guide_store.message (id, conversation_id, position, question, redacted, language, outcome, refusal, mode, answer,
-           procedures, citations, confidence, draft, corpus_version, model_sha256, template, template_digest, gateway_refusal,
-           check_failures, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
-        [id, conversationId, conv.messages, m.question, JSON.stringify(m.redacted), m.language, m.outcome, m.refusal, m.mode, m.answer,
-          m.procedures, JSON.stringify(m.citations), m.confidence, m.draft, m.corpusVersion, m.modelSha256, m.template, m.templateDigest,
-          m.gatewayRefusal, JSON.stringify(m.checkFailures), now, conv.expires_at],
-      );
+      await this.insertMessage(client, id, conversationId, conv.messages, m, 'question', this.now(), conv.expires_at);
       await client.query('UPDATE guide_store.conversation SET messages = messages + 1 WHERE id = $1', [conversationId]);
       await client.query('COMMIT');
       return { id, position: conv.messages };
