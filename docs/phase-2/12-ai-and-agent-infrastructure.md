@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Decisions | ADR-010 (RAG-only assistant with citation enforcement; model gateway with location policy) and ADR-026 (agent runtime: tools, permissions, human approval, evaluation) |
-| Hard constraints | **No AI components before Phase 10** (Phase 1 §18.3). D10: in-country models for any personal data; foreign API models only for public content with no personal data, and only with the client's approval. P1-D14 (Workspace AI inside Phase 10) is **pending** |
+| Hard constraints | **No AI components before Phase 10** (Phase 1 §18.3). D10: in-country models for any personal data; foreign API models only for public content with no personal data, and only with the client's approval. P1-D14 (Workspace AI inside Phase 10) was **pending**; decided on 30 Dec 2026: included (P10-DEC3, [Phase 10 record 00](../phase-10/00-phase-10-start-and-specification-audit.md)) |
 | Built in Phase 2 | **Nothing executable.** `services/guide` is an empty placeholder. This document fixes the boundaries now, so earlier phases do not block or contradict them |
 | Division | E — AI (incubate) |
 
