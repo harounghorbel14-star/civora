@@ -47,6 +47,12 @@
     "meta.locales.english": true,
     "platform.synthetic-banner": true,
     "workspace.customer-status-page": false,
-    "integrations.production-adapters": false
+    "integrations.production-adapters": false,
+    "ai.guide.enabled": true,
+    "ai.guide.foreign-routes": false,
+    "ai.workspace-assistant.enabled": false
+  },
+  "ai": {
+    "routes": []
   }
 }

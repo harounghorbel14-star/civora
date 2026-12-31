@@ -214,6 +214,40 @@ jobs:
       - working-directory: spikes/policy-engine
         run: npm ci --ignore-scripts && ./build-opa-wasm.sh && node run.mjs --iterations 2000
 
+  guide:
+    # Phase 10: guide-ai's corpus on PostgreSQL 16 with pgvector 0.8.7 (image pinned by digest): its migration and
+    # constraints, its account's grants, the 26 Phase 5 drafts indexed (test environment only, P10-DEC2), the admin
+    # routes, and the normalisation compared with the directory's own SQL function. Work package 5: the guide store in
+    # a database of its own on the same server (its migration, account and retention) and the public Guide routes with
+    # the scripted test model. The main job runs the guide's unit tests; its PostgreSQL has no pgvector
+    # (docs/phase-10/02 §7).
+    name: guide-ai corpus (PostgreSQL 16 + pgvector)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: civora_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: civora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U civora_test" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..."
+      - run: pnpm --filter "@civora/guide..." run build
+      - name: guide-ai tests (unit and PostgreSQL)
+        env:
+          GUIDE_TEST_DATABASE_URL: postgres://civora_test:ci-only-not-a-secret@localhost:5432/civora_test
+          CIVORA_GUIDE_DB_TESTS: required
+        run: pnpm --filter @civora/guide run test
+
   health-cluster:
     # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
     # record source, the bridge), then its checks: Medplum provisioning with P7-C1/C2/C4 proved on the running server, the
