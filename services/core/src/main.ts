@@ -4,6 +4,9 @@ import { startTracing } from './tracing/tracing';
 const tracing = startTracing();
 
 async function bootstrap(): Promise<void> {
+  // Before any module is created: several read CIVORA_ENV with dev as their fallback (config/environment.ts).
+  const { civoraEnvironment } = await import('./config/environment');
+  civoraEnvironment(process.env);
   const { createApp } = await import('./app.factory');
   const { APP_CONFIG } = await import('./config/app-config');
   const app = await createApp();

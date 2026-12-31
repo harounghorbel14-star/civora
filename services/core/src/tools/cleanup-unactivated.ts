@@ -4,11 +4,12 @@
  * Environment: the realms' provisioner settings (as for the core), CLEANUP_CITIZENS_MINUTES (default 1440),
  * CLEANUP_STAFF_MINUTES (default 10080, beyond the longest invitation). Prints one JSON line per realm.
  */
+import { civoraEnvironment, isDevOrTest } from '../config/environment';
 import { cleanupUnactivatedAccounts } from '../modules/identity-access/public-api';
 
 export function minutesFrom(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const v = Number(env[name] ?? fallback);
-  const min = ['dev', 'test'].includes(env.CIVORA_ENV ?? 'dev') ? 0 : 60;
+  const min = isDevOrTest(civoraEnvironment(env)) ? 0 : 60;
   if (!Number.isInteger(v) || v < min || v > 525_600) throw new Error(`${name} must be ${min}..525600 minutes`);
   return v;
 }

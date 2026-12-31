@@ -24,7 +24,8 @@ RUN --mount=type=secret,id=proxy_ca,required=false \
  && find /out/node_modules/.pnpm -type d \( -name test -o -name tests -o -name __tests__ \) -prune -exec rm -rf {} +
 
 FROM node:26-alpine AS runtime
-ENV NODE_ENV=production CIVORA_ENV=dev PORT=3000
+# No CIVORA_ENV here: the dev cell, CI and the chart set it; an image started without it refuses to start (P9-RW2).
+ENV NODE_ENV=production PORT=3000
 # The runtime needs only `node`: remove the package managers bundled in the base image (they carry their
 # own dependency tree and CVEs, and nothing installs packages at runtime).
 # The base image's Alpine packages are brought up to the latest fixes of its release: an image tag can lag behind

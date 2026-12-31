@@ -46,5 +46,7 @@ describe('cleanup of accounts never activated (R-P3-8)', () => {
     assert.equal(minutesFrom({ CIVORA_ENV: 'prod' }, 'X', 1440), 1440);
     assert.throws(() => minutesFrom({ CIVORA_ENV: 'prod', X: '5' }, 'X', 1440), /60\.\.525600/);
     assert.equal(minutesFrom({ CIVORA_ENV: 'test', X: '0' }, 'X', 1440), 0);
+    // No default environment (P9-RW2): the tool refuses rather than take dev's 0-minute minimum.
+    assert.throws(() => minutesFrom({ X: '0' }, 'X', 1440), /CIVORA_ENV is not set/);
   });
 });
