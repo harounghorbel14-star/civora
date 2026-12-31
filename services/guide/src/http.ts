@@ -7,6 +7,7 @@ import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
 import type { CorpusStore, SourceRecord } from './corpus/store';
 import { type Guide, type GuideAnswer } from './answer/guide';
+import { EvalRunning, type EvalRunner, parseRunRequest } from './eval/runs';
 import type { Gateway } from './gateway/gateway';
 import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
@@ -24,6 +25,9 @@ import type { Retrieval, Retriever } from './retrieval/retriever';
  *                                                     (P10-D7; no model is called)
  *   GET  /v1/admin/gateway                            the model routes, templates, limits, the operator's switches and
  *                                                     the usage of the last two days (P10-D3, P10-D7)
+ *   GET  /v1/admin/eval/runs                          evaluation runs, latest first (P10-API4)
+ *   POST /v1/admin/eval/runs                          start one: {sets?, languages?}; one at a time; evaluators only
+ *   GET  /v1/admin/eval/runs/{id}[?results=failed|all] one run, with its results
  *   POST /v1/guide/conversations                      anonymous: a conversation and its secret (P10-API1)
  *   POST /v1/guide/conversations/{id}/messages        a question; the answer, cited, or a refusal (P10-API1)
  *   POST /v1/guide/feedback                           thumbs up or down on one answer (P10-API2, P10-F5)
@@ -42,6 +46,7 @@ export interface Deps {
   gateway: Gateway;
   guide: Guide;
   guideStore: GuideStore;
+  evals: EvalRunner;
   /** Behind the edge gateway: the client's address is the last X-Forwarded-For entry. */
   trustProxy?: boolean;
   verifier: StaffVerifier;
@@ -188,6 +193,37 @@ export function createGuideServer(d: Deps): Server {
       send(res, 200, { ...d.gateway.describe(), switches: await d.gateway.switches(d.operatorTenant), usage: d.gateway.usage() });
       return 'gateway';
     }
+    if (path === '/v1/admin/eval/runs') {
+      if (method === 'GET') {
+        await staff(req, [ROLES.evaluator, ROLES.editor]);
+        send(res, 200, { runs: await d.evals.list() });
+        return 'eval-runs';
+      }
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const s = await staff(req, ROLES.evaluator);
+      let request;
+      try {
+        request = parseRunRequest(await body(req));
+      } catch (e) {
+        if (e instanceof Problem) throw e;
+        throw new Problem(400, e instanceof Error ? e.message : 'bad request');
+      }
+      const run = await d.evals.start(s.subject, request);
+      void run.done;
+      send(res, 202, { run_id: run.id, status: 'running', total: run.total });
+      return 'eval-start';
+    }
+    const evalRun = new RegExp(`^/v1/admin/eval/runs/${UUID}$`).exec(path);
+    if (evalRun?.[1]) {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      await staff(req, [ROLES.evaluator, ROLES.editor]);
+      const run = await d.evals.get(evalRun[1]);
+      if (!run) throw new Problem(404, 'no such evaluation run');
+      const which = new URL(req.url ?? '/', 'http://guide').searchParams.get('results');
+      if (which !== null && which !== 'failed' && which !== 'all') throw new Problem(400, 'results is failed or all');
+      send(res, 200, which ? { ...run, results: await d.evals.results(run.id, which) } : run);
+      return 'eval-run';
+    }
     if (path === '/v1/guide/conversations') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
       limit(limits.conversations, clients.of(req));
@@ -265,6 +301,7 @@ export function createGuideServer(d: Deps): Server {
         if (e instanceof ConversationFull) return problem(res, 409, 'the conversation is full: start a new one');
         if (e instanceof MessageNotFound) return problem(res, 404, 'no such answer in this conversation');
         if (e instanceof FeedbackExists) return problem(res, 409, 'this answer already has feedback');
+        if (e instanceof EvalRunning) return problem(res, 409, 'an evaluation is already running');
         if (e instanceof NotFound) return problem(res, 404, 'no such source');
         if (e instanceof DraftsRefused) return problem(res, 403, 'Phase 5 drafts are refused in this environment');
         if (e instanceof ContentError) return problem(res, 422, 'the source\'s content was refused');

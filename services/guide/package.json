@@ -2,6 +2,7 @@
   "name": "@civora/guide",
   "version": "0.1.0",
   "private": true,
+  "engines": { "node": ">=22.12.0" },
   "license": "UNLICENSED",
   "description": "guide-ai (Phase 10): CIVORA Guide, an assistant that answers only from official, cited passages and never decides. A separate deployable (ADR-010, ADR-026); reads only pg-public for its corpus.",
   "main": "dist/src/main.js",
@@ -17,6 +18,7 @@
     "@civora/country-packs": "workspace:*",
     "@civora/feature-flags": "workspace:*",
     "jose": "6.2.15",
+    "node-llama-cpp": "3.22.5",
     "node-pg-migrate": "8.0.4",
     "pg": "8.23.1"
   },
@@ -31,6 +33,7 @@
     "!dist/**/*.map",
     "migrations-public",
     "migrations-store",
-    "templates"
+    "templates",
+    "eval"
   ]
 }

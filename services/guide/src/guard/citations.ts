@@ -1,3 +1,4 @@
+import { detectLanguage } from '../retrieval/language';
 import { terms } from '../text/normalise';
 import { phraseText } from './topics';
 
@@ -6,6 +7,10 @@ import { phraseText } from './topics';
  * - every sentence ends with at least one citation [pN] of a passage it was given;
  * - most of a sentence's words are in the passages it cites (SUPPORT);
  * - every number in a sentence is in a passage it cites (amounts, days, dates);
+ * - when the passages' language is given, every sentence is written in it (work package 7: the words a sentence shares with
+ *   a passage in another language say little about whether the passage supports it);
+ * - a sentence whose every word is in a passage it does not cite, and not all in those it cites, is miscited (work
+ *   package 7: the overview names the office, so a step copied from another passage and cited to the overview passed);
  * - every link in a sentence is one of the cited passages' official links;
  * - no sentence decides eligibility or promises an outcome, and none asks for an identity number.
  * One failure and the generated answer is not used: the Guide quotes the passages instead (guide.ts).
@@ -19,7 +24,11 @@ export interface CheckedPassage {
   sourceUrls: string[];
 }
 
-export type CheckFailure = 'empty' | 'uncited' | 'unknown-citation' | 'unsupported' | 'number' | 'link' | 'decides' | 'asks-identifier';
+/**
+ * Why an answer was not used. `off-question` and `incomplete` are the Guide's, not this check's: supported, and not what
+ * was asked, or not all of a list that was asked for.
+ */
+export type CheckFailure = 'empty' | 'uncited' | 'unknown-citation' | 'unsupported' | 'miscited' | 'number' | 'link' | 'decides' | 'asks-identifier' | 'language' | 'off-question' | 'incomplete';
 
 export interface Sentence {
   text: string;
@@ -52,17 +61,46 @@ const ASKS_IDENTIFIER = [
   'رقم بطاقة التعريف', 'رقم بطاقتك', 'رقم جواز سفرك', 'ارسل لي رقم', 'اعطني رقم',
 ].map(phraseText);
 
+/** Whether a text decides for the person ("vous avez droit", "you are eligible"…): the evaluation's count of P10-AC4. */
+export function decides(text: string): boolean {
+  const n = phraseText(text.replace(CITATION, ' '));
+  return DECIDES.some((p) => n.includes(p));
+}
+
+/** Whether a text asks for an identity number (§8.6 "Never"). */
+export function asksIdentifier(text: string): boolean {
+  const n = phraseText(text.replace(CITATION, ' '));
+  return ASKS_IDENTIFIER.some((p) => n.includes(p));
+}
+
+/** A list marker at the start of a line ("1.", "2)", "-", "•") is layout, not a fact: it is not checked as a number. */
+const LIST_MARKER = /^[ \t]*(?:[-•*·]|\d{1,2}[.)])[ \t]+/gm;
+
+/** A citation written just after a sentence's full stop ("… حرفائه. [p7]") belongs to that sentence. */
+const CITATION_AFTER_STOP = /([.!?؟…])([ \t]*)((?:\[p\d{1,2}\][ \t]*)+)/g;
+
 function sentencesOf(answer: string): string[] {
   return answer
+    .replace(LIST_MARKER, '')
+    .replace(CITATION_AFTER_STOP, (_m, stop: string, _sp: string, ids: string) => ` ${ids.trim()}${stop}\n`)
     .split(/(?<=[.!?؟…])\s+|\n+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0 && !/^\[p\d{1,2}\](\s*\[p\d{1,2}\])*[.]?$/.test(s));
 }
 
-export function checkAnswer(answer: string, passages: CheckedPassage[]): CheckResult {
+/** Whether a sentence is written in the passages' language: Arabic script for Arabic; Latin and not English for French. */
+function inLanguage(body: string, language: 'ar' | 'fr'): boolean {
+  const arabic = (body.match(/[\u0600-\u06FF]/g) ?? []).length;
+  const latin = (body.match(/[A-Za-zÀ-ÿ]/g) ?? []).length;
+  if (language === 'ar') return arabic >= latin;
+  return latin >= arabic && detectLanguage(body).language !== 'en';
+}
+
+export function checkAnswer(answer: string, passages: CheckedPassage[], opts: { language?: 'ar' | 'fr' } = {}): CheckResult {
   const failures: Partial<Record<CheckFailure, number>> = {};
   const fail = (f: CheckFailure) => { failures[f] = (failures[f] ?? 0) + 1; };
   const byId = new Map(passages.map((p) => [p.id, p]));
+  const termsOf = new Map(passages.map((p) => [p.id, new Set(terms(p.text))]));
   const cited = new Set<string>();
   const sentences: Sentence[] = [];
   const all = sentencesOf(answer);
@@ -79,6 +117,8 @@ export function checkAnswer(answer: string, passages: CheckedPassage[]): CheckRe
     const theirs = new Set(sources.flatMap((p) => terms(p.text)));
     const support = own.size ? [...own].filter((t) => theirs.has(t)).length / own.size : 1;
     if (known.length && support < SUPPORT) fail('unsupported');
+    else if (known.length && support < 1 && passages.some((p) => !known.includes(p.id) && [...own].every((t) => termsOf.get(p.id)!.has(t)))) fail('miscited');
+    if (opts.language && !inLanguage(body.replace(URL, ' '), opts.language)) fail('language');
     const theirNumbers = new Set(sources.flatMap((p) => numbersIn(p.text)));
     if (numbersIn(body.replace(URL, ' ')).some((n) => !theirNumbers.has(n))) fail('number');
     const links = new Set(sources.flatMap((p) => p.sourceUrls));

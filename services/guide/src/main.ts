@@ -1,6 +1,8 @@
 import { loadCountryPack } from '@civora/country-packs';
 import { Pool } from 'pg';
 import { Guide } from './answer/guide';
+import { EvalRunner } from './eval/runs';
+import { loadSets } from './eval/sets';
 import { StaffVerifier } from './auth/staff';
 import { HttpCatalogue } from './corpus/catalogue-client';
 import { CorpusPipeline } from './corpus/pipeline';
@@ -8,8 +10,10 @@ import { CorpusStore } from './corpus/store';
 import { loadConfig } from './config';
 import { AgentFlags } from './gateway/flags';
 import { Gateway } from './gateway/gateway';
+import { LIMITS } from './gateway/quota';
 import { RequestLog } from './gateway/request-log';
 import { TemplateStore } from './gateway/templates';
+import type { ModelAdapter } from './gateway/types';
 import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 import { GuideStore } from './store/guide-store';
@@ -21,10 +25,18 @@ async function main(): Promise<void> {
   try {
     cfg = loadConfig(process.env);
     const loaded = cfg.countryPacksDir ? loadCountryPack(cfg.countryPack, cfg.countryPacksDir) : loadCountryPack(cfg.countryPack);
-    // No runtime is installed yet: the llama.cpp adapter comes with the pinned model files (work package 7). Until then
-    // every model call is refused as runtime-unavailable, and retrieval runs on BM25 alone.
+    const routes = loaded.pack.ai?.routes ?? [];
+    // The pack's models, each checked against its SHA-256 before it loads (work package 7). Without a models directory
+    // every model call is refused as runtime-unavailable: retrieval runs on BM25 alone and answers are quoted.
+    let adapters = new Map<string, ModelAdapter>();
+    if (cfg.modelsDir) {
+      const { loadLlama } = await import('./gateway/llama.mjs');
+      const runtime = await loadLlama(routes, cfg.modelsDir, LIMITS.concurrent);
+      adapters = runtime.adapters;
+      for (const l of runtime.loaded) process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'model loaded', ...l })}\n`);
+    }
     gateway = new Gateway({
-      routes: loaded.pack.ai?.routes ?? [], adapters: new Map(), templates: new TemplateStore(), log: new RequestLog(),
+      routes, adapters, templates: new TemplateStore(), log: new RequestLog(),
       flags: await AgentFlags.create(loaded.pack, AgentFlags.readOverrides(cfg.flagOverridesFile)),
     });
   } catch (e) {
@@ -43,9 +55,11 @@ async function main(): Promise<void> {
   const pipeline = new CorpusPipeline(store, cfg.environment, cfg.catalogueUrl ? new HttpCatalogue(cfg.catalogueUrl) : null, cfg.draftsDir, embedCorpus);
   const retriever = new Retriever(pool, cfg.environment);
   const guideStore = new GuideStore(storePool);
+  const guide = new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite });
+  // The sets are read when a run starts, so a run always records the files it used.
+  const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
   const server = createGuideServer({
-    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy,
-    guide: new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite }),
+    store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     // Ready when both databases answer and both schemas are migrated (a query on a missing table throws).
     ready: async () => {

@@ -1,3 +1,4 @@
+import type { Embedder } from './pipeline';
 import type { Pool, PoolClient } from 'pg';
 import type { Chunk } from './chunker';
 import { ANALYSER, termFrequencies } from '../text/normalise';
@@ -68,7 +69,7 @@ export class CorpusStore {
    * (same checksum, already indexed) changes nothing and keeps the corpus version. Returns the source and whether the
    * corpus changed.
    */
-  async upsert(s: NewSource, chunks: Chunk[], embed?: (texts: string[]) => Promise<{ model: string; checksum: string; vectors: number[][] }>): Promise<{ id: string; changed: boolean }> {
+  async upsert(s: NewSource, chunks: Chunk[], embed?: Embedder): Promise<{ id: string; changed: boolean }> {
     const p = s.content;
     const draft = s.kind === 'curation-draft';
     const client = await this.pool.connect();
@@ -76,7 +77,13 @@ export class CorpusStore {
       await client.query('BEGIN');
       const existing = (await client.query('SELECT id, checksum, indexed_at, analyser FROM guide.source WHERE kind = $1 AND procedure_code = $2 FOR UPDATE', [s.kind, p.code])).rows[0] as
         { id: string; checksum: string; indexed_at: Date | null; analyser: string } | undefined;
-      if (existing && existing.checksum === s.checksum && existing.indexed_at && existing.analyser === ANALYSER) {
+      // Unchanged content is not indexed again, unless some passage lacks a vector from the embedding model in use
+      // (work package 7: the model came after the content, or the model changed).
+      const model = embed?.current?.();
+      const vectorsMissing = existing && model ? Number((await client.query(
+        `SELECT count(*) AS n FROM guide.chunk c LEFT JOIN guide.embedding e ON e.chunk_id = c.id AND e.model = $2 AND e.model_checksum = $3
+          WHERE c.source_id = $1 AND e.chunk_id IS NULL`, [existing.id, model.model, model.checksum])).rows[0].n) > 0 : false;
+      if (existing && existing.checksum === s.checksum && existing.indexed_at && existing.analyser === ANALYSER && !vectorsMissing) {
         await client.query("UPDATE guide.source SET status = 'active', retrieved_at = now() WHERE id = $1", [existing.id]);
         await client.query('COMMIT');
         return { id: existing.id, changed: false };
