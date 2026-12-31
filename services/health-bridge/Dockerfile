@@ -26,7 +26,8 @@ RUN --mount=type=secret,id=proxy_ca,required=false \
  && find /out/node_modules/.pnpm -type d \( -name test -o -name tests -o -name __tests__ \) -prune -exec rm -rf {} +
 
 FROM node:26-alpine AS runtime
-ENV NODE_ENV=production CIVORA_ENV=dev PORT=3100
+# No CIVORA_ENV here (finding S7-15): the dev cell, CI and the chart set it; an image started without it refuses to start.
+ENV NODE_ENV=production PORT=3100
 # Only `node` at runtime: the package managers bundled in the base image are removed; Alpine packages brought up to the
 # latest fixes of the release (the CI image scan refuses fixed HIGH/CRITICAL findings).
 RUN apk upgrade --no-cache \

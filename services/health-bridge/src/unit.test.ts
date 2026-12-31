@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, type KeyObject, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,6 +12,7 @@ import { EidRejected, EidUnavailable, SimulatedEid } from './auth/eid';
 import { TokenError } from './auth/keycloak';
 import { OwnTokens, TokenRefused } from './auth/own-tokens';
 import { type BridgeConfig, loadConfig } from './config';
+import { civoraEnvironment, ENVIRONMENTS } from './environment';
 import { createBridgeServer, GATEWAY_HEADER } from './http';
 import { LIMITS, limitClass, RateLimited, RateLimiter } from './rate-limit';
 import { createMetricsServer, Metrics, ROUTES } from './metrics';
@@ -18,6 +20,7 @@ import { openField, sealField } from './field-crypto';
 import { LocalKeys } from './keys/key-service';
 import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
 import { auditEventResource, consentResource, MedplumStore } from './fhir/store';
+import { ownerDb, toolKeys } from './tools/tool-env';
 import { HttpRecordSource, SourceUnavailable } from './source/record-source';
 import { startSimulatedSource } from './source/simulated-source';
 import { clinicalMarkers, RECORDS } from './source/synthetic-records';
@@ -54,6 +57,38 @@ describe('configuration', () => {
     assert.ok(c.dpopRequiredClients.has('civora-clinic') && c.dpopRequiredClients.has('civora-health-web'));
     const m = loadConfig({ ...baseEnv, MEDPLUM_URL: 'http://medplum:8103/', MEDPLUM_CLIENT_FILE: '/s/medplum.json' }, read);
     assert.deepEqual(m.medplum, { url: 'http://medplum:8103', clientId: 'c1', clientSecret: 's1' });
+  });
+  it('requires CIVORA_ENV: no default, only a known environment (S7-15)', async () => {
+    // The Railway crash of 18 Dec 2026: no variable at all. The first refusal now names CIVORA_ENV, not a URL.
+    assert.throws(() => loadConfig({ PORT: '8080' }, read), /CIVORA_ENV is not set .*there is no default/);
+    assert.throws(() => loadConfig({ ...baseEnv, CIVORA_ENV: undefined }, read), /CIVORA_ENV is not set/);
+    assert.throws(() => loadConfig({ ...baseEnv, CIVORA_ENV: '' }, read), /CIVORA_ENV is not set/);
+    // A platform's own name for its environment is not one of ours, and neither is a different spelling.
+    assert.throws(() => loadConfig({ ...baseEnv, CIVORA_ENV: 'production' }, read), /CIVORA_ENV: production is not one of dev, test, staging, pilot, prod/);
+    assert.throws(() => loadConfig({ ...baseEnv, CIVORA_ENV: 'Dev' }, read), /not one of/);
+    assert.deepEqual([...ENVIRONMENTS], ['dev', 'test', 'staging', 'pilot', 'prod']);
+    for (const e of ENVIRONMENTS) assert.equal(civoraEnvironment({ CIVORA_ENV: e }), e);
+    // Without it the dev relaxations are not granted: the configuration that loaded as dev before S7-15 is refused.
+    const devOnly = { ...baseEnv, CIVORA_ENV: undefined, SYNTHETIC_LINKS: 'on' };
+    assert.throws(() => loadConfig(devOnly, read), /CIVORA_ENV is not set/);
+    assert.equal(loadConfig({ ...devOnly, CIVORA_ENV: 'dev' }, read).syntheticLinks, true);
+    // The operator tools: refused before any connection or key is touched.
+    assert.throws(() => toolKeys({ HEALTH_KEYS: 'files' }), /CIVORA_ENV is not set/);
+    await assert.rejects(ownerDb({ HEALTH_DATABASE_OWNER_URL: 'postgres://x@h/db' }), /CIVORA_ENV is not set/);
+    // The processes themselves, started as Railway started the bridge: exit 1 with the reason, nothing listening.
+    const run = (file: string, env: Record<string, string>): { status: number | null; stderr: string } => {
+      const r = spawnSync(process.execPath, [join(__dirname, file)], { env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8', timeout: 20_000 });
+      return { status: r.status, stderr: r.stderr };
+    };
+    const bridge = run('main.js', { PORT: '0' });
+    assert.equal(bridge.status, 1);
+    assert.match(bridge.stderr, /"level":"fatal".*CIVORA_ENV is not set/);
+    const sourceUnset = run(join('source', 'main.js'), { PORT: '0' });
+    assert.equal(sourceUnset.status, 1);
+    assert.match(sourceUnset.stderr, /CIVORA_ENV is not set/);
+    const sourceProd = run(join('source', 'main.js'), { PORT: '0', CIVORA_ENV: 'prod' });
+    assert.equal(sourceProd.status, 1);
+    assert.match(sourceProd.stderr, /runs only in dev and test/);
   });
   it('refuses unsafe settings', () => {
     const prod = { ...baseEnv, CIVORA_ENV: 'prod', HEALTH_DATABASE_URL: 'postgres://x@h/db?sslmode=verify-full', HEALTH_PUBLIC_URL: 'https://health.example.invalid', SOURCE_URL: 'https://source.example.invalid', OIDC_ISSUER_CITIZENS: 'https://kc.example.invalid/realms/c',

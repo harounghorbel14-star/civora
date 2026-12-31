@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
+import { civoraEnvironment, isDevOrTest } from '../environment';
 import { startSimulatedSource } from './simulated-source';
 
 /** Entry point of the SIMULATED record source (its own process and network segment in the cell). */
-const env = process.env.CIVORA_ENV ?? 'dev';
-if (!['dev', 'test'].includes(env)) {
+let env: ReturnType<typeof civoraEnvironment>;
+try {
+  env = civoraEnvironment(process.env);
+} catch (e) {
+  process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
+  process.exit(1);
+}
+if (!isDevOrTest(env)) {
   process.stderr.write('the simulated record source runs only in dev and test (ADR-025, ADR-028)\n');
   process.exit(1);
 }

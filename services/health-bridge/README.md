@@ -39,6 +39,12 @@ locally by `infra/scripts/health-secrets.sh` (git-ignored), none shared with the
 One image, four commands: `node dist/src/main.js` (bridge), `node dist/src/source/main.js` (simulated source, dev/test
 only), `node dist/src/tools/provision-medplum.js`, and the migrations (`node-pg-migrate`, see the compose file).
 
+`CIVORA_ENV` is required: `dev`, `test`, `staging`, `pilot` or `prod`. The bridge, the simulated source and the operator
+tools refuse to start without it, and the image sets none (finding S7-15): an unset value used to mean `dev`, with every
+dev relaxation. The bridge runs in the health cluster only (the dev cell, CI, `infra/helm/civora-health`). A platform
+that builds the monorepo and starts it with no configuration, as Railway did on 18 Dec 2026, gets a process that exits
+at once ([record 14](../../docs/phase-7/14-railway-health-bridge-crash.md)).
+
 ## Checks
 
 | What | Where |
