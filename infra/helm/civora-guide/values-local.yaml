@@ -10,6 +10,7 @@ catalogue:
   url: http://civora-core
 identity:
   issuerStaff: http://localhost:8080/realms/civora-staff
+  issuerCitizens: http://localhost:8080/realms/civora-citizens
   keycloakInternalUrl: http://keycloak.keycloak.svc:8080
 publicDatabase:
   secret: { name: civora-guide-public-db, key: DATABASE_URL }

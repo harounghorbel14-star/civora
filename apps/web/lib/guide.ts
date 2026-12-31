@@ -30,19 +30,20 @@ export function guideQuestion(raw: unknown): string | null {
 
 // ---- The conversation in this browser ----------------------------------------------------------------------------
 
-export interface GuideConversation { id: string; token: string; expiresAt: number }
+/** kept: the conversation goes into the signed-in person's history (10b, P10-D8). */
+export interface GuideConversation { id: string; token: string; expiresAt: number; kept?: boolean }
 
-/** The cookie's value: the conversation's id, its token and when guide-ai ends it (seconds). */
+/** The cookie's value: the conversation's id, its token, when guide-ai ends it (seconds), and ".h" if it is kept. */
 export function conversationValue(c: GuideConversation): string {
-  return `${c.id}.${c.token}.${Math.floor(c.expiresAt / 1000)}`;
+  return `${c.id}.${c.token}.${Math.floor(c.expiresAt / 1000)}${c.kept ? '.h' : ''}`;
 }
 
 /** The conversation the cookie names, if it is well formed and not over; otherwise null (a new one is started). */
 export function conversationOf(value: string | undefined, now = Date.now()): GuideConversation | null {
-  const m = /^([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([0-9]{10})$/.exec(value ?? '');
+  const m = /^([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([0-9]{10})(\.h)?$/.exec(value ?? '');
   if (!m || !UUID.test(m[1]) || !TOKEN.test(m[2])) return null;
   const expiresAt = Number(m[3]) * 1000;
-  return expiresAt > now + 30_000 ? { id: m[1], token: m[2], expiresAt } : null;
+  return expiresAt > now + 30_000 ? { id: m[1], token: m[2], expiresAt, ...(m[4] ? { kept: true } : {}) } : null;
 }
 
 /** guide-ai's answer to POST /v1/guide/conversations, or null when it is not what that route returns. */
@@ -50,7 +51,7 @@ export function newConversation(body: unknown, now = Date.now()): GuideConversat
   const b = body as Record<string, unknown> | null;
   if (!b || typeof b.conversation_id !== 'string' || !UUID.test(b.conversation_id) || typeof b.token !== 'string' || !TOKEN.test(b.token)) return null;
   const expiresAt = typeof b.expires_at === 'string' ? Date.parse(b.expires_at) : NaN;
-  return Number.isFinite(expiresAt) && expiresAt > now ? { id: b.conversation_id, token: b.token, expiresAt } : null;
+  return Number.isFinite(expiresAt) && expiresAt > now ? { id: b.conversation_id, token: b.token, expiresAt, ...(b.in_history === true ? { kept: true } : {}) } : null;
 }
 
 // ---- The person's address, for guide-ai's limits ------------------------------------------------------------------

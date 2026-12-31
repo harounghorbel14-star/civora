@@ -19,6 +19,7 @@ import { Retriever } from './retrieval/retriever';
 import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
 import { createMetricsServer, Metrics } from './metrics';
+import { CitizenVerifier } from './auth/citizen';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
@@ -72,6 +73,8 @@ async function main(): Promise<void> {
     store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, stops, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,
+    // 10b (P10-D8): the opt-in history, only where the citizens realm is configured.
+    citizens: cfg.citizens ? new CitizenVerifier(cfg.citizens.issuer, cfg.citizens.jwksUrl, cfg.citizens.clients) : undefined,
     // Ready when both databases answer and both schemas are migrated (a query on a missing table throws).
     ready: async () => {
       const corpus = (await pool.query('SELECT 1 FROM guide.corpus_state')).rowCount === 1;

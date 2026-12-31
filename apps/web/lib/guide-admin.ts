@@ -1,5 +1,5 @@
 import type { WebConfig } from './config';
-import { dpopProof, refreshTokens } from './oidc';
+import { dpopProof, refreshTokens, storedSessionId } from './oidc';
 import type { MemorySessionStore, Session } from './session';
 
 /**
@@ -21,6 +21,29 @@ export interface GuideAdminResult<T = unknown> { status: number; body: T }
 
 /** Whether this deployment has the console: the Workspace with a guide-ai configured. */
 export const hasGuideConsole = (cfg: WebConfig): boolean => cfg.appMode === 'workspace' && cfg.guideUrl !== null;
+
+/**
+ * 10b (P10-D8; doc phase-10/13): whether this deployment offers a signed-in person a history of their conversations
+ * with the Guide: the citizen app with a guide-ai configured. Its client (civora-guide-web in the citizens realm) gets
+ * tokens for guide-ai only, with a pairwise subject: guide-ai never learns the subject the core knows.
+ */
+export const hasGuideHistory = (cfg: WebConfig): boolean => cfg.appMode === 'citizen' && cfg.guideUrl !== null;
+
+/** Whether this deployment signs in to the Guide's client at all: the console (Workspace) or the history (citizen app). */
+export const hasGuideSignIn = (cfg: WebConfig): boolean => hasGuideConsole(cfg) || hasGuideHistory(cfg);
+
+/**
+ * Whether the Guide's sign-in is the same person as this session. In the Workspace, the same subject (one realm, one
+ * client per app). In the citizen app the Guide's client has a pairwise subject, different from the session's by
+ * design, so the same sign-in is recognised by the Keycloak session (sid) of both ID tokens: both present and equal.
+ */
+export function sameSignIn(cfg: WebConfig, session: Pick<Session, 'subject' | 'tokens'>, guide: { subject: string; sid: string | null }): boolean {
+  if (cfg.appMode === 'citizen') {
+    const sid = storedSessionId(session.tokens.idToken);
+    return sid !== null && guide.sid !== null && sid === guide.sid;
+  }
+  return guide.subject === session.subject;
+}
 
 /** The OIDC settings of the console's client: the Workspace's key, client civora-guide-web, its own callback. */
 export function guideOidcConfig(cfg: WebConfig): WebConfig {
@@ -44,10 +67,38 @@ export async function guideAdminCall<T = unknown>(
   if (!hasGuideConsole(cfg)) throw new GuideConsoleUnavailable('no guide-ai in this deployment');
   // An admin path as it is sent: no dot segment, no encoded one, nothing the URL parser would rewrite (a path that
   // normalises to /v1/guide/... would leave the admin API with the officer's token).
+  if (!/^\/v1\/admin\/[A-Za-z0-9/:._?=&%-]*$/.test(path) || !plainPath(cfg, path)) throw new Error('not a guide-ai admin path');
+  return tokenCall<T>(cfg, store, session, path, init, fetchFn, now);
+}
+
+/** A path sent as written: no dot segment, no encoded separator or dot, nothing the URL parser would rewrite. */
+function plainPath(cfg: WebConfig, path: string): boolean {
   const url = cfg.guideUrl + path;
-  if (!/^\/v1\/admin\/[A-Za-z0-9/:._?=&%-]*$/.test(path) || /(^|\/)\.\.?(\/|\?|$)|\/\/|%2e|%2f|%5c/i.test(path) || new URL(url).href !== url) {
-    throw new Error('not a guide-ai admin path');
-  }
+  return !/(^|\/)\.\.?(\/|\?|$)|\/\/|%2e|%2f|%5c/i.test(path) && new URL(url).href === url;
+}
+
+/** guide-ai's routes for a person's history, and the start of a conversation that goes into it (10b, P10-D8). */
+const HISTORY_PATH = /^\/v1\/guide\/(me|me\/history:(on|off)|me\/conversations|me\/conversations\/[0-9a-f-]{36}|conversations)$/;
+
+/**
+ * 10b (P10-D8): calls guide-ai's history routes with this person's Guide token (citizens realm, bound to its own DPoP
+ * key) and a fresh proof, as guideAdminCall does for the console. The person's address goes with it, for guide-ai's
+ * limits (lib/guide.ts, clientAddress).
+ */
+export async function guideHistoryCall<T = unknown>(
+  cfg: WebConfig, store: MemorySessionStore, session: Session, path: string,
+  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null } = {}, fetchFn: typeof fetch = fetch, now = Date.now(),
+): Promise<GuideAdminResult<T>> {
+  if (!hasGuideHistory(cfg)) throw new GuideConsoleUnavailable('no Guide history in this deployment');
+  if (!HISTORY_PATH.test(path) || !plainPath(cfg, path)) throw new Error('not a guide-ai history path');
+  return tokenCall<T>(cfg, store, session, path, init, fetchFn, now);
+}
+
+async function tokenCall<T>(
+  cfg: WebConfig, store: MemorySessionStore, session: Session, path: string,
+  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null }, fetchFn: typeof fetch, now: number,
+): Promise<GuideAdminResult<T>> {
+  const url = cfg.guideUrl + path;
   const cred = session.guide;
   if (!cred) throw new GuideSignInRequired('no Guide token');
   let tokens = cred.tokens;
@@ -72,10 +123,12 @@ export async function guideAdminCall<T = unknown>(
       accept: 'application/json',
       ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(init.correlationId ? { 'x-request-id': init.correlationId } : {}),
+      ...(init.client ? { 'x-forwarded-for': init.client } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     signal: AbortSignal.timeout(15_000),
     cache: 'no-store',
+    redirect: 'error', // the token and its proof go to guide-ai only, never where a redirect points
   });
   if (res.status === 401) {
     store.update(session.id, { guide: undefined });

@@ -38,6 +38,11 @@ export interface GuideConfig {
   publicUrls: string[];
   /** Clients whose staff tokens must be bound to a key (DPoP): a bearer token from them is refused. */
   dpopRequiredClients: Set<string>;
+  /**
+   * 10b (P10-D8, work package 10): the citizens realm, for the opt-in history of a signed-in person. Null: no history in
+   * this cell; the /v1/guide/me routes answer 404 and every conversation is anonymous, as in 10a.
+   */
+  citizens: { issuer: string; jwksUrl: string; clients: Set<string> } | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -104,10 +109,24 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   if (!publicUrls.length && !devOrTest) throw new Error('GUIDE_PUBLIC_URLS is not set: DPoP proofs name the URL they were made for');
   const dpopRequiredClients = new Set((env.GUIDE_DPOP_REQUIRED_CLIENTS ?? 'civora-guide-web').split(',').map((c) => c.trim()).filter(Boolean));
   for (const c of dpopRequiredClients) if (!/^[A-Za-z0-9._-]{1,255}$/.test(c)) throw new Error(`GUIDE_DPOP_REQUIRED_CLIENTS: ${c} is not a client id`);
+  const citizensIssuer = env.OIDC_ISSUER_CITIZENS?.replace(/\/+$/, '') || null;
+  let citizens: GuideConfig['citizens'] = null;
+  if (citizensIssuer) {
+    if (!devOrTest && !citizensIssuer.startsWith('https://')) throw new Error('OIDC_ISSUER_CITIZENS must be https outside dev and test');
+    if (citizensIssuer === staffIssuer) throw new Error('OIDC_ISSUER_CITIZENS must not be the staff realm');
+    const jwksUrl = env.OIDC_JWKS_URL_CITIZENS || `${citizensIssuer}/protocol/openid-connect/certs`;
+    if (!devOrTest && !jwksUrl.startsWith('https://')) throw new Error('OIDC_JWKS_URL_CITIZENS must be https outside dev and test');
+    const clients = new Set((env.GUIDE_CITIZEN_CLIENTS ?? 'civora-guide-web').split(',').map((c) => c.trim()).filter(Boolean));
+    if (!clients.size) throw new Error('GUIDE_CITIZEN_CLIENTS is empty');
+    for (const c of clients) if (!/^[A-Za-z0-9._-]{1,255}$/.test(c)) throw new Error(`GUIDE_CITIZEN_CLIENTS: ${c} is not a client id`);
+    citizens = { issuer: citizensIssuer, jwksUrl, clients };
+  } else if (env.OIDC_JWKS_URL_CITIZENS || env.GUIDE_CITIZEN_CLIENTS) {
+    throw new Error('OIDC_JWKS_URL_CITIZENS and GUIDE_CITIZEN_CLIENTS need OIDC_ISSUER_CITIZENS');
+  }
   return {
     environment, port, metricsPort, publicDatabaseUrl, catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl, localJwksFile, operatorTenant,
     countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
-    modelsDir, publicUrls, dpopRequiredClients,
+    modelsDir, publicUrls, dpopRequiredClients, citizens,
   };
 }

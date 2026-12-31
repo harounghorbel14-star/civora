@@ -56,6 +56,12 @@ spec:
             {{- with .Values.identity.keycloakInternalUrl }}
             - { name: OIDC_JWKS_URL_STAFF, value: {{ printf "%s/realms/civora-staff/protocol/openid-connect/certs" (trimSuffix "/" .) | quote }} }
             {{- end }}
+            {{- with .Values.identity.issuerCitizens }}
+            - { name: OIDC_ISSUER_CITIZENS, value: {{ . | quote }} }
+            {{- with $.Values.identity.keycloakInternalUrl }}
+            - { name: OIDC_JWKS_URL_CITIZENS, value: {{ printf "%s/realms/civora-citizens/protocol/openid-connect/certs" (trimSuffix "/" .) | quote }} }
+            {{- end }}
+            {{- end }}
             {{- with .Values.publicUrls }}
             - { name: GUIDE_PUBLIC_URLS, value: {{ join "," . | quote }} }
             {{- end }}

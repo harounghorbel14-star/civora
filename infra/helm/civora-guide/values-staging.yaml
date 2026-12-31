@@ -12,6 +12,7 @@ catalogue:
 directorySiteUrl: https://www.staging.civora.invalid
 identity:
   issuerStaff: https://auth.staging.civora.invalid/realms/civora-staff
+  issuerCitizens: https://auth.staging.civora.invalid/realms/civora-citizens   # 10b: the opt-in history
   keycloakInternalUrl: https://keycloak-service.keycloak.svc:8443
 publicDatabase:
   secret: { name: civora-guide-public-db, key: DATABASE_URL }

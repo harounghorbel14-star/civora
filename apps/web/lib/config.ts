@@ -34,9 +34,11 @@ export interface WebConfig {
    */
   guideUrl: string | null;
   /**
-   * Phase 10 work package 8b, the Workspace only: the staff realm's Guide console client (GUIDE_CLIENT_ID, default
+   * Phase 10 work package 8b: the staff realm's Guide console client in the Workspace (GUIDE_CLIENT_ID, default
    * civora-guide-web), whose tokens are for guide-ai only (audience civora-guide, bound to their own DPoP key). The
    * Workspace signs for it with its own key (the same as civora-staff-web), as the citizen app does for its health client.
+   * 10b (P10-D8, doc phase-10/13): in the citizen app, the client of the same id in the citizens realm (a pairwise
+   * subject), for a person's history.
    */
   guideClientId: string;
   /** Where the sign-in comes back to; set on the derived configuration of the health client (/auth/health/callback). */

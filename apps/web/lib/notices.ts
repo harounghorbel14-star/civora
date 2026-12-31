@@ -185,6 +185,16 @@ export const NOTICES: Record<string, { key: string; tone: Tone }> = {
   // Phase 10 work package 8b: the Guide console in the Workspace.
   guideSignInFailed: { key: 'gc.notice.signInFailed', tone: 'danger' },
   guideOtherAccount: { key: 'gc.notice.otherAccount', tone: 'danger' },
+  // 10b (P10-D8): a signed-in person's history with the Guide, in the citizen app.
+  guideHistorySignInFailed: { key: 'gh.notice.signInFailed', tone: 'danger' },
+  guideHistoryOtherAccount: { key: 'gh.notice.otherAccount', tone: 'danger' },
+  guideHistoryOn: { key: 'gh.notice.on', tone: 'success' },
+  guideHistoryOff: { key: 'gh.notice.off', tone: 'success' },
+  guideHistoryDeleted: { key: 'gh.notice.deleted', tone: 'success' },
+  guideHistoryNotFound: { key: 'gh.notice.notFound', tone: 'warning' },
+  guideHistoryConfirm: { key: 'gh.notice.confirm', tone: 'danger' },
+  guideHistoryUnavailable: { key: 'gh.notice.unavailable', tone: 'danger' },
+  guideHistoryBusy: { key: 'gh.notice.busy', tone: 'warning' },
   guideReindexed: { key: 'gc.notice.reindexed', tone: 'success' },
   guideUnchanged: { key: 'gc.notice.unchanged', tone: 'info' },
   guideWithdrawn: { key: 'gc.notice.withdrawn', tone: 'success' },

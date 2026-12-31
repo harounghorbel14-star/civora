@@ -10,6 +10,8 @@ export const PUBLIC_LIMITS = {
   messagesPerClientPer10Minutes: 30,
   messagesPerConversationPer10Minutes: 15,
   feedbackPerClientPer10Minutes: 30,
+  /** 10b: a signed-in person's history routes, per person (PROPOSED, P10-PV10). */
+  historyPerPersonPer10Minutes: 60,
 } as const;
 
 export class Limiter {

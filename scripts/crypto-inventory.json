@@ -61,12 +61,13 @@
     {
       "primitive": "jws",
       "algorithm": "ES256",
-      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only); 10b (P10-D8): a person's Guide tokens from the citizens realm, bound to a key (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "packages/offline-verify/src/index.ts",
         "services/core/src/modules/wallet/diploma-verify.ts",
         "services/guide/src/auth/staff.ts",
+        "services/guide/src/auth/citizen.ts",
         "services/guide/src/corpus/catalogue-client.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
@@ -98,10 +99,11 @@
     {
       "primitive": "jws",
       "algorithm": "PS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only); 10b (P10-D8): a person's Guide tokens from the citizens realm, bound to a key (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "services/guide/src/auth/staff.ts",
+        "services/guide/src/auth/citizen.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts",
@@ -111,10 +113,11 @@
     {
       "primitive": "jws",
       "algorithm": "RS256",
-      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only)",
+      "purpose": "Accepted from Keycloak, the eID and in DPoP proofs (verification only; Keycloak realm default); Phase 10: guide-ai staff tokens from Keycloak (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only); 10b (P10-D8): a person's Guide tokens from the citizens realm, bound to a key (verification only)",
       "files": [
         "apps/web/lib/oidc.ts",
         "services/guide/src/auth/staff.ts",
+        "services/guide/src/auth/citizen.ts",
         "services/health-bridge/src/auth/dpop.ts",
         "services/health-bridge/src/auth/eid.ts",
         "services/health-bridge/src/auth/keycloak.ts",

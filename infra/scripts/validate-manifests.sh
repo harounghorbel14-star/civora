@@ -67,6 +67,7 @@ label="guide chart refuses: staging as committed, and each unsafe value (no dige
 run bash -c "! helm template x '$g' --kube-version 1.33.4 -f '$g/values-staging.yaml' >/dev/null 2>&1 || exit 1
   for bad in image.digest= operatorTenant= operatorTenant=operator catalogue.url= catalogue.url=http://api.staging.civora.invalid \
       identity.issuerStaff=http://auth.staging.civora.invalid/realms/civora-staff directorySiteUrl=http://www.staging.civora.invalid \
+      identity.issuerCitizens=http://auth.staging.civora.invalid/realms/civora-citizens identity.issuerCitizens=https://auth.staging.civora.invalid/realms/civora-staff \
       storeDatabase.secret.name=civora-guide-public-db storeDatabase.migrationsSecret.name= environment=production publicUrls=null \
       networkPolicy.enabled=false networkPolicy.ingressFromNamespaces={ingress} networkPolicy.ingressFromPods=null; do
     helm template x '$g' --kube-version 1.33.4 $gs --set \$bad >/dev/null 2>&1 && { echo \"not refused: \$bad\"; exit 1; }

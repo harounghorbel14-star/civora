@@ -29,7 +29,7 @@ their content signatures checked (`pnpm arch:check`, rule 6).
 | `templates/` | Prompt templates, versioned files (`guide.answer` v1 and v2, PROPOSED wording; v2 asks for cited JSON lines, which the runtime enforces) |
 | `src/auth/staff.ts` | Staff access tokens (audience `civora-guide`, role `guide-editor`, the cell operator's tenant) |
 | `src/metrics.ts` | Counters for abuse monitoring (P10-SEC4, finding S10-2): requests, limits, answers, suspected injections, redactions, the gateway's refusals; fixed labels only; served on `GUIDE_METRICS_PORT` (9464), never on the API port ([05](../../docs/phase-10/05-guide-api-design.md) §6.3) |
-| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/corpus/sources/{id}:withdraw` (editors), `GET /v1/admin/me`, `GET /v1/admin/feedback` (the review queue), `POST /v1/admin/feedback/{id}:review` (`corrected`: editors only), `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`, `POST /v1/admin/agents/{agent}:stop` (any Guide role) and `:resume` (editors), `GET`/`POST /v1/admin/eval/runs`, `GET /v1/admin/eval/runs/{id}` (role `guide-evaluator`; editors read); public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback` |
+| `src/http.ts` | `/healthz/*`, `GET`/`POST /v1/admin/corpus/sources`, `POST /v1/admin/corpus/sources/{id}:reindex`, `POST /v1/admin/corpus/sources/{id}:withdraw` (editors), `GET /v1/admin/me`, `GET /v1/admin/feedback` (the review queue), `POST /v1/admin/feedback/{id}:review` (`corrected`: editors only), `POST /v1/admin/retrieval/search`, `GET /v1/admin/gateway`, `POST /v1/admin/agents/{agent}:stop` (any Guide role) and `:resume` (editors), `GET`/`POST /v1/admin/eval/runs`, `GET /v1/admin/eval/runs/{id}` (role `guide-evaluator`; editors read); public: `POST /v1/guide/conversations`, `POST /v1/guide/conversations/{id}/messages`, `POST /v1/guide/feedback`; a signed-in person's history (10b, docs/phase-10/13): `GET /v1/guide/me`, `POST /v1/guide/me/history:on` and `:off`, `GET /v1/guide/me/conversations`, `GET`/`DELETE /v1/guide/me/conversations/{id}` (the person's Guide token, bound to a key) |
 | `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
 | `src/tools/fetch-models.ts` | Fetch the pack's model files at their pinned revisions, kept only if their SHA-256 is the pack's (`node dist/src/tools/fetch-models.js <directory>`); `--key` prints a cache key of the pins. The weights never go in the repository |
 | `src/tools/draft-golden.ts` | Regenerate the draft golden sets from their sources (`node dist/src/tools/draft-golden.js content/tn/curation`); not once a set is under review |
@@ -56,7 +56,10 @@ path) holds the pack's model files: each is checked against its SHA-256 before i
 stops the start. Staff tokens may be bound to a key (DPoP, docs/phase-10/09): `GUIDE_PUBLIC_URLS` (origins, comma
 separated; required outside dev and test) are the base URLs proofs are made for, and `GUIDE_DPOP_REQUIRED_CLIENTS`
 (default `civora-guide-web`) the clients whose tokens must be bound. `OIDC_JWKS_URL_STAFF` (default: the issuer's
-`/protocol/openid-connect/certs`) must be https outside dev and test (S10-1). `GUIDE_METRICS_PORT` (default 9464, not
+`/protocol/openid-connect/certs`) must be https outside dev and test (S10-1). A signed-in person's history (10b,
+docs/phase-10/13) needs `OIDC_ISSUER_CITIZENS` (the citizens realm; not the staff issuer; without it the `/v1/guide/me`
+routes answer 404), with `OIDC_JWKS_URL_CITIZENS` (same default and rule) and `GUIDE_CITIZEN_CLIENTS` (default
+`civora-guide-web`): the clients whose bound tokens are accepted. `GUIDE_METRICS_PORT` (default 9464, not
 `PORT`) serves `GET /metrics` only. Node 22.12 or later (the runtime is an ES module loaded with `require`). With it, `load-drafts.js` also
 embeds the passages (it then needs `GUIDE_OPERATOR_TENANT`), and a reindex adds vectors to passages that lack them.
 
