@@ -48,5 +48,14 @@ export function deviceCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Host-' : ''}civora_device`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/', maxAge: 400 * 24 * 3600 } };
 }
 
+/**
+ * A conversation with the Guide in this browser (Phase 10 work package 8): its id and the token guide-ai gave for it, so
+ * the next question continues it. Not a sign-in: anyone may ask the Guide, and guide-ai keeps nothing about the person
+ * (the question redacted, 30 days). HttpOnly, SameSite=Strict, Secure; it lasts as long as the conversation.
+ */
+export function guideCookie(cfg: WebConfig, maxAge: number): CookieSpec {
+  return { name: `${cfg.hostPrefix ? '__Host-' : ''}civora_guide`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'strict', path: '/', maxAge: Math.max(0, Math.floor(maxAge)) } };
+}
+
 /** A well-formed device id (32 random bytes, base64url), or null. */
 export const validDeviceId = (v: string | undefined): string | null => (v && /^[A-Za-z0-9_-]{43}$/.test(v) ? v : null);

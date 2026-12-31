@@ -22,6 +22,8 @@ const TITLES: [prefix: string, key: string][] = [
   ['employer', 'employer.title'],
   ['status', 'status.title'],
   ['services/search', 'services.search.title'],
+  // Phase 10 work package 8: the Guide (docs/phase-10/08).
+  ['guide', 'guide.title'],
   ['services/report', 'services.report.title'],
   ['recover/phone', 'recover.phone.title'],
   ['recover', 'recover.title'],

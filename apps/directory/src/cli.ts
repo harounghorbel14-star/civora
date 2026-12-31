@@ -43,19 +43,20 @@ export async function checkLinksMain(fetchFn: LinkFetch = fetch as unknown as Li
 
 /**
  * Serving (P5-D3, P5-A2): civora-directory serve --core <core URL> --origin <https origin> [--port 8080]
- *   [--interval <seconds, 300>] [--link-check <seconds, 86400; 0 = off>]
+ *   [--interval <seconds, 300>] [--link-check <seconds, 86400; 0 = off>] [--guide]
+ * --guide links the Guide (served by the web app) from every page: only once its route is open on the gateway (Q10-4).
  * The verified site in memory, rebuilt when the published set changes; the previous site kept when a build is refused.
  */
 export async function serveMain(): Promise<number> {
   const core = arg('core');
   const origin = arg('origin');
   if (!core || !origin) {
-    process.stderr.write('usage: civora-directory serve --core <core URL> --origin <https origin> [--port 8080] [--interval 300] [--link-check 86400]\n');
+    process.stderr.write('usage: civora-directory serve --core <core URL> --origin <https origin> [--port 8080] [--interval 300] [--link-check 86400] [--guide]\n');
     return 64;
   }
   const linkCheck = Number(arg('link-check') ?? 86_400);
   const server = new DirectoryServer({
-    get: coreFetcher(core), origin, intervalSeconds: Number(arg('interval') ?? 300), linkCheckSeconds: linkCheck,
+    get: coreFetcher(core), origin, guide: process.argv.includes('--guide'), intervalSeconds: Number(arg('interval') ?? 300), linkCheckSeconds: linkCheck,
     ...(linkCheck > 0 ? { linkFetch: fetch as unknown as LinkFetch } : {}),
   });
   const http = await server.start(Number(arg('port') ?? 8080));
@@ -72,7 +73,7 @@ export async function main(): Promise<number> {
   const origin = arg('origin');
   const out = arg('out');
   if (!core || !origin || !out) {
-    process.stderr.write('usage: civora-directory --core <core URL> --origin <https origin> --out <new directory>\n');
+    process.stderr.write('usage: civora-directory --core <core URL> --origin <https origin> --out <new directory> [--guide]\n');
     return 64;
   }
   const dir = resolve(out);
@@ -90,7 +91,7 @@ export async function main(): Promise<number> {
     }
     throw e;
   }
-  const site = buildSite(snap, { origin });
+  const site = buildSite(snap, { origin, guide: process.argv.includes('--guide') });
   const manifest: Record<string, string> = {};
   for (const [p, content] of [...site.files.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     // The paths are checked when the site is built; check again that nothing lands outside the output directory.

@@ -18,6 +18,8 @@ export const paths = {
   history: (l: Lang, slug: string) => `/${l}/services/${slug}/history/`,
   version: (l: Lang, slug: string, n: number) => `/${l}/services/${slug}/v/${n}/`,
   offices: (l: Lang) => `/${l}/offices/`,
+  /** The Guide, served by the web app (Phase 10 work package 8); linked only when the site is built with it (Q10-4). */
+  guide: (l: Lang) => `/${l}/guide`,
   css: '/assets/directory.css',
 };
 
@@ -62,6 +64,8 @@ export interface PageMeta {
   lang: Lang;
   t: T;
   origin: string;
+  /** Link the Guide from the header (Phase 10 work package 8): only once its route is open (Q10-4). */
+  guide?: boolean;
   path: string;
   title: string;
   description: string;
@@ -100,6 +104,7 @@ function Layout({ meta, children }: { meta: PageMeta; children: ReactNode }) {
             <ul>
               <li><a href={paths.index(lang)} aria-current={meta.path === paths.index(lang) ? 'page' : undefined}>{t('nav.services')}</a></li>
               <li><a href={paths.offices(lang)} aria-current={meta.path === paths.offices(lang) ? 'page' : undefined}>{t('nav.offices')}</a></li>
+              {meta.guide ? <li><a href={paths.guide(lang)} data-guide="">{t('nav.guide')}</a></li> : null}
             </ul>
           </nav>
           <form method="get" action={paths.search(lang)} role="search" className="search">
@@ -204,7 +209,7 @@ function OfficeCard({ o, lang, t, level }: { o: Office; lang: Lang; t: T; level:
   );
 }
 
-export function servicePage(opts: { svc: Service; v: Version; lang: Lang; t: T; origin: string; offices: Office[] }) {
+export function servicePage(opts: { svc: Service; v: Version; lang: Lang; t: T; origin: string; guide?: boolean; offices: Office[] }) {
   const { svc, v, lang, t, origin } = opts;
   const c = v.content;
   const current = v === svc.current;
@@ -218,7 +223,7 @@ export function servicePage(opts: { svc: Service; v: Version; lang: Lang; t: T; 
   const here = (l: Lang) => (current ? paths.service(l, slug) : paths.version(l, slug, c.version));
   const alternates = Object.fromEntries(LANGS.filter((l) => hasLanguage(v, l)).map((l) => [l, here(l)]));
   const meta: PageMeta = {
-    lang, t, origin, path, title: title.text, description: pick(c.summary, lang).text, alternates,
+    lang, t, origin, guide: opts.guide === true, path, title: title.text, description: pick(c.summary, lang).text, alternates,
     switcher: Object.fromEntries(LANGS.map((l) => [l, here(l)])),
     noindex: !current || !own, canonical: current ? undefined : paths.service(lang, slug),
     breadcrumbs: [{ href: paths.index(lang), label: t('nav.services') }, { href: `${paths.index(lang)}#${c.category}`, label: t.category(c.category) }, { label: title.text }],
@@ -269,13 +274,13 @@ export function servicePage(opts: { svc: Service; v: Version; lang: Lang; t: T; 
   );
 }
 
-export function historyPage(opts: { svc: Service; lang: Lang; t: T; origin: string }) {
+export function historyPage(opts: { svc: Service; lang: Lang; t: T; origin: string; guide?: boolean }) {
   const { svc, lang, t, origin } = opts;
   const c = svc.current.content;
   const title = pick(c.title, lang);
   const own = hasLanguage(svc.current, lang);
   const meta: PageMeta = {
-    lang, t, origin, path: paths.history(lang, c.slug), title: t('history.title', { title: title.text }), description: t('history.intro'),
+    lang, t, origin, guide: opts.guide === true, path: paths.history(lang, c.slug), title: t('history.title', { title: title.text }), description: t('history.intro'),
     alternates: Object.fromEntries(LANGS.filter((l) => hasLanguage(svc.current, l)).map((l) => [l, paths.history(l, c.slug)])), noindex: !own,
     switcher: Object.fromEntries(LANGS.map((l) => [l, paths.history(l, c.slug)])),
     breadcrumbs: [{ href: paths.index(lang), label: t('nav.services') }, { href: paths.service(lang, c.slug), label: title.text }, { label: t('service.history') }],
@@ -300,11 +305,11 @@ export function historyPage(opts: { svc: Service; lang: Lang; t: T; origin: stri
   );
 }
 
-export function indexPage(opts: { services: Service[]; lang: Lang; t: T; origin: string }) {
+export function indexPage(opts: { services: Service[]; lang: Lang; t: T; origin: string; guide?: boolean }) {
   const { services, lang, t, origin } = opts;
   const cats = [...new Set(services.map((s) => s.current.content.category))].sort((a, b) => t.category(a).localeCompare(t.category(b), LOCALES[lang]));
   const meta: PageMeta = {
-    lang, t, origin, path: paths.index(lang), title: t('index.title'), description: t('index.intro'),
+    lang, t, origin, guide: opts.guide === true, path: paths.index(lang), title: t('index.title'), description: t('index.intro'),
     alternates: Object.fromEntries(LANGS.map((l) => [l, paths.index(l)])), breadcrumbs: [{ label: t('nav.services') }],
   };
   return (
@@ -335,11 +340,11 @@ export function indexPage(opts: { services: Service[]; lang: Lang; t: T; origin:
   );
 }
 
-export function officesPage(opts: { offices: Office[]; lang: Lang; t: T; origin: string }) {
+export function officesPage(opts: { offices: Office[]; lang: Lang; t: T; origin: string; guide?: boolean }) {
   const { offices, lang, t, origin } = opts;
   const govs = [...new Set(offices.map((o) => o.governorate))].sort((a, b) => a.localeCompare(b, LOCALES[lang]));
   const meta: PageMeta = {
-    lang, t, origin, path: paths.offices(lang), title: t('offices.title'), description: t('offices.intro'),
+    lang, t, origin, guide: opts.guide === true, path: paths.offices(lang), title: t('offices.title'), description: t('offices.intro'),
     alternates: Object.fromEntries(LANGS.map((l) => [l, paths.offices(l)])), breadcrumbs: [{ label: t('nav.offices') }],
   };
   return (

@@ -28,7 +28,9 @@ const html = (el: ReactElement) => `<!DOCTYPE html>${renderToStaticMarkup(el)}`;
 const file = (p: string) => (p.endsWith('/') ? `${p}index.html` : p).replace(/^\//, '');
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function buildSite(snap: Snapshot, opts: { origin: string }): Site {
+/** `guide`: link the Guide from every page's header (Phase 10 work package 8), only once its route is open (Q10-4). */
+export function buildSite(snap: Snapshot, opts: { origin: string; guide?: boolean }): Site {
+  const guide = opts.guide === true;
   const origin = trimTrailingSlashes(opts.origin);
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)) throw new Error('origin must be an https origin without a path');
   const files = new Map<string, string>();
@@ -40,15 +42,15 @@ export function buildSite(snap: Snapshot, opts: { origin: string }): Site {
   };
   for (const lang of LANGS) {
     const t = translator(lang);
-    put(paths.index(lang), html(indexPage({ services: snap.services, lang, t, origin })));
+    put(paths.index(lang), html(indexPage({ services: snap.services, lang, t, origin, guide })));
     indexable.push({ path: paths.index(lang), alternates: LANGS.map((l) => paths.index(l)) });
-    put(paths.offices(lang), html(officesPage({ offices: snap.offices, lang, t, origin })));
+    put(paths.offices(lang), html(officesPage({ offices: snap.offices, lang, t, origin, guide })));
     indexable.push({ path: paths.offices(lang), alternates: LANGS.map((l) => paths.offices(l)) });
     for (const svc of snap.services) {
       const slug = svc.current.content.slug;
       const own = LANGS.filter((l) => hasLanguage(svc.current, l));
-      put(paths.service(lang, slug), html(servicePage({ svc, v: svc.current, lang, t, origin, offices: snap.offices })));
-      put(paths.history(lang, slug), html(historyPage({ svc, lang, t, origin })));
+      put(paths.service(lang, slug), html(servicePage({ svc, v: svc.current, lang, t, origin, guide, offices: snap.offices })));
+      put(paths.history(lang, slug), html(historyPage({ svc, lang, t, origin, guide })));
       if (own.includes(lang)) {
         const lastmod = svc.current.publishedAt.slice(0, 10) || undefined;
         indexable.push({ path: paths.service(lang, slug), lastmod, alternates: own.map((l) => paths.service(l, slug)) });
@@ -56,7 +58,7 @@ export function buildSite(snap: Snapshot, opts: { origin: string }): Site {
       }
       for (const v of svc.versions) {
         if (v === svc.current) continue;
-        put(paths.version(lang, slug, v.content.version), html(servicePage({ svc, v, lang, t, origin, offices: snap.offices })));
+        put(paths.version(lang, slug, v.content.version), html(servicePage({ svc, v, lang, t, origin, guide, offices: snap.offices })));
       }
     }
   }

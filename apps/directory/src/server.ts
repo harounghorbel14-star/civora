@@ -15,6 +15,8 @@ import { buildSite, HEADERS } from './site';
 export interface DirectoryServerOptions {
   get: Fetcher;
   origin: string;
+  /** Link the Guide from the pages (Phase 10 work package 8): off until the founder opens its route (Q10-4). */
+  guide?: boolean;
   intervalSeconds?: number;
   linkCheckSeconds?: number;
   linkFetch?: LinkFetch;
@@ -59,7 +61,7 @@ export class DirectoryServer {
         const fp = await this.currentFingerprint();
         if (!force && fp === this.fingerprint && this.site) return;
         const snap = await loadSnapshot(this.o.get);
-        const site = buildSite(snap, { origin: this.o.origin });
+        const site = buildSite(snap, { origin: this.o.origin, guide: this.o.guide === true });
         this.site = site.files; // one assignment: readers see the old site or the new one, never a mix
         this.fingerprint = fp;
         this.builtAt = this.now();
