@@ -13,6 +13,10 @@ export interface Staff {
   subject: string;
   tenantId: string;
   roles: string[];
+  /** The key the token is bound to (DPoP, RFC 9449 cnf.jkt), or null for a bearer token. */
+  jkt: string | null;
+  /** The client the token was issued to (azp), when given. */
+  clientId: string | null;
 }
 
 export class TokenError extends Error {}
@@ -40,11 +44,16 @@ export class StaffVerifier {
     } catch {
       throw new TokenError('invalid token');
     }
-    if (payload.typ !== 'Bearer') throw new TokenError('not an access token');
+    // A bound token (typ DPoP) names its key; a bearer token names none (work package 8b).
+    const cnf = payload.cnf as { jkt?: unknown } | undefined;
+    const jkt = typeof cnf?.jkt === 'string' && /^[A-Za-z0-9_-]{43}$/.test(cnf.jkt) ? cnf.jkt : null;
+    if (cnf !== undefined && !jkt) throw new TokenError('unsupported confirmation');
+    if (payload.typ === 'DPoP' ? !jkt : payload.typ !== 'Bearer' || jkt) throw new TokenError('not an access token');
     const tenant = payload.tenant_id;
     if (typeof tenant !== 'string' || !UUID.test(tenant)) throw new TokenError('staff token without a valid tenant');
     const access = payload.realm_access as { roles?: unknown } | undefined;
     const roles = Array.isArray(access?.roles) ? access.roles.filter((r): r is string => typeof r === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(r)).slice(0, 50) : [];
-    return { subject: payload.sub as string, tenantId: tenant, roles };
+    const azp = typeof payload.azp === 'string' && /^[A-Za-z0-9._-]{1,255}$/.test(payload.azp) ? payload.azp : null;
+    return { subject: payload.sub as string, tenantId: tenant, roles, jkt, clientId: azp };
   }
 }

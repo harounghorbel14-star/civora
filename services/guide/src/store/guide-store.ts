@@ -30,6 +30,50 @@ export class ConversationNotFound extends Error {}
 export class ConversationFull extends Error {}
 export class MessageNotFound extends Error {}
 export class FeedbackExists extends Error {}
+export class FeedbackNotFound extends Error {}
+
+export type Review = 'new' | 'reviewed' | 'corrected';
+
+/** One item of the review queue (P10-D7, P10-F5): the feedback, the question as stored (redacted) and the answer. */
+export interface QueueItem {
+  id: string;
+  rating: 'up' | 'down';
+  reason: string | null;
+  comment: string | null;
+  review: Review;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  expiresAt: string;
+  message: {
+    id: string;
+    question: string;
+    redacted: Record<string, number>;
+    language: StoredMessage['language'];
+    outcome: StoredMessage['outcome'];
+    refusal: Refusal | null;
+    mode: StoredMessage['mode'];
+    answer: string | null;
+    procedures: string[];
+    citations: StoredMessage['citations'];
+    confidence: number;
+    draft: boolean;
+    corpusVersion: number;
+    modelSha256: string | null;
+    template: string | null;
+    checkFailures: Record<string, number>;
+    createdAt: string;
+  };
+}
+
+export interface QueueFilter {
+  review: Review | 'all';
+  rating: 'up' | 'down' | 'all';
+  limit: number;
+  /** Items after this one in the queue's order (the previous page's last: its time and id), for paging. */
+  after: { createdAt: Date; id: string } | null;
+}
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest();
 
@@ -116,6 +160,58 @@ export class GuideStore {
       throw e;
     }
     return { id };
+  }
+
+  /** The review queue, newest first. Only what has not expired is there; nothing in it names the person who asked. */
+  async queue(f: QueueFilter): Promise<QueueItem[]> {
+    const r = await this.pool.query(
+      `SELECT f.id, f.rating, f.reason, f.comment, f.review, f.reviewed_by, f.reviewed_at, f.review_note, f.created_at, f.expires_at,
+              m.id AS m_id, m.question, m.redacted, m.language, m.outcome, m.refusal, m.mode, m.answer, m.procedures, m.citations,
+              m.confidence, m.draft, m.corpus_version, m.model_sha256, m.template, m.check_failures, m.created_at AS m_created_at
+         FROM guide_store.feedback f JOIN guide_store.message m ON m.id = f.message_id
+        WHERE f.expires_at > $1 AND ($2::text = 'all' OR f.review = $2) AND ($3::text = 'all' OR f.rating = $3)
+          AND ($4::timestamptz IS NULL OR (f.created_at, f.id) < ($4::timestamptz, $5::uuid))
+        ORDER BY f.created_at DESC, f.id DESC LIMIT $6`, [this.now(), f.review, f.rating, f.after?.createdAt ?? null, f.after?.id ?? null, f.limit]);
+    return r.rows.map((x) => ({
+      id: x.id, rating: x.rating, reason: x.reason, comment: x.comment, review: x.review, reviewedBy: x.reviewed_by,
+      reviewedAt: x.reviewed_at ? (x.reviewed_at as Date).toISOString() : null, reviewNote: x.review_note,
+      createdAt: (x.created_at as Date).toISOString(), expiresAt: (x.expires_at as Date).toISOString(),
+      message: {
+        id: x.m_id, question: x.question, redacted: x.redacted, language: x.language, outcome: x.outcome, refusal: x.refusal, mode: x.mode,
+        answer: x.answer, procedures: x.procedures, citations: x.citations, confidence: Number(x.confidence), draft: x.draft,
+        corpusVersion: Number(x.corpus_version), modelSha256: x.model_sha256, template: x.template, checkFailures: x.check_failures,
+        createdAt: (x.m_created_at as Date).toISOString(),
+      },
+    }));
+  }
+
+  /** How many items wait in each state (not expired). */
+  async queueCounts(): Promise<Record<Review, number>> {
+    const r = await this.pool.query<{ review: Review; n: string }>(
+      'SELECT review, count(*) AS n FROM guide_store.feedback WHERE expires_at > $1 GROUP BY review', [this.now()]);
+    const out: Record<Review, number> = { new: 0, reviewed: 0, corrected: 0 };
+    for (const x of r.rows) out[x.review] = Number(x.n);
+    return out;
+  }
+
+  /**
+   * Records a review: who (a staff subject), when, the outcome and a short note. A review can be changed (a later one
+   * replaces it), never undone to new. What the person wrote and what the Guide answered stay as they were.
+   */
+  async review(id: string, outcome: Exclude<Review, 'new'>, by: string, note: string | null): Promise<void> {
+    const r = await this.pool.query(
+      `UPDATE guide_store.feedback SET review = $2, reviewed_by = $3, reviewed_at = $4, review_note = $5
+        WHERE id = $1 AND expires_at > $4`, [id, outcome, by, this.now(), note]);
+    if (!r.rowCount) throw new FeedbackNotFound('no such feedback');
+  }
+
+  /** Records a DPoP proof's identifier (a SHA-256) for ttlSeconds; false when it was already used (RFC 9449 §11.1). */
+  async claimDpopJti(digest: Buffer, ttlSeconds: number): Promise<boolean> {
+    await this.pool.query('DELETE FROM guide_store.dpop_jti WHERE expires_at < $1', [this.now()]);
+    const r = await this.pool.query(
+      'INSERT INTO guide_store.dpop_jti (digest, expires_at) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [digest, new Date(this.now().getTime() + ttlSeconds * 1000)]);
+    return r.rowCount === 1;
   }
 
   /**

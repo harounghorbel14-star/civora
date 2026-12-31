@@ -226,7 +226,8 @@ for p in citizens staff; do
   echo "  info civora-$p as imported, before policy: $before rule(s) not met (Keycloak's built-in defaults)"
   extra=(--smtp-host kr-mail --smtp-port 1025 --sms-sender simulated)
   [ "$p" = citizens ] && extra+=(--provisioner-secret-out "$work/provisioner.secret" --pairwise-out "$work/pairwise.json" --web-client-jwks "$work/web-client.jwks.json" --health-client-jwks "$work/web-client.jwks.json")
-  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret" --web-client-jwks "$work/staff-web-client.jwks.json" --health-client-jwks "$work/clinic-client.jwks.json")
+  # Phase 10: the Workspace signs for the Guide console's client (civora-guide-web) with its own key, as for civora-staff-web.
+  [ "$p" = staff ] && extra+=(--provisioner-secret-out "$work/staff-provisioner.secret" --web-client-jwks "$work/staff-web-client.jwks.json" --health-client-jwks "$work/clinic-client.jwks.json" --guide-client-jwks "$work/staff-web-client.jwks.json")
   [ "$p" = staff ] && extra+=(--approved-keys "$approved")
   python3 "$repo/infra/keycloak/apply-realm-policy.py" --server "$kc" --realm "civora-$p" --profile "$p" --export "$work/$p.live.json" "${extra[@]}" | sed 's/^/  /'
   if out=$(python3 "$checker" "$work/$p.live.json" --profile "$p" --live --require-approved-keys --self-test); then

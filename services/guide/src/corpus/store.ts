@@ -18,7 +18,11 @@ export interface SourceRecord {
   indexedAt: string | null;
   indexedCorpusVersion: number | null;
   chunks: number;
+  /** Withdrawn from the admin console (work package 8b): by whom (a staff subject), when, why; null while active. */
+  withdrawal: { by: string; at: string; reason: string } | null;
 }
+
+export class SourceNotActive extends Error {}
 
 export interface NewSource {
   kind: SourceRecord['kind'];
@@ -33,7 +37,7 @@ const LICENCE = {
 } as const;
 
 const SELECT = `SELECT s.id, s.kind, s.procedure_code, s.procedure_version, s.review_status, s.served_in, s.checksum, s.status,
-  to_char(s.last_verified_on, 'YYYY-MM-DD') AS last_verified_on, s.indexed_at, s.indexed_corpus_version,
+  to_char(s.last_verified_on, 'YYYY-MM-DD') AS last_verified_on, s.indexed_at, s.indexed_corpus_version, s.withdrawn_by, s.withdrawn_at, s.withdrawal_reason,
   (SELECT count(*) FROM guide.chunk c WHERE c.source_id = s.id)::int AS chunks FROM guide.source s`;
 
 function record(r: Record<string, unknown>): SourceRecord {
@@ -45,6 +49,7 @@ function record(r: Record<string, unknown>): SourceRecord {
     indexedAt: r.indexed_at ? (r.indexed_at as Date).toISOString() : null,
     indexedCorpusVersion: r.indexed_corpus_version === null || r.indexed_corpus_version === undefined ? null : Number(r.indexed_corpus_version),
     chunks: r.chunks as number,
+    withdrawal: r.withdrawn_at ? { by: r.withdrawn_by as string, at: (r.withdrawn_at as Date).toISOString(), reason: r.withdrawal_reason as string } : null,
   };
 }
 
@@ -58,6 +63,28 @@ export class CorpusStore {
   async get(id: string): Promise<SourceRecord | null> {
     const r = (await this.pool.query(`${SELECT} WHERE s.id = $1`, [id])).rows[0];
     return r ? record(r) : null;
+  }
+
+  /**
+   * Takes a source out of answers (work package 8b): it is no longer searched or cited, and the corpus version moves on.
+   * Its passages stay, so an editor who registers or reindexes it again brings it back. Refused unless it is active.
+   */
+  async withdraw(id: string, by: string, reason: string): Promise<SourceRecord> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r = await client.query(`UPDATE guide.source SET status = 'withdrawn', withdrawn_by = $2, withdrawn_at = now(), withdrawal_reason = $3
+         WHERE id = $1 AND status = 'active' RETURNING id`, [id, by, reason]);
+      if (!r.rowCount) throw new SourceNotActive('no active source with this id');
+      await client.query('UPDATE guide.corpus_state SET version = version + 1, changed_at = now()');
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw e;
+    } finally {
+      client.release();
+    }
+    return (await this.get(id))!;
   }
 
   async corpusVersion(): Promise<number> {
@@ -75,8 +102,8 @@ export class CorpusStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const existing = (await client.query('SELECT id, checksum, indexed_at, analyser FROM guide.source WHERE kind = $1 AND procedure_code = $2 FOR UPDATE', [s.kind, p.code])).rows[0] as
-        { id: string; checksum: string; indexed_at: Date | null; analyser: string } | undefined;
+      const existing = (await client.query('SELECT id, checksum, indexed_at, analyser, status FROM guide.source WHERE kind = $1 AND procedure_code = $2 FOR UPDATE', [s.kind, p.code])).rows[0] as
+        { id: string; checksum: string; indexed_at: Date | null; analyser: string; status: SourceRecord['status'] } | undefined;
       // Unchanged content is not indexed again, unless some passage lacks a vector from the embedding model in use
       // (work package 7: the model came after the content, or the model changed).
       const model = embed?.current?.();
@@ -84,9 +111,13 @@ export class CorpusStore {
         `SELECT count(*) AS n FROM guide.chunk c LEFT JOIN guide.embedding e ON e.chunk_id = c.id AND e.model = $2 AND e.model_checksum = $3
           WHERE c.source_id = $1 AND e.chunk_id IS NULL`, [existing.id, model.model, model.checksum])).rows[0].n) > 0 : false;
       if (existing && existing.checksum === s.checksum && existing.indexed_at && existing.analyser === ANALYSER && !vectorsMissing) {
-        await client.query("UPDATE guide.source SET status = 'active', retrieved_at = now() WHERE id = $1", [existing.id]);
+        await client.query(`UPDATE guide.source SET status = 'active', withdrawn_by = NULL, withdrawn_at = NULL, withdrawal_reason = NULL, retrieved_at = now()
+          WHERE id = $1`, [existing.id]);
+        // A withdrawn source served again changes what can be cited, though its content did not change.
+        const back = existing.status === 'withdrawn';
+        if (back) await client.query('UPDATE guide.corpus_state SET version = version + 1, changed_at = now()');
         await client.query('COMMIT');
-        return { id: existing.id, changed: false };
+        return { id: existing.id, changed: back };
       }
       const version = Number((await client.query('UPDATE guide.corpus_state SET version = version + 1, changed_at = now() RETURNING version')).rows[0].version);
       const publishers = [...new Set(p.sources.map((x) => x.publisher))].join('; ').slice(0, 300);
@@ -98,7 +129,7 @@ export class CorpusStore {
       const id = existing
         ? (await client.query(`UPDATE guide.source SET kind = $1, procedure_code = $2, procedure_slug = $3, procedure_version = $4, category = $5, title = $6,
             institution = $7, publisher = $8, official_sources = $9, online_url = $10, retrieved_at = now(), last_verified_on = $11, checksum = $12,
-            human_reviewer = $13, review_status = $14, licence_status = $15, served_in = $16, registered_by = $17, status = 'active', indexed_at = now(),
+            human_reviewer = $13, review_status = $14, licence_status = $15, served_in = $16, registered_by = $17, status = 'active', withdrawn_by = NULL, withdrawn_at = NULL, withdrawal_reason = NULL, indexed_at = now(),
             indexed_corpus_version = $18, analyser = $19 WHERE id = $20 RETURNING id`, [...values, existing.id])).rows[0].id as string
         : (await client.query(`INSERT INTO guide.source (kind, procedure_code, procedure_slug, procedure_version, category, title, institution, publisher,
             official_sources, online_url, retrieved_at, last_verified_on, checksum, human_reviewer, review_status, licence_status, served_in, registered_by,
