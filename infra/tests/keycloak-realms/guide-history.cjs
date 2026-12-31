@@ -67,6 +67,12 @@ async function keycloak(page, who, ms = 30000) {
   return !page.url().startsWith(KC);
 }
 
+/** A Keycloak account id, which is a UUID; anything else is refused, so only that shape reaches GUIDE_HISTORY_OUT. */
+const KEYCLOAK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function keycloakId(v) {
+  return typeof v === 'string' && KEYCLOAK_ID.test(v) ? v : null;
+}
+
 /** A citizen registered through the core, with an authenticator app, signed in to the citizen web app. */
 async function citizen(browser, lang) {
   const email = `guide.history.${lang}.${tag()}@example.invalid`;
@@ -83,7 +89,7 @@ async function citizen(browser, lang) {
   await waitFor(() => x.page.url().startsWith(KC), 10000);
   await keycloak(x.page, who);
   who.ok = await waitFor(() => visible(x.page, '[data-testid=sign-out]'), 15000);
-  who.id = (await userByEmail('civora-citizens', email))?.id ?? null;
+  who.id = keycloakId((await userByEmail('civora-citizens', email))?.id);
   return who;
 }
 
@@ -211,7 +217,7 @@ async function axe(page, label) {
   } catch (e) {
     check('the history journey ran to its end', false, e && e.stack ? e.stack.split('\n').slice(0, 4).join(' ') : String(e));
   } finally {
-    fs.writeFileSync(process.env.GUIDE_HISTORY_OUT, JSON.stringify({ phone: PHONE, keycloakIds: ids.filter(Boolean) }));
+    fs.writeFileSync(process.env.GUIDE_HISTORY_OUT, JSON.stringify({ phone: PHONE, keycloakIds: ids.map(keycloakId).filter(Boolean) }));
     await browser.close();
   }
   process.exit(lib.failures() ? 1 : 0);
