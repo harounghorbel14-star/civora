@@ -42,6 +42,10 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/appointments', 'ws.appt.title'],
   ['workspace/reconciliation', 'recon.title'],
   ['workspace/payment-alerts', 'payAlerts.title'],
+  // Phase 10 work package 8b: the Guide console (docs/phase-10/09).
+  ['workspace/guide/runs', 'gc.runs.title'],
+  ['workspace/guide/feedback', 'gc.fb.title'],
+  ['workspace/guide', 'gc.title'],
   ['workspace', 'ws.queue.title'],
   ['health/access-log', 'health.log.title'],
   ['health/privacy', 'health.privacy.title'],

@@ -16,6 +16,9 @@
 #      record source; synthetic data only) beside these realms: journey J6 and its break-glass variant through the
 #      citizen web app and the clinic app, the supervisor's review, an axe-core audit; no clinical content in the core,
 #      the apps' logs or the bridge's own database (P7-AC3).
+#   8. (part guide, Phase 10 work package 8b; not in the default set) guide-ai on PostgreSQL with pgvector and the 26
+#      drafts (dev and test only, P10-DEC2), no model; the Guide console in the Workspace: its own client, guide-ai's roles
+#      and tenant, the corpus, evaluation runs, the review queue, an axe-core audit; no phone number from a question kept.
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -26,20 +29,23 @@ mail_image="docker.io/axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8
 # The same pins as ci.yml (Phase 6 doc 03): SeaweedFS 3.97 (S3-compatible object store) and ClamAV 1.4 (clamd).
 s3_image="chrislusf/seaweedfs@sha256:bb05d66d2963b1cc48073190781c3dd29e2c4c88a2ae2986bf58e38c86d89c6e"
 clamav_image="clamav/clamav@sha256:55e069d518bf0306ed598f1b8a3c686ec48dfa58361af2515ecc95df1ae0e9a8"
+# The same pin as ci.yml's guide jobs (Phase 10): PostgreSQL 16 with pgvector 0.8.7.
+guide_db_image="pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""; guide_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
-remove() { docker rm -fv kr-keycloak kr-db kr-mail kr-s3 kr-clamd >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
+remove() { docker rm -fv kr-keycloak kr-db kr-mail kr-s3 kr-clamd kr-guide-db >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 # The health cluster (part health) is a compose project of its own; taken down with its volumes (synthetic data only).
 health_down() { docker compose -p civora-health -f "$repo/infra/compose/health.compose.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
-cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
+cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid" "$guide_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
   [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work"; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 fail=0
 # PARTS: comma-separated subset of login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3,diplomas (all by default; the nightly workflow runs them in parallel groups)
-# and health (Phase 7: only when named, as it starts the health cluster).
+# and health (Phase 7: only when named, as it starts the health cluster) and guide (Phase 10: only when named, as it
+# starts guide-ai and its PostgreSQL with pgvector).
 part() { [[ ",${PARTS:-login,account,org,eid,sso,web,negative,sms,wallet,editor,workspace,j3,diplomas}," == *",$1,"* ]]; }
 checker="$repo/infra/scripts/check-realm-security.py"
 
@@ -56,6 +62,10 @@ docker network create "$net" >/dev/null
 db_pw=$(rnd 24); app_pw=$(rnd 24); kc_pw=$(rnd 24)
 docker run -d --name kr-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$db_pw" -e POSTGRES_USER=civora_core -e POSTGRES_DB=civora_core postgres:16-alpine >/dev/null
 docker run -d --name kr-mail --network "$net" -p 127.0.0.1::8025 -p 127.0.0.1::1025 "$mail_image" >/dev/null
+if part guide; then
+  guide_db_pw=$(rnd 24); guide_app_pw=$(rnd 24); guide_store_pw=$(rnd 24)
+  docker run -d --name kr-guide-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$guide_db_pw" -e POSTGRES_USER=civora_guide -e POSTGRES_DB=civora_guide "$guide_db_image" >/dev/null
+fi
 # Phase 6 (doc phase-6/03): case documents need an object store, a key-encryption key and a malware scanner. Started
 # early so that ClamAV loads its signatures (those in its image; no update from the network) while Keycloak starts.
 docs_env=()
@@ -354,14 +364,44 @@ if part editor; then
   [ "$waited" = 1 ] || { echo "  FAIL editor web app did not start"; tail -20 "$work/editor.log"; exit 1; }  # bounded wait
   stamp "staff web app (editor mode) up at $editor"
 fi
+# Phase 10 work package 8b (part guide): guide-ai as in a cell, apart from the core: the corpus in its database, the
+# conversations and feedback in another (P10-A2), each with its own least-privilege role; the 26 drafts (dev and test
+# only, P10-DEC2); no model, so every answer is quoted. It trusts this run's staff realm; the Workspace calls it.
+guide_env=()
+if part guide; then
+  guide_db_port=$(docker port kr-guide-db 5432/tcp | head -1 | sed 's/.*://')
+  waited=0; for _ in $(seq 1 120); do docker exec kr-guide-db pg_isready -h 127.0.0.1 -U civora_guide >/dev/null 2>&1 && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL timed out after 120 s waiting for the guide database"; exit 1; }  # bounded wait
+  sleep 2
+  docker exec kr-guide-db psql -qU civora_guide -d civora_guide -c "create database civora_guide_store" \
+    -c "create role civora_guide_app login nobypassrls password '$guide_app_pw'" -c "create role civora_guide_store_app login nobypassrls password '$guide_store_pw'" >/dev/null
+  guide_admin="postgres://civora_guide:$guide_db_pw@127.0.0.1:$guide_db_port"
+  (cd "$repo/services/guide" \
+    && DATABASE_URL="$guide_admin/civora_guide" node_modules/.bin/node-pg-migrate up --migrations-dir migrations-public --migration-file-language sql \
+      --migrations-table schema_migrations_guide --check-order >/dev/null \
+    && DATABASE_URL="$guide_admin/civora_guide_store" node_modules/.bin/node-pg-migrate up --migrations-dir migrations-store --migration-file-language sql \
+      --migrations-table schema_migrations_guide_store --check-order >/dev/null)
+  guide_port=$(free_port); guide="http://127.0.0.1:$guide_port"
+  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+    GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
+    GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" GUIDE_MODELS_DIR=)
+  (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
+    || { echo "  FAIL the drafts could not be loaded into guide-ai's corpus"; tail -20 "$work/guide-load.log"; exit 1; }
+  (cd "$repo" && exec "${guide_run[@]}" node services/guide/dist/src/main.js) >"$work/guide.log" 2>&1 &
+  guide_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$guide/healthz/ready" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL guide-ai did not start"; tail -20 "$work/guide.log"; exit 1; }  # bounded wait
+  guide_env=(GUIDE_URL="$guide")
+  stamp "guide-ai up at $guide (pgvector 0.8.7; the 26 drafts; no model: every answer quoted); it trusts the staff realm"
+fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
-# realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9) and the
-# university's issuer portal (Phase 9 week 8).
-if part workspace || part j3 || part diplomas; then
+# realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9), the
+# university's issuer portal (Phase 9 week 8) and the Guide console (Phase 10, its own client civora-guide-web).
+if part workspace || part j3 || part diplomas || part guide; then
   workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
-    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$workspace_port" -H 127.0.0.1) >"$work/workspace.log" 2>&1 &
+    NEXT_TELEMETRY_DISABLED=1 exec env "${guide_env[@]}" node_modules/.bin/next start -p "$workspace_port" -H 127.0.0.1) >"$work/workspace.log" 2>&1 &
   workspace_pid=$!
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$workspace/en" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL workspace web app did not start"; tail -20 "$work/workspace.log"; exit 1; }  # bounded wait
@@ -458,6 +498,22 @@ part diplomas && echo "Diplomas (Phase 9 week 8, P9-D3, P9-D4, P9-AC2): a SIMULA
 part diplomas && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
   REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 UNIVERSITY_TENANT="$university" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/diplomas.cjs" || fail=1; }
+part guide && echo "The Guide console in the Workspace (Phase 10 work package 8b, P10-D7): its own client, guide-ai's roles and tenant, the corpus, evaluation runs, the review queue, axe-core audit, in ar, fr, en:"
+part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WORKSPACE_URL="$workspace" GUIDE_URL="$guide" \
+  REPO_DIR="$repo" GUIDE_PHONE_OUT="$work/guide-phone.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-console.cjs" \
+  || { fail=1; echo "  info guide-ai's last requests (route, status; it logs no body):"; grep -v '"route":"health' "$work/guide.log" | tail -25 | sed 's/^/       /'; }; }
+# P10-SEC2: what the redactor removes from a question or a comment is kept nowhere: the synthetic phone number given in
+# the journey is in neither of guide-ai's databases (full dumps), nor its log, nor the Workspace's.
+if part guide; then
+  if [ -s "$work/guide-phone.txt" ]; then
+    for db in civora_guide civora_guide_store; do docker exec kr-guide-db pg_dump -U civora_guide -d "$db" --data-only > "$work/$db.sql" 2>/dev/null; done
+    if [ ! -s "$work/civora_guide_store.sql" ]; then echo "  FAIL guide-ai's store could not be read"; fail=1
+    elif grep -qF "$(cat "$work/guide-phone.txt")" "$work/civora_guide.sql" "$work/civora_guide_store.sql" "$work/guide.log" "$work/workspace.log"; then
+      echo "  FAIL the synthetic phone number given in a question was kept"; fail=1
+    else echo "  ok   P10-SEC2: the phone number given in a question, a comment and a staff note is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
+  else echo "  FAIL the Guide console journey did not start (no phone number written)"; fail=1; fi
+fi
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \
   REPO_DIR="$repo" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" \

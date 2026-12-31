@@ -87,6 +87,12 @@ export interface Session {
    * got from the same Keycloak session, for the same person (subject checked). Never sent to the core.
    */
   health?: { tokens: Tokens; dpop: DpopKey };
+  /**
+   * Phase 10 work package 8b, the Workspace: tokens of the Guide console's client (audience civora-guide only), bound to
+   * their own DPoP key; got from the same Keycloak session, for the same person (subject checked). Never sent to the
+   * core, and the core's tokens are never sent to guide-ai.
+   */
+  guide?: { tokens: Tokens; dpop: DpopKey };
   /** Phase 7, citizen app: a consent just given; its patient code is shown once (never in a URL). */
   healthGranted?: { id: string; patientCode: string; practitionerName: string };
   /** Phase 7, citizen app (finding PR-1): a health link through the national eID waiting for the eID's answer. */
@@ -140,6 +146,8 @@ export interface PendingLogin {
    * sent with it, so the session is found from here; the callback checks the ID token names the same person).
    */
   health?: { silent: boolean; reauth: boolean; sessionId: string };
+  /** A sign-in of the Guide console's client (Phase 10 work package 8b): silent or not, and the session it was started from. */
+  guide?: { silent: boolean; sessionId: string };
 }
 
 export const newId = (): string => randomBytes(32).toString('base64url');

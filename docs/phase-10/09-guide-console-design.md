@@ -100,17 +100,54 @@ client's key; the realm test and the dev cell pass the Workspace's key.
 | Realm checks | The three realm files conform; the staff realm's 68 negative controls rejected (10 new) |
 | Realm test with a real Keycloak 26.8.1 (`infra/tests/keycloak-realms/run.sh`, part `login`) | Both realms import; after the policy the live staff realm conforms with the Guide client's key pinned (69 negative controls); all checks passed |
 
-## 7. Part 2, the next pull request: the Workspace's pages
+## 7. Part 2: the Workspace's pages
 
-- The Workspace (`APP_MODE=workspace`) signs a person in to `civora-guide-web` silently from their Keycloak session
-  (`prompt=none`), with its own DPoP key and callback (`/auth/guide/callback`), and keeps those tokens apart from the
-  core's: guide-ai never sees a core token, and the core never sees a guide token.
-- Pages under `/<lang>/workspace/guide` in Arabic, French and English: the corpus (sources, reindex, withdraw), the
-  evaluation runs (start one, read one), the review queue (filter, review, note), the gateway's routes, switches and
-  usage. Each action is shown only to the role that may do it; guide-ai decides in any case.
-- A browser test with a real Keycloak and axe-core, in the realm test's `workspace` part.
+Built in the pull request stacked on part 1 (branch `claude/phase-10-wp8b-pages`).
+
+- **Sign-in.** The Workspace (`APP_MODE=workspace` with `GUIDE_URL`) signs the officer in to `civora-guide-web`
+  (`GUIDE_CLIENT_ID`) from their Keycloak session, without asking (`prompt=none`). The client has its own callback
+  (`/auth/guide/callback`), its pending-login cookie reaches only that path, and its tokens are bound to a new DPoP key.
+  The callback refuses an ID token for anyone but the person of the Workspace session. The Guide tokens stay in the
+  server's session beside the core's: guide-ai never sees a core token, and the core never sees a Guide token. The
+  browser holds neither and never calls guide-ai.
+- **Sign-in loops.** A silent attempt that fails becomes one ordinary sign-in. If that fails too, the page shows its
+  notice and a link to sign in, and does not try again on its own. Without this rule, a Keycloak session of another
+  account would send the browser round in a loop.
+- **Calls.** `lib/guide-admin.ts` calls `/v1/admin/...` only. A path that a URL parser would rewrite (dot segments,
+  encoded dots or slashes, a double slash) is refused before anything is sent. It refreshes the token when due. A 401
+  drops the Guide token and the officer signs in again; a 403 is guide-ai's answer and is shown as such. Every answer
+  is checked against guide-ai's views before it is shown, and an answer out of shape counts as guide-ai being out of
+  reach.
+- **Pages** under `/<lang>/workspace/guide`, in Arabic (right to left), French and English, with a link in the
+  Workspace's navigation:
+  - corpus and gateway: the sources (editors only; index again, withdraw with a reason of 3 to 300 characters), the
+    model routes and whether a model is loaded, the operator's switches, the use of the last two days;
+  - evaluation runs: the latest first; a form to start one (evaluators only: sets, languages, questions per language);
+    one run with its sets and their status, its figures per language and pooled, the red team and the gates. On draft
+    sets every page says the figures are estimates, never acceptance;
+  - the review queue: filter by review and rating, 20 at a time with a link to older ones; the question as stored,
+    with counts of what the redactor removed; the answer's record; "reviewed" for both roles, "corrected" for editors
+    only, with an optional note that guide-ai redacts.
+  Each action is offered only to the role guide-ai allows it to; guide-ai checks again in any case. An officer without
+  a Guide role, or of another organisation than the cell operator, sees no console.
+- **Tests.** Unit tests (`apps/web/lib/guide-admin.test.ts`): configuration, the client's sign-in, the call with its
+  DPoP proof and refresh, refused paths, each parser against guide-ai's views. The realm test's `guide` part
+  (`PARTS=guide infra/tests/keycloak-realms/run.sh`, and a half of its own in the nightly run) runs the whole journey
+  with a real Keycloak 26.8.1, guide-ai on pgvector 0.8.7 with the 26 drafts and no model, and the Workspace's
+  production build:
+  - four synthetic staff accounts (an editor, an evaluator, an officer without a Guide role, an editor of another
+    organisation);
+  - re-index, withdraw (a short reason refused by the server) and restore a source;
+  - a run followed to its end;
+  - reviews and corrections, with a phone number redacted from a staff note;
+  - axe-core on every page in the three languages.
+  After the journey, the synthetic phone number given in a question, a comment and a note is searched for in both of
+  guide-ai's databases (full dumps), its log and the Workspace's log.
 
 ## 8. Still needs people
+
+- A review of part 2's pages, their wording in the three languages (PROPOSED, not yet read by native speakers, Q10-3)
+  and their accessibility by people who use assistive technology; axe-core finds only part of what fails.
 
 - The roles' scope and who holds them: the founder (with the operator).
 - A security review of the new client and of guide-ai's token checks before any exposure.
