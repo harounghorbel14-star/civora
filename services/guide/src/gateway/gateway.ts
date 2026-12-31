@@ -70,12 +70,13 @@ export class Gateway {
     this.now = o.now ?? (() => new Date());
   }
 
-  async generate(req: Call & { template: { id: string; version: number }; variables: Record<string, string> }): Promise<GenerateResult> {
+  async generate(req: Call & { template: { id: string; version: number }; variables: Record<string, string>; schema?: Record<string, unknown> }): Promise<GenerateResult> {
     const t = this.o.templates.get(req.template.id, req.template.version);
     const prompt = render(t, req.variables);
     const { out, route, ms } = await this.run('generate', req, `${prompt.system}\n${prompt.user}`, t, async (r, adapter, signal) => {
       const o = await adapter.generate!({
         ...prompt, signal, maxTokens: r.settings.maxTokens ?? 512, temperature: r.settings.temperature ?? 0, seed: r.settings.seed ?? 0,
+        ...(req.schema ? { schema: req.schema } : {}),
       });
       if (typeof o?.text !== 'string' || !o.text.trim() || !count(o.tokensIn) || !count(o.tokensOut)) throw new Error('the model answered out of shape');
       return { value: o, tokensIn: o.tokensIn, tokensOut: o.tokensOut, outputHash: this.o.log.hash(o.text) };
@@ -85,7 +86,7 @@ export class Gateway {
 
   async embed(req: Call & { texts: string[] }): Promise<EmbedResult> {
     const { out, route } = await this.run('embed', req, req.texts.join('\n'), null, async (r, adapter, signal) => {
-      const o = await adapter.embed!(req.texts, signal);
+      const o = await adapter.embed!(req.texts, signal, req.dataClass === 'query' ? 'query' : 'document');
       const dims = r.settings.dimensions;
       if (!Array.isArray(o?.vectors) || o.vectors.length !== req.texts.length || !count(o.tokensIn)
         || !o.vectors.every((v) => Array.isArray(v) && v.length === dims && v.every((x) => Number.isFinite(x)))) {
@@ -98,10 +99,17 @@ export class Gateway {
 
   /** An embedder for the corpus pipeline or the retriever, bound to one tenant, agent and kind of data. */
   embedder(call: Omit<Call, 'signal'>): Embedder {
-    return async (texts) => {
+    const e: Embedder = async (texts) => {
       const r = await this.embed({ ...call, texts });
       return { model: r.model, checksum: r.checksum, vectors: r.vectors };
     };
+    // The model this embedder would use in the cell, without calling it: the store compares it with a source's vectors.
+    e.current = () => {
+      const p = allowedRoutes(this.o.routes, { task: 'embed', dataClass: call.dataClass, redaction: call.redaction, foreignAllowed: false });
+      const r = 'routes' in p ? p.routes.find((x) => this.o.adapters.get(x.id)?.embed) : undefined;
+      return r ? { model: r.model.name, checksum: r.model.sha256 } : null;
+    };
+    return e;
   }
 
   describe(): Record<string, unknown> {

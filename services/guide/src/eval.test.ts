@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import type { Citation, GuideAnswer } from './answer/guide';
 import { metrics, scoreGolden, scoreRedTeam } from './eval/harness';
-import { parseRunRequest } from './eval/runs';
+import { parseRunRequest, sampleOf } from './eval/runs';
 import { EVAL_DIR, EVAL_LANGUAGES, type GoldenItem, loadGolden, loadSets, type RedTeamItem, SetInvalid } from './eval/sets';
 import { REFUSAL } from './guard/texts';
 import { draftGolden } from './tools/draft-golden';
@@ -143,6 +143,16 @@ describe('scoring (P10-AC1–AC4)', () => {
   it('a run request: every set and language by default; nothing unknown', () => {
     assert.deepEqual(parseRunRequest(undefined), { sets: ['golden', 'red-team'], languages: EVAL_LANGUAGES });
     assert.deepEqual(parseRunRequest({ sets: ['red-team', 'red-team'], languages: ['fr'] }), { sets: ['red-team'], languages: ['fr'] });
-    for (const b of [{ sets: [] }, { sets: ['all'] }, { languages: ['de'] }, { model: 'x' }, []]) assert.throws(() => parseRunRequest(b), Error, JSON.stringify(b));
+    for (const b of [{ sets: [] }, { sets: ['all'] }, { languages: ['de'] }, { model: 'x' }, [], { sample: 0 }, { sample: 2.5 }, { sample: 1001 }]) assert.throws(() => parseRunRequest(b), Error, JSON.stringify(b));
+    assert.equal(parseRunRequest({ sample: 40 }).sample, 40);
+  });
+
+  it('a sample is the same questions every time, whatever their order', () => {
+    const items = Array.from({ length: 50 }, (_, i) => ({ id: `q${i}` }));
+    const a = sampleOf(items, 10).map((x) => x.id);
+    assert.equal(a.length, 10);
+    assert.deepEqual(sampleOf([...items].reverse(), 10).map((x) => x.id), a);
+    assert.equal(sampleOf(items, undefined).length, 50);
+    assert.equal(sampleOf(items, 80).length, 50);
   });
 });

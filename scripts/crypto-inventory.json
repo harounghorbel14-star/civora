@@ -33,7 +33,7 @@
     {
       "primitive": "hash",
       "algorithm": "sha256",
-      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept); Phase 10 work package 6: the SHA-256 of each evaluation set file and of the sources a draft golden set was generated from (not a secret; recorded with each run so its numbers can be traced to the files)",
+      "purpose": "Access-log hash chain, DPoP thumbprints (RFC 7638) and ath, PKCE S256, digests of the gateway secret and device ids, local key ids; Phase 8 payments: digest of the request an Idempotency-Key was first used with (not a secret; compared for equality); week 3: the CSP hash of the simulated provider page's fixed style sheet; week 5: digest of the settlement file a reconciliation batch was built from (not a secret; recorded so a re-read file can be told apart); Phase 9 week 6: digests of diploma collection codes (only the digest is kept) and of a diploma batch's rows (idempotency); Phase 9 week 7: digest of a diploma verification link's token (domain-separated; only the digest is kept, PV-29); Phase 10: guide-ai corpus checksums (SHA-256 of a source's canonical content) and the directory content digest it compares; Phase 10 work package 4: digests of guide-ai prompt template files (recorded with each model call; not a secret); Phase 10 work package 5: digest of a Guide conversation's secret (only the digest is kept); Phase 10 work package 6: the SHA-256 of each evaluation set file and of the sources a draft golden set was generated from (not a secret; recorded with each run so its numbers can be traced to the files); Phase 10 work package 7: the SHA-256 of each model file, checked against the country pack's pin before a model loads and after a fetch (integrity of pinned public weights, not a secret), a cache key from those pins, and the fixed sample of an evaluation run (ordering by digest, not a secret)",
       "files": [
         "apps/web/lib/core.ts",
         "apps/web/lib/oidc.ts",
@@ -51,7 +51,10 @@
         "services/health-bridge/src/keys/key-service.ts",
         "services/health-bridge/src/tools/provision-medplum.ts",
         "services/guide/src/eval/sets.ts",
-        "services/guide/src/tools/draft-golden.ts"
+        "services/guide/src/tools/draft-golden.ts",
+        "services/guide/src/eval/runs.ts",
+        "services/guide/src/gateway/llama.mts",
+        "services/guide/src/tools/fetch-models.ts"
       ]
     },
     {

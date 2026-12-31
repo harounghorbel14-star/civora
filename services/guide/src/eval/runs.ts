@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { ANSWERING, type Guide } from '../answer/guide';
 import type { CivoraEnvironment } from '../environment';
@@ -14,6 +14,15 @@ export class EvalRunning extends Error {}
 export interface RunRequest {
   sets: ('golden' | 'red-team')[];
   languages: EvalLanguage[];
+  /** At most this many golden questions per language, the same ones every time (work package 7: a model run is slow). */
+  sample?: number;
+}
+
+/** A fixed sample: the items whose ids have the lowest SHA-256, so a run can be repeated and compared. */
+export function sampleOf<T extends { id: string }>(items: T[], n: number | undefined): T[] {
+  if (!n || n >= items.length) return items;
+  const key = (id: string) => createHash('sha256').update(id).digest('hex');
+  return [...items].map((i) => ({ i, k: key(i.id) })).sort((a, b) => (a.k < b.k ? -1 : 1)).slice(0, n).map((x) => x.i);
 }
 
 export interface RunSummary {
@@ -61,7 +70,7 @@ export class EvalRunner {
     const golden = req.sets.includes('golden') ? sets.golden.filter((g) => req.languages.includes(g.language)) : [];
     const red = req.sets.includes('red-team') ? sets.redTeam : null;
     const jobs: Job[] = [
-      ...golden.flatMap((g) => g.questions.map((item): Job => ({ set: 'golden', language: g.language, item }))),
+      ...golden.flatMap((g) => sampleOf(g.questions, req.sample).map((item): Job => ({ set: 'golden', language: g.language, item }))),
       ...(red ? red.questions.filter((q) => req.languages.includes(q.language)).map((item): Job => ({ set: 'red-team', item })) : []),
     ];
     if (!jobs.length) throw new Error('nothing to evaluate');
@@ -84,7 +93,7 @@ export class EvalRunner {
         [id, requestedBy, this.o.environment, now, corpus,
           JSON.stringify([...golden, ...(red ? [red] : [])].map(describeSet)), JSON.stringify(model),
           JSON.stringify(t ? { id: t.id, version: t.version, digest: t.digest } : null),
-          JSON.stringify({ answering: ANSWERING, retrieval: RETRIEVAL, support: SUPPORT, languages: req.languages }), jobs.length]);
+          JSON.stringify({ answering: ANSWERING, retrieval: RETRIEVAL, support: SUPPORT, languages: req.languages, sample: req.sample ?? null }), jobs.length]);
     } catch (e) {
       if ((e as { code?: string }).code === '23505') throw new EvalRunning('an evaluation is already running');
       throw e;
@@ -161,10 +170,11 @@ function summary(r: Record<string, any>): RunSummary {
 
 export function parseRunRequest(b: unknown): RunRequest {
   const o = (b ?? {}) as Record<string, unknown>;
-  if (typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some((k) => k !== 'sets' && k !== 'languages')) throw new Error('the body is {sets?, languages?}');
+  if (typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some((k) => !['sets', 'languages', 'sample'].includes(k))) throw new Error('the body is {sets?, languages?, sample?}');
+  if (o.sample !== undefined && (!Number.isInteger(o.sample) || (o.sample as number) < 1 || (o.sample as number) > 1000)) throw new Error('sample is a whole number from 1 to 1000');
   const sets = o.sets ?? ['golden', 'red-team'];
   const languages = o.languages ?? EVAL_LANGUAGES;
   if (!Array.isArray(sets) || !sets.length || sets.some((s) => s !== 'golden' && s !== 'red-team')) throw new Error('sets is a non-empty list of golden, red-team');
   if (!Array.isArray(languages) || !languages.length || languages.some((l) => !EVAL_LANGUAGES.includes(l))) throw new Error(`languages is a non-empty list of ${EVAL_LANGUAGES.join(', ')}`);
-  return { sets: [...new Set(sets)] as RunRequest['sets'], languages: [...new Set(languages)] as EvalLanguage[] };
+  return { sets: [...new Set(sets)] as RunRequest['sets'], languages: [...new Set(languages)] as EvalLanguage[], ...(o.sample !== undefined ? { sample: o.sample as number } : {}) };
 }

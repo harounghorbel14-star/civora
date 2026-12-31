@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Client, Pool } from 'pg';
 import { StaffVerifier } from './auth/staff';
-import { CorpusPipeline } from './corpus/pipeline';
+import { CorpusPipeline, type Embedder } from './corpus/pipeline';
 import { dropDatabase, freshGuideDatabase, migrate, testGateway, unusedGuide } from './db.test.helper';
 import { CorpusStore } from './corpus/store';
 import { createGuideServer } from './http';
@@ -126,6 +126,31 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
     assert.ok(Math.abs(r.rows[0].d) < 1e-6);
   });
 
+  it('unchanged content is indexed again only when its passages lack vectors from the embedding model in use (work package 7)', async () => {
+    let model = { model: 'synthetic-embed-a', checksum: 'a'.repeat(64) };
+    const calls: number[] = [];
+    const embed: Embedder = Object.assign(async (texts: string[]) => {
+      calls.push(texts.length);
+      return { ...model, vectors: texts.map((_, i) => [1, i % 5, 2]) };
+    }, { current: () => model });
+    const pipeline = new CorpusPipeline(new CorpusStore(pool), 'test', null, DRAFTS, embed);
+    const vectors = async (m: string) => Number((await pool.query(`select count(*) n from guide.embedding e join guide.chunk c on c.id = e.chunk_id where e.model = $1`, [m])).rows[0].n);
+    const passages = Number((await pool.query('select count(*) n from guide.chunk')).rows[0].n);
+    assert.deepEqual(await pipeline.registerAllDrafts('test'), { registered: 26, changed: 26 }, 'the content came before the model');
+    assert.equal(await vectors('synthetic-embed-a'), passages);
+    assert.equal(calls.length, 26);
+    assert.deepEqual(await pipeline.registerAllDrafts('test'), { registered: 26, changed: 0 }, 'every passage has its vector');
+    assert.equal(calls.length, 26, 'and the model is not called');
+    model = { model: 'synthetic-embed-b', checksum: 'b'.repeat(64) };
+    assert.deepEqual(await pipeline.registerAllDrafts('test'), { registered: 26, changed: 26 }, 'another model: indexed again');
+    assert.equal(await vectors('synthetic-embed-b'), passages);
+    assert.equal(await vectors('synthetic-embed-a'), 0, 'the old vectors went with the old passages');
+    model = { model: 'synthetic-embed-b', checksum: 'c'.repeat(64) };
+    assert.deepEqual(await pipeline.registerAllDrafts('test'), { registered: 26, changed: 26 }, 'the same name with another checksum is another model');
+    const without = new CorpusPipeline(new CorpusStore(pool), 'test', null, DRAFTS);
+    assert.deepEqual(await without.registerAllDrafts('test'), { registered: 26, changed: 0 }, 'without an embedding model, vectors are not asked for');
+  });
+
   describe('admin routes', () => {
     const call = async (method: string, path: string, auth?: string, body?: unknown) => {
       const r = await fetch(`${base}${path}`, { method, headers: { ...(auth ? { authorization: `Bearer ${auth}` } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -142,7 +167,9 @@ describe('guide corpus on PostgreSQL (P10-D1, DB1–DB3, API3)', { skip: !adminU
       const r = await call('GET', '/v1/admin/corpus/sources', await token({ tenant_id: OPERATOR, realm_access: { roles: ['guide-editor'] } }));
       assert.equal(r.status, 200);
       assert.equal(r.body.sources.length, 26);
-      assert.equal(r.body.corpus_version, 26);
+      // The version counts every change, the earlier tests' re-indexing included (work package 7 added three rounds).
+      assert.equal(r.body.corpus_version, Number((await pool.query('select version from guide.corpus_state')).rows[0].version));
+      assert.ok(r.body.corpus_version >= 26);
     });
 
     it('registers and reindexes a source; refuses a bad body, an unknown draft and an unknown source', async () => {

@@ -7,7 +7,10 @@ import { type Draft, DraftsRefused, loadDrafts } from './drafts';
 import type { CorpusStore, SourceRecord } from './store';
 
 export type SourceKind = SourceRecord['kind'];
-export type Embedder = (texts: string[]) => Promise<{ model: string; checksum: string; vectors: number[][] }>;
+export type Embedder = ((texts: string[]) => Promise<{ model: string; checksum: string; vectors: number[][] }>) & {
+  /** The model it would use now, if it can tell without a call. */
+  current?: () => { model: string; checksum: string } | null;
+};
 
 export class NotFound extends Error {}
 

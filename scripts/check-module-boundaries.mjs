@@ -26,7 +26,7 @@ function walk(dir, out = []) {
     const p = join(dir, name);
     const s = statSync(p);
     if (s.isDirectory()) walk(p, out);
-    else if (/\.(ts|tsx|mjs|js)$/.test(name)) out.push(p);
+    else if (/\.(ts|tsx|mts|mjs|js)$/.test(name)) out.push(p);
   }
   return out;
 }
@@ -109,7 +109,8 @@ const guideDir = join(root, 'services', 'guide');
 let guideFiles = [];
 try { guideFiles = walk(join(guideDir, 'src')); } catch { /* no guide in this tree */ }
 // The country pack (model routes, the agents' switches) and the flag provider are shared packages, read-only here.
-const GUIDE_PACKAGES = new Set(['jose', 'pg', 'node-pg-migrate', '@civora/country-packs', '@civora/feature-flags']);
+// node-llama-cpp (work package 7, docs/phase-10/07): the CPU runtime of the pinned models, loaded by gateway/llama.mts only.
+const GUIDE_PACKAGES = new Set(['jose', 'pg', 'node-pg-migrate', 'node-llama-cpp', '@civora/country-packs', '@civora/feature-flags']);
 const catalogueTables = /\bcatalogue\.(service|service_version|requirement|source|office|version_office|canonical_content|normalise)\b/;
 for (const file of guideFiles) {
   for (const spec of importsOf(file)) {

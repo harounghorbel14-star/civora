@@ -25,6 +25,11 @@ export type GatewayRoute = Omit<ModelRoute, 'runtime'> & { runtime: ModelRoute['
 export interface GenerateInput {
   system: string;
   user: string;
+  /**
+   * A JSON schema for the answer. A runtime that can constrain its decoding to it does (llama.cpp, work package 7). The
+   * gateway does not check the answer against it: the answer, whatever its shape, goes to the guardrails' check.
+   */
+  schema?: Record<string, unknown>;
   maxTokens: number;
   temperature: number;
   seed: number;
@@ -43,9 +48,12 @@ export interface EmbedOutput {
 }
 
 /** One model behind one route. A runtime that is not installed has no adapter, and its routes are unavailable. */
+/** What is embedded: a corpus passage, or a person's question (some embedding models want an instruction before it). */
+export type EmbedKind = 'document' | 'query';
+
 export interface ModelAdapter {
   generate?(input: GenerateInput): Promise<GenerateOutput>;
-  embed?(texts: string[], signal: AbortSignal): Promise<EmbedOutput>;
+  embed?(texts: string[], signal: AbortSignal, kind?: EmbedKind): Promise<EmbedOutput>;
 }
 
 export type Refusal =

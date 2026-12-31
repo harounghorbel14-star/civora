@@ -78,7 +78,8 @@
                   "maxTokens": { "type": "integer", "minimum": 1, "maximum": 4096 },
                   "temperature": { "type": "number", "minimum": 0, "maximum": 1 },
                   "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-                  "dimensions": { "type": "integer", "minimum": 8, "maximum": 4096 }
+                  "dimensions": { "type": "integer", "minimum": 8, "maximum": 4096 },
+                  "queryInstruction": { "type": "string", "minLength": 1, "maxLength": 300, "description": "An embedding model's instruction put before a question (not before corpus passages), as its card asks" }
                 }
               },
               "approval": {

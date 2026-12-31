@@ -47,7 +47,7 @@ export interface ModelRoute {
   location: 'cell' | 'in-country' | 'foreign';
   runtime: 'llama-cpp';
   model: { name: string; file: string; sha256: string; licence: string; card?: string; status: 'proposed' | 'accepted' };
-  settings: { contextSize?: number; maxTokens?: number; temperature?: number; seed?: number; dimensions?: number };
+  settings: { contextSize?: number; maxTokens?: number; temperature?: number; seed?: number; dimensions?: number; queryInstruction?: string };
   approval?: { by: string; on: string; reference: string };
 }
 

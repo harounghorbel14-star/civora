@@ -156,7 +156,7 @@ by other people, can measure it fairly.
 ## 7. Not here yet
 
 - The human evaluation panel (P10-T4): who sits on it, how answers are sampled and graded.
-- Runs with the model (work package 7): generated answers, their check failures, latency.
+- Runs with the model: done in work package 7 ([07](07-model-runtime-design.md) §6, §7).
 - Sets written and reviewed by native speakers, and a red team's own set (Q10-3).
 - A scheduled run, and a page for runs in the admin console (work package 10).
 
