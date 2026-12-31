@@ -1,0 +1,112 @@
+# Default values: production-shaped and secure by default. Environments override in values-<env>.yaml.
+# Every size, limit and count below is PROPOSED (P10-PV14): sized for a small model on the CPU, never measured in a cell.
+image:
+  repository: registry.civora.invalid/civora/guide   # replaced per environment; images are signed (ADR-027)
+  tag: ""                                             # defaults to .Chart.AppVersion; CI deploys by digest
+  digest: ""                                          # when set, takes precedence over tag
+  pullPolicy: IfNotPresent
+
+environment: staging          # dev | staging | pilot | prod (there is no setting for the Phase 5 drafts: P10-DEC2)
+countryPack: tn
+
+# The public limits are counted in each replica's memory (docs/phase-10/05 §6.1): two replicas allow twice as much.
+replicaCount: 2
+
+# The cell operator's institution (a tenant id): only its staff manage the corpus and the evaluations (P10-D7).
+operatorTenant: ""
+
+# The base URLs callers use to reach guide-ai (DPoP proofs name the URL they were made for, work package 8b).
+publicUrls: []
+
+# The services directory's public API (the published, signed catalogue): https outside dev and test. guide-ai checks
+# every signature against the catalogue's keys, whatever the transport.
+catalogue:
+  url: ""
+# The public directory's site, for links to published procedures (optional; an https origin outside dev and test).
+directorySiteUrl: ""
+
+identity:
+  issuerStaff: ""             # e.g. https://auth.staging.civora.invalid/realms/civora-staff
+  # 10b (docs/phase-10/13): the citizens realm, for a signed-in person's opt-in history. Empty: no history (404).
+  issuerCitizens: ""          # e.g. https://auth.staging.civora.invalid/realms/civora-citizens
+  keycloakInternalUrl: ""     # e.g. https://keycloak-service.keycloak.svc:8443 (the realms' keys are read there)
+
+# The public limits count per person: the web app's server names the person's address in X-Forwarded-For and guide-ai
+# takes the last entry (docs/phase-10/08 §3). Safe only while the web app alone can reach guide-ai: the chart refuses
+# true unless the network policy is on and lets in nothing but the web app's pods.
+trustProxy: true
+
+# Existing Secrets (External Secrets, from OpenBao), mounted as files, never environment variables. The corpus is on
+# pg-public (DI-37, T3); the guide store is a cluster of its own (DI-38, T2): never pg-public (P10-A2), never pg-core
+# (ADR-026). The runtime accounts are NOBYPASSRLS and own nothing; the migrations run as each cluster's owner.
+publicDatabase:
+  secret: { name: "", key: DATABASE_URL }
+  migrationsSecret: { name: "", key: DATABASE_URL }
+storeDatabase:
+  secret: { name: "", key: DATABASE_URL }
+  migrationsSecret: { name: "", key: DATABASE_URL }
+databaseTls:
+  caSecretName: ""            # the database CA (key ca.crt), mounted at /var/run/secrets/civora-db-ca
+
+migrations:
+  enabled: true
+  backoffLimit: 6
+
+# The country pack's models (P10-DEC1; PROPOSED models P10-PV1, P10-PV2; licence Q10-8). A read-only volume the operator
+# filled with fetch-models.js: guide-ai checks each file's SHA-256 before loading it and stops on any difference. Empty:
+# no model runs and every answer quotes the official passages. The weights are never in the image.
+models:
+  existingClaim: ""
+
+resources:                    # without a model
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 512Mi }
+modelResources:               # with the models: about 1.7 GB of weights, in memory, on the CPU
+  requests: { cpu: "2", memory: 3Gi }
+  limits: { memory: 4Gi }
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  # Callers: the web app's server (the public Guide page and the Workspace's console) in the release's namespace.
+  # No edge gateway: opening /v1/guide/* at the edge is the founder's decision (Q10-4).
+  ingressFromPods:
+    - { app.kubernetes.io/name: civora-web }
+  ingressFromNamespaces: []
+  # pg-public and the guide store: in-cluster pods (dev, rehearsal) and/or dedicated database nodes.
+  publicDatabasePodSelector: {}
+  publicDatabaseCidrs: []
+  storeDatabasePodSelector: {}
+  storeDatabaseCidrs: []
+  databaseNamespace: ""       # defaults to the release namespace
+  keycloakNamespace: keycloak # the staff realm's signing keys
+  keycloakPorts: [8443]
+  # Where catalogue.url is served (https). Nothing else is reached: no internet, no core database, no other pod.
+  catalogueTo:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress } }
+  cataloguePorts: [443]
+  # Prometheus, to the metrics port only (P10-SEC4, S10-2); it cannot reach the API, and the web app cannot read metrics.
+  metricsFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+
+service:
+  port: 80
+  targetPort: 3200
+
+# guide-ai's counters for abuse monitoring (floods, suspected prompt injections, redactions, the gateway's refusals), on a
+# port of their own. The alerts are the group civora-guide in infra/k8s/monitoring/civora-infrastructure-alerts.yaml.
+metrics:
+  port: 9464
+serviceMonitor:
+  enabled: false              # where the Prometheus Operator runs (kube-prometheus-stack); skipped without its CRD
+  interval: 30s
+  labels: { release: kube-prometheus-stack }
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+topologySpreadAcrossNodes: true

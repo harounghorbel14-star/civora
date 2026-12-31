@@ -1,0 +1,579 @@
+{
+ "status": "draft",
+ "register": "P10-PV11",
+ "note": "Two verb phrases per procedure and language: [formal, from the corpus title; everyday]. Written by the developer from the corpus titles and general knowledge, not by native speakers (Q10-3). Not procedure facts: they name a procedure, they say nothing about it.",
+ "names": {
+  "TN-AIN-001": {
+   "fr": [
+    "demander l'accès à l'information",
+    "obtenir une information d'une administration"
+   ],
+   "en": [
+    "request access to information",
+    "get information from a public body"
+   ],
+   "msa": [
+    "النفاذ إلى المعلومة",
+    "الحصول على معلومة من هيكل عمومي"
+   ],
+   "derja": [
+    "نطلب النفاذ للمعلومة",
+    "ناخو معلومة من الإدارة"
+   ],
+   "arabizi": [
+    "notlob el nafadh lel ma3louma",
+    "na5ou ma3louma mel idara"
+   ]
+  },
+  "TN-DOU-001": {
+   "fr": [
+    "déclarer des devises à la douane",
+    "déclarer de l'argent en devises à l'aéroport"
+   ],
+   "en": [
+    "declare foreign currency at customs",
+    "declare cash at the airport"
+   ],
+   "msa": [
+    "التصريح بالعملة الأجنبية لدى الديوانة",
+    "التصريح بالأموال بالعملة الصعبة في المطار"
+   ],
+   "derja": [
+    "نصرّح بالعملة الأجنبية في الديوانة",
+    "نصرّح بالفلوس بالدوفيز في المطار"
+   ],
+   "arabizi": [
+    "nsarra7 bel 3omla el ajnabiya fel diwana",
+    "nsarra7 bel flous bel devise fel matar"
+   ]
+  },
+  "TN-FIN-001": {
+   "fr": [
+    "obtenir un identifiant fiscal",
+    "avoir un matricule fiscal"
+   ],
+   "en": [
+    "get a tax identification number",
+    "get a tax ID"
+   ],
+   "msa": [
+    "الحصول على معرّف جبائي",
+    "الحصول على رقم جبائي"
+   ],
+   "derja": [
+    "نطلّع معرّف جبائي",
+    "نعمل ماتريكول فيسكال"
+   ],
+   "arabizi": [
+    "ntalla3 ma3raf jiba2i",
+    "na3mel matricule fiscal"
+   ]
+  },
+  "TN-FIN-002": {
+   "fr": [
+    "faire certifier des copies conformes aux originaux",
+    "légaliser une copie conforme"
+   ],
+   "en": [
+    "get copies certified as true to the originals",
+    "get a certified true copy"
+   ],
+   "msa": [
+    "الإشهاد بمطابقة النسخ للأصول",
+    "التعريف بنسخة مطابقة للأصل"
+   ],
+   "derja": [
+    "نعمل إشهاد بمطابقة النسخ للأصول",
+    "نصحّح نسخة مطابقة للأصل"
+   ],
+   "arabizi": [
+    "na3mel ichhed b moutab9et el nosa5 lel osoul",
+    "nsa77a7 copie conforme"
+   ]
+  },
+  "TN-FIN-003": {
+   "fr": [
+    "obtenir l'attestation de libération de véhicule auprès du service des impôts",
+    "obtenir le papier des impôts pour vendre ma voiture"
+   ],
+   "en": [
+    "get a vehicle tax clearance certificate from the tax office",
+    "get the tax paper to sell my car"
+   ],
+   "msa": [
+    "الحصول على مذكرة وسائل النقل الخاضعة للمعلوم الوحيد التعويضي",
+    "الحصول على وثيقة الأداءات لبيع سيارتي"
+   ],
+   "derja": [
+    "نطلّع المذكرة متاع وسائل النقل من القباضة",
+    "نطلّع ورقة الأداءات باش نبيع كرهبتي"
+   ],
+   "arabizi": [
+    "ntalla3 el mo4akkra mta3 wasa2el el na9l mel 9ebdha",
+    "ntalla3 war9et el ada2at bech nbi3 karhabti"
+   ]
+  },
+  "TN-FIN-004": {
+   "fr": [
+    "obtenir une attestation de mainlevée d'hypothèque",
+    "lever l'hypothèque sur ma maison"
+   ],
+   "en": [
+    "get a mortgage release certificate",
+    "lift the mortgage on my house"
+   ],
+   "msa": [
+    "الحصول على شهادة رفع اليد عن رهن",
+    "رفع الرهن عن منزلي"
+   ],
+   "derja": [
+    "نطلّع شهادة رفع اليد على الرهن",
+    "نرفع الرهن على داري"
+   ],
+   "arabizi": [
+    "ntalla3 chahadet raf3 el yed 3al rahn",
+    "nna7i el rahn 3la dari"
+   ]
+  },
+  "TN-FIN-005": {
+   "fr": [
+    "obtenir un certificat de libération de la taxe de compensation sur le transport routier",
+    "prouver que j'ai payé la taxe sur le transport routier"
+   ],
+   "en": [
+    "get a road transport compensation tax clearance certificate",
+    "prove I paid the road transport tax"
+   ],
+   "msa": [
+    "الحصول على شهادة تحرير من المعلوم الوحيد التعويضي على النقل بالطرقات",
+    "إثبات خلاص معلوم النقل بالطرقات"
+   ],
+   "derja": [
+    "نطلّع شهادة تحرير من المعلوم الوحيد التعويضي على النقل",
+    "نثبت اللي خلّصت معلوم النقل بالطرقات"
+   ],
+   "arabizi": [
+    "ntalla3 chahadet ta7rir mel ma3loum el wa7id 3al na9l",
+    "nethbet elli 5allast ma3loum el na9l"
+   ]
+  },
+  "TN-FIN-006": {
+   "fr": [
+    "obtenir un certificat de non-opposition sur marchés publics",
+    "obtenir le certificat de non-opposition pour un marché public"
+   ],
+   "en": [
+    "get a certificate of non-objection for public procurement",
+    "get the non-objection certificate for a public tender"
+   ],
+   "msa": [
+    "الحصول على شهادة عدم اعتراض خاصة بالصفقات العمومية",
+    "الحصول على شهادة عدم الاعتراض لصفقة عمومية"
+   ],
+   "derja": [
+    "نطلّع شهادة عدم اعتراض خاصة بالصفقات العمومية",
+    "نطلّع شهادة عدم الاعتراض لصفقة عمومية"
+   ],
+   "arabizi": [
+    "ntalla3 chahadet 3adam e3tiradh lel safa9at el 3omoumiya",
+    "ntalla3 chahadet 3adam el e3tiradh l sef9a 3omoumiya"
+   ]
+  },
+  "TN-FIN-007": {
+   "fr": [
+    "obtenir un certificat de non-opposition",
+    "avoir une attestation de non-opposition du Trésor"
+   ],
+   "en": [
+    "get a certificate of non-objection",
+    "get a non-objection certificate from the Treasury"
+   ],
+   "msa": [
+    "الحصول على شهادة في عدم الاعتراض",
+    "الحصول على شهادة عدم الاعتراض من الخزينة"
+   ],
+   "derja": [
+    "نطلّع شهادة في عدم الاعتراض",
+    "نطلّع شهادة عدم الاعتراض من الخزينة"
+   ],
+   "arabizi": [
+    "ntalla3 chahada fi 3adam el e3tiradh",
+    "ntalla3 chahadet 3adam el e3tiradh mel 5azina"
+   ]
+  },
+  "TN-FIN-008": {
+   "fr": [
+    "obtenir une attestation de dépôt de fonds à la Trésorerie générale",
+    "prouver un dépôt d'argent au Trésor"
+   ],
+   "en": [
+    "get a certificate of deposit of funds at the Treasury",
+    "prove a deposit of money at the Treasury"
+   ],
+   "msa": [
+    "الحصول على شهادة إيداع أموال بالخزينة العامة",
+    "إثبات إيداع مبلغ بالخزينة"
+   ],
+   "derja": [
+    "نطلّع شهادة إيداع أموال بالخزينة العامة",
+    "نثبت اللي حطّيت فلوس في الخزينة"
+   ],
+   "arabizi": [
+    "ntalla3 chahadet ida3 amwel fel 5azina el 3amma",
+    "nethbet elli 7attit flous fel 5azina"
+   ]
+  },
+  "TN-FIN-009": {
+   "fr": [
+    "obtenir la mainlevée d'hypothèque d'un prêt de l'ex-Caisse foncière",
+    "lever l'hypothèque d'un ancien prêt de la Caisse foncière"
+   ],
+   "en": [
+    "get the mortgage released on a former Caisse foncière loan",
+    "lift the mortgage of an old Caisse foncière loan"
+   ],
+   "msa": [
+    "رفع رهن الصندوق العقاري التونسي السابق",
+    "رفع رهن قرض قديم من الصندوق العقاري"
+   ],
+   "derja": [
+    "نرفع رهن الصندوق العقاري القديم",
+    "نرفع الرهن متاع قرض قديم من الصندوق العقاري"
+   ],
+   "arabizi": [
+    "nna7i rahn el sandou9 el 3a9ari el 9dim",
+    "nna7i el rahn mta3 9ardh 9dim mel sandou9 el 3a9ari"
+   ]
+  },
+  "TN-FIN-010": {
+   "fr": [
+    "obtenir une copie ou un extrait d'un acte enregistré",
+    "récupérer une copie d'un contrat enregistré"
+   ],
+   "en": [
+    "get a copy or extract of a registered deed",
+    "get a copy of a registered contract"
+   ],
+   "msa": [
+    "الحصول على نسخة أو مضمون من عقد مسجّل",
+    "استخراج نسخة من عقد مسجّل"
+   ],
+   "derja": [
+    "نطلّع نسخة ولا مضمون من عقد مسجّل",
+    "نجيب نسخة من كونترا مسجّل"
+   ],
+   "arabizi": [
+    "ntalla3 nos5a wala madhmoun men 3a9d msajjel",
+    "njib copie men contrat msajjel"
+   ]
+  },
+  "TN-FIN-011": {
+   "fr": [
+    "obtenir un certificat de libération des impôts dus aux collectivités locales",
+    "prouver que j'ai payé les impôts de la municipalité"
+   ],
+   "en": [
+    "get a clearance certificate for local authority taxes",
+    "prove I paid my municipal taxes"
+   ],
+   "msa": [
+    "الحصول على شهادة إبراء من الأداءات الراجعة إلى الجماعات المحلية",
+    "إثبات خلاص أداءات البلدية"
+   ],
+   "derja": [
+    "نطلّع شهادة إبراء من أداءات الجماعات المحلية",
+    "نثبت اللي خلّصت أداءات البلدية"
+   ],
+   "arabizi": [
+    "ntalla3 chahadet ibra2 men ada2at el jama3at el ma7alliya",
+    "nethbet elli 5allast ada2at el baladiya"
+   ]
+  },
+  "TN-FIN-012": {
+   "fr": [
+    "accomplir la formalité unique pour créer un projet individuel",
+    "créer mon entreprise individuelle"
+   ],
+   "en": [
+    "complete the single formality to start an individual project",
+    "set up my sole proprietorship"
+   ],
+   "msa": [
+    "القيام بالإجراء الموحّد لبعث مشروع فردي",
+    "بعث مؤسسة فردية"
+   ],
+   "derja": [
+    "نعمل الإجراء الموحّد باش نبعث مشروع فردي",
+    "نحل مشروع فردي"
+   ],
+   "arabizi": [
+    "na3mel el ijra2 el mowa77ad bech neb3ath machrou3 fardi",
+    "n7ell machrou3 fardi"
+   ]
+  },
+  "TN-FIN-013": {
+   "fr": [
+    "adhérer à la téléliquidation des impôts",
+    "utiliser la déclaration électronique des impôts"
+   ],
+   "en": [
+    "join the online tax filing system",
+    "file my taxes electronically"
+   ],
+   "msa": [
+    "الانخراط في منظومة التصفية عن بعد للأداءات",
+    "التصريح بالأداءات إلكترونيا"
+   ],
+   "derja": [
+    "ننخرط في منظومة التصفية عن بعد للأداءات",
+    "نصرّح بالأداءات إلكترونيا"
+   ],
+   "arabizi": [
+    "nen5ret fel tasfiya 3an bo3d lel ada2at",
+    "nsarra7 bel ada2at electroniquement"
+   ]
+  },
+  "TN-FIN-014": {
+   "fr": [
+    "obtenir un prêt sur gage d'objets en or",
+    "emprunter de l'argent en déposant des bijoux en or"
+   ],
+   "en": [
+    "get a loan secured by gold items",
+    "borrow money against gold jewellery"
+   ],
+   "msa": [
+    "الحصول على قرض موثق برهن",
+    "الاقتراض برهن مصوغ ذهبي"
+   ],
+   "derja": [
+    "ناخو قرض موثّق برهن",
+    "نرهن الذهب متاعي باش ناخو فلوس"
+   ],
+   "arabizi": [
+    "na5ou 9ardh mwatha9 b rahn",
+    "nerhen el dheheb mte3i bech na5ou flous"
+   ]
+  },
+  "TN-FIN-015": {
+   "fr": [
+    "acheter les produits monopolisés comme débitant de tabac",
+    "approvisionner mon bureau de tabac"
+   ],
+   "en": [
+    "buy monopoly products as a tobacconist",
+    "restock my tobacco shop"
+   ],
+   "msa": [
+    "شراء منتوجات الاختصاص لبائعي التبغ",
+    "تزويد محل بيع التبغ"
+   ],
+   "derja": [
+    "نشري منتوجات الاختصاص كبائع دخان",
+    "نعبّي الحانوت متاع الدخان"
+   ],
+   "arabizi": [
+    "nechri mantoujet el e5tisas ka bayya3 do5an",
+    "n3abbi el 7anout mta3 el do5an"
+   ]
+  },
+  "TN-JUS-001": {
+   "fr": [
+    "obtenir un certificat de non-faillite",
+    "prouver que mon entreprise n'est pas en faillite"
+   ],
+   "en": [
+    "get a certificate of non-bankruptcy",
+    "prove my company is not bankrupt"
+   ],
+   "msa": [
+    "الحصول على شهادة في عدم الإفلاس",
+    "إثبات أن شركتي ليست في حالة إفلاس"
+   ],
+   "derja": [
+    "نطلّع شهادة في عدم الإفلاس",
+    "نثبت اللي الشركة متاعي موش مفلسة"
+   ],
+   "arabizi": [
+    "ntalla3 chahada fi 3adam el iflas",
+    "nethbet elli el charika mte3i mouch moflsa"
+   ]
+  },
+  "TN-JUS-002": {
+   "fr": [
+    "faire coter et parapher les livres de commerce",
+    "faire numéroter les registres de ma société"
+   ],
+   "en": [
+    "have commercial books numbered and initialled",
+    "get my company registers numbered"
+   ],
+   "msa": [
+    "ترقيم الدفاتر التجارية",
+    "ترقيم دفاتر الشركة"
+   ],
+   "derja": [
+    "نرقّم الدفاتر التجارية",
+    "نرقّم الدفاتر متاع الشركة"
+   ],
+   "arabizi": [
+    "nra99em el dfeter el tijariya",
+    "nra99em el dfeter mta3 el charika"
+   ]
+  },
+  "TN-JUS-003": {
+   "fr": [
+    "inscrire un nantissement sur un fonds de commerce",
+    "mettre en gage mon fonds de commerce"
+   ],
+   "en": [
+    "register a pledge on a business",
+    "pledge my business as security"
+   ],
+   "msa": [
+    "ترسيم الرهن على الأصل التجاري",
+    "رهن الأصل التجاري"
+   ],
+   "derja": [
+    "نرسّم رهن على الأصل التجاري",
+    "نرهن الفوند دو كومرس متاعي"
+   ],
+   "arabizi": [
+    "nrassem rahn 3al asl el tijari",
+    "nerhen el fonds de commerce mte3i"
+   ]
+  },
+  "TN-JUS-004": {
+   "fr": [
+    "obtenir un certificat d'inscription ou de non-inscription de nantissement",
+    "vérifier si un fonds de commerce est nanti"
+   ],
+   "en": [
+    "get a certificate of registration or non-registration of a pledge on a business",
+    "check whether a business is pledged"
+   ],
+   "msa": [
+    "الحصول على شهادة في وجود رهن أو عدم وجوده على الأصل التجاري",
+    "التثبت من وجود رهن على أصل تجاري"
+   ],
+   "derja": [
+    "نطلّع شهادة في وجود رهن ولا عدم وجوده على الأصل التجاري",
+    "نثبت كان فمّا رهن على أصل تجاري"
+   ],
+   "arabizi": [
+    "ntalla3 chahada fi woujoud rahn wala 3adamou 3al asl el tijari",
+    "nethbet ken famma rahn 3la asl tijari"
+   ]
+  },
+  "TN-JUS-005": {
+   "fr": [
+    "établir un acte de décès et d'hérédité",
+    "faire la hujja des héritiers après un décès"
+   ],
+   "en": [
+    "establish a death and heirs certificate",
+    "get the heirs certificate after a death"
+   ],
+   "msa": [
+    "إقامة حجة الوفاة",
+    "استخراج حجة الوفاة بعد وفاة أحد الأقارب"
+   ],
+   "derja": [
+    "نعمل حجة الوفاة",
+    "نطلّع حجة الوفاة بعد ما مات واحد من العايلة"
+   ],
+   "arabizi": [
+    "na3mel 7ojjet el wafet",
+    "ntalla3 7ojjet el wafet ba3d ma met wa7ed mel 3ayla"
+   ]
+  },
+  "TN-JUS-006": {
+   "fr": [
+    "demander l'aide judiciaire",
+    "avoir un avocat gratuit"
+   ],
+   "en": [
+    "apply for legal aid",
+    "get a free lawyer"
+   ],
+   "msa": [
+    "طلب الإعانة العدلية",
+    "الحصول على محام مجانا"
+   ],
+   "derja": [
+    "نطلب الإعانة العدلية",
+    "ناخو محامي بلاش"
+   ],
+   "arabizi": [
+    "notlob el i3ana el 3adliya",
+    "na5ou avocat blech"
+   ]
+  },
+  "TN-JUS-007": {
+   "fr": [
+    "intenter une action en pension alimentaire",
+    "demander la pension alimentaire pour mes enfants"
+   ],
+   "en": [
+    "file a maintenance claim",
+    "claim child support"
+   ],
+   "msa": [
+    "رفع دعوى النفقة",
+    "المطالبة بنفقة الأطفال"
+   ],
+   "derja": [
+    "نرفع دعوى نفقة",
+    "نطالب بالنفقة لصغاري"
+   ],
+   "arabizi": [
+    "nraffa3 da3wa nafa9a",
+    "ntaleb bel nafa9a l sghari"
+   ]
+  },
+  "TN-JUS-008": {
+   "fr": [
+    "faire une immatriculation foncière facultative",
+    "immatriculer mon terrain"
+   ],
+   "en": [
+    "apply for voluntary land registration",
+    "register my land"
+   ],
+   "msa": [
+    "التسجيل العقاري الاختياري",
+    "تسجيل أرضي في السجل العقاري"
+   ],
+   "derja": [
+    "نعمل تسجيل عقاري اختياري",
+    "نسجّل أرضي في السجل العقاري"
+   ],
+   "arabizi": [
+    "na3mel tasjil 3a9ari e5tiyari",
+    "nsajjel ardhi fel sejel el 3a9ari"
+   ]
+  },
+  "TN-SON-001": {
+   "fr": [
+    "obtenir un abonnement et un branchement à l'eau potable",
+    "faire brancher l'eau potable chez moi"
+   ],
+   "en": [
+    "get a drinking water subscription and connection",
+    "get connected to the water network"
+   ],
+   "msa": [
+    "الاشتراك في الماء الصالح للشرب",
+    "ربط منزلي بشبكة الماء"
+   ],
+   "derja": [
+    "نشترك في الماء الصالح للشرب",
+    "نربط الدار بالصوناد"
+   ],
+   "arabizi": [
+    "nechtarek fel me el sale7 lel chorb",
+    "nerbot el dar bel SONEDE"
+   ]
+  }
+ }
+}

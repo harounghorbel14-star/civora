@@ -57,6 +57,9 @@ def main():
                     "(private_key_jwt); set on the realm's web app client: civora-web (citizens) or civora-staff-web (staff); a deployment setting, not in Git")
     ap.add_argument("--health-client-jwks", help="JSON key set pinned on the realm's health client (Phase 7: civora-health-web "
                     "for the citizen web app, civora-clinic for the clinic app); a deployment setting, never in Git")
+    ap.add_argument("--guide-client-jwks", help="JSON key set pinned on the realm's Guide client, civora-guide-web (Phase 10: the "
+                    "Workspace's console in the staff realm; 10b, the web app's history in the citizens realm), the web app's own "
+                    "key, as for its main client; a deployment setting, never in Git")
     ap.add_argument("--pairwise-out", help="write the relying parties' pairwise sectors and salts (JSON, mode 0600) for the core's "
                     "mirror of pairwise ids (P3-DB6); a deployment secret, never in Git")
     ap.add_argument("--sms-sender", choices=["simulated"], help="SMS sender for the SMS sign-in step (extension civora-keycloak-sms, doc "
@@ -108,6 +111,10 @@ def main():
         pins.append(("--web-client-jwks", a.web_client_jwks, "civora-staff-web" if a.profile == "staff" else "civora-web"))
     if a.health_client_jwks:  # Phase 7: the health client of this realm (tokens for the health bridge only, P7-C8)
         pins.append(("--health-client-jwks", a.health_client_jwks, "civora-clinic" if a.profile == "staff" else "civora-health-web"))
+    if a.guide_client_jwks:  # Phase 10: the Guide's client (tokens for guide-ai only): staff (P10-D7) or citizens (P10-D8)
+        if a.profile not in ("staff", "citizens"):
+            sys.exit("--guide-client-jwks: the Guide's client is in the staff and citizens realms only")
+        pins.append(("--guide-client-jwks", a.guide_client_jwks, "civora-guide-web"))
     for opt, path, client_id in pins:
         keys = json.load(open(path))
         if not isinstance(keys, dict) or not keys.get("keys") or any("d" in k or k.get("kty") not in ("EC", "OKP", "RSA") for k in keys["keys"]):
@@ -123,6 +130,10 @@ def main():
         from urllib.parse import urlparse
         sectors = []
         for c in call(a.server, token, "GET", f"/admin/realms/{realm}/clients?max=1000"):
+            # Relying parties only (P3-DB6). 10b (P10-D8): the Guide's client is pairwise so that a person's history in
+            # guide-ai cannot be tied to the subject the core knows; its salt stays in Keycloak, never in the core's file.
+            if (c.get("attributes") or {}).get("civora.client-kind") != "relying-party":
+                continue
             for m in c.get("protocolMappers") or []:
                 cfg = m.get("config") or {}
                 if m.get("protocolMapper") != "oidc-sha256-pairwise-sub-mapper" or not cfg.get("pairwiseSubAlgorithmSalt"):

@@ -37,6 +37,10 @@ export default async function LangLayout({ children, params }: { children: React
     const me = await core<{ accessibility?: Record<string, unknown> }>(session, '/v1/me', path).catch(() => null);
     a11y = me?.status === 200 ? me.body.accessibility ?? {} : {};
   }
+  // Phase 10 work package 8: the Guide, for anyone, in the citizen app with a guide-ai configured (docs/phase-10/08).
+  const guide: [string, string][] = mode === 'citizen' && config().guideUrl ? [['guide', 'nav.guide']] : [];
+  // Work package 8b: the Guide console, in the Workspace with a guide-ai configured; guide-ai checks the Guide roles (docs/phase-10/09).
+  const guideConsole: [string, string][] = mode === 'workspace' && config().guideUrl ? [['workspace/guide', 'nav.guideConsole']] : [];
   const nav: [string, string][] = mode === 'clinic'
     ? (session ? [['', 'nav.home'], ['clinic', 'nav.clinic'], ['clinic/supervision', 'nav.supervision']] : [['', 'nav.home']])
     : mode === 'verifier'
@@ -44,10 +48,10 @@ export default async function LangLayout({ children, params }: { children: React
     : mode === 'editor'
       ? (session ? [['', 'nav.home'], ['editor', 'nav.editor'], ['editor/reports', 'nav.editorReports'], ['security', 'nav.security']] : [['', 'nav.home']])
     : mode === 'workspace'
-      ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['workspace/appointments', 'nav.officeAppointments'], ['workspace/recovery', 'nav.counterRecovery'], ['workspace/counter-mandate', 'nav.counterMandate'], ['workspace/minor-mandate', 'nav.minorMandate'], ['workspace/counter-revocation', 'nav.counterRevocation'], ['workspace/reconciliation', 'nav.reconciliation'], ['workspace/payment-alerts', 'nav.paymentAlerts'], ['workspace/issuer', 'nav.issuer'], ['security', 'nav.security']] : [['', 'nav.home']])
+      ? (session ? [['', 'nav.home'], ['workspace', 'nav.workspace'], ['workspace/dashboard', 'nav.dashboard'], ['workspace/alerts', 'nav.alerts'], ['workspace/appointments', 'nav.officeAppointments'], ['workspace/recovery', 'nav.counterRecovery'], ['workspace/counter-mandate', 'nav.counterMandate'], ['workspace/minor-mandate', 'nav.minorMandate'], ['workspace/counter-revocation', 'nav.counterRevocation'], ['workspace/reconciliation', 'nav.reconciliation'], ['workspace/payment-alerts', 'nav.paymentAlerts'], ['workspace/issuer', 'nav.issuer'], ...guideConsole, ['security', 'nav.security']] : [['', 'nav.home']])
     : session
-      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['receipts', 'nav.receipts'], ['appointments', 'nav.appointments'], ['benefits', 'nav.benefits'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ...(config().healthUrl ? [['health', 'nav.health'] as [string, string]] : []), ['status', 'nav.status'], ['services/search', 'nav.services']]
-      : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services']];
+      ? [['', 'nav.home'], ['requests', 'nav.requests'], ['receipts', 'nav.receipts'], ['appointments', 'nav.appointments'], ['benefits', 'nav.benefits'], ['notifications', 'nav.notifications'], ['profile', 'nav.profile'], ['security', 'nav.security'], ['identity', 'nav.identity'], ['mandates', 'nav.mandates'], ['wallet', 'nav.wallet'], ...(config().healthUrl ? [['health', 'nav.health'] as [string, string]] : []), ['status', 'nav.status'], ['services/search', 'nav.services'], ...guide]
+      : [['', 'nav.home'], ['status', 'nav.status'], ['services/search', 'nav.services'], ...guide];
   return (
     <html lang={LOCALES[lang]} dir={dirOf(lang)}
       data-text-size={typeof a11y.textSize === 'string' ? a11y.textSize : 'default'}

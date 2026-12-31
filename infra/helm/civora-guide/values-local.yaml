@@ -1,0 +1,29 @@
+# Local k3s cell: used by infra/scripts/validate-manifests.sh (server dry-run). Synthetic data only, no model.
+image:
+  repository: civora-guide
+  tag: dev
+  pullPolicy: Never          # image is imported into the node, never pulled
+environment: dev
+replicaCount: 1
+operatorTenant: 00000000-0000-4000-8000-000000000010
+catalogue:
+  url: http://civora-core
+identity:
+  issuerStaff: http://localhost:8080/realms/civora-staff
+  issuerCitizens: http://localhost:8080/realms/civora-citizens
+  keycloakInternalUrl: http://keycloak.keycloak.svc:8080
+publicDatabase:
+  secret: { name: civora-guide-public-db, key: DATABASE_URL }
+  migrationsSecret: { name: civora-guide-public-db-migrate, key: DATABASE_URL }
+storeDatabase:
+  secret: { name: civora-guide-store-db, key: DATABASE_URL }
+  migrationsSecret: { name: civora-guide-store-db-migrate, key: DATABASE_URL }
+podDisruptionBudget:
+  enabled: false
+networkPolicy:
+  publicDatabasePodSelector: { app: pg-public }
+  storeDatabasePodSelector: { app: pg-guide-store }
+  keycloakPorts: [8080]
+  catalogueTo:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: civora-core } }
+  cataloguePorts: [3000]

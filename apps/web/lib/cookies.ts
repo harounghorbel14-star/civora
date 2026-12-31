@@ -25,6 +25,11 @@ export function healthPendingCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_health_login`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/auth/health/callback', maxAge: 600 } };
 }
 
+/** The pending sign-in of the Guide console's client (Phase 10 work package 8b): limited to its own callback. */
+export function guidePendingCookie(cfg: WebConfig): CookieSpec {
+  return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_guide_login`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/auth/guide/callback', maxAge: 600 } };
+}
+
 /** A recovery attempt in this browser (no session yet); read only by the eID completion route, after the interstitial. */
 export function recoveryCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Secure-' : ''}civora_recovery`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'strict', path: '/identity/eid/complete', maxAge: 600 } };
@@ -46,6 +51,15 @@ export function recoveryLinkCookie(cfg: WebConfig, lang: string): CookieSpec {
  */
 export function deviceCookie(cfg: WebConfig): CookieSpec {
   return { name: `${cfg.hostPrefix ? '__Host-' : ''}civora_device`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/', maxAge: 400 * 24 * 3600 } };
+}
+
+/**
+ * A conversation with the Guide in this browser (Phase 10 work package 8): its id and the token guide-ai gave for it, so
+ * the next question continues it. Not a sign-in: anyone may ask the Guide, and guide-ai keeps nothing about the person
+ * (the question redacted, 30 days). HttpOnly, SameSite=Strict, Secure; it lasts as long as the conversation.
+ */
+export function guideCookie(cfg: WebConfig, maxAge: number): CookieSpec {
+  return { name: `${cfg.hostPrefix ? '__Host-' : ''}civora_guide`, options: { httpOnly: true, secure: cfg.secureCookies, sameSite: 'strict', path: '/', maxAge: Math.max(0, Math.floor(maxAge)) } };
 }
 
 /** A well-formed device id (32 random bytes, base64url), or null. */

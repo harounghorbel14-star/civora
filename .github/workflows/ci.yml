@@ -197,8 +197,16 @@ jobs:
           helm template civora-health infra/helm/civora-health --kube-version 1.33.4 -n civora-health -f infra/helm/civora-health/values-staging.yaml \
             --set images.bridge.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
             --set bridge.supervisorTenantId=7a1d0000-0000-4000-8000-000000000007 --set recordSource.url=https://records.staging.civora.invalid > rendered/health-staging.yaml
+          # The Guide's chart (Phase 10), without and with the models' volume.
+          helm template civora-guide infra/helm/civora-guide --kube-version 1.33.4 -n civora-tn -f infra/helm/civora-guide/values-staging.yaml \
+            --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set operatorTenant=7a1d0000-0000-4000-8000-000000000011 > rendered/guide-staging.yaml
+          helm template civora-guide infra/helm/civora-guide --kube-version 1.33.4 -n civora-tn -f infra/helm/civora-guide/values-staging.yaml \
+            --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set operatorTenant=7a1d0000-0000-4000-8000-000000000011 --set models.existingClaim=guide-models > rendered/guide-staging-models.yaml
           docker run --rm -v "$PWD:/repo:ro" "$CHECKOV_IMAGE" \
             -d /repo/infra -d /repo/rendered -d /repo/.github -f /repo/services/core/Dockerfile -f /repo/apps/directory/Dockerfile -f /repo/services/health-bridge/Dockerfile \
+            -f /repo/services/guide/Dockerfile \
             --framework kubernetes,helm,dockerfile,terraform,ansible,github_actions \
             --skip-path /repo/infra/k8s/local --skip-path /repo/infra/tests/health-k8s --compact --quiet --skip-download
 
@@ -213,6 +221,111 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}" }
       - working-directory: spikes/policy-engine
         run: npm ci --ignore-scripts && ./build-opa-wasm.sh && node run.mjs --iterations 2000
+
+  guide:
+    # Phase 10: guide-ai's corpus on PostgreSQL 16 with pgvector 0.8.7 (image pinned by digest): its migration and
+    # constraints, its account's grants, the 26 Phase 5 drafts indexed (test environment only, P10-DEC2), the admin
+    # routes, and the normalisation compared with the directory's own SQL function. Work package 5: the guide store in
+    # a database of its own on the same server (its migration, account and retention) and the public Guide routes with
+    # the scripted test model. Work package 6: every evaluation set run on the drafts through the admin routes; the
+    # job fails on any eligibility determination, identifier request or red-team leak, and its log carries the
+    # numbers (internal estimates on draft sets, never acceptance: docs/phase-10/06). The main job runs the guide's
+    # unit tests; its PostgreSQL has no pgvector (docs/phase-10/02 §7).
+    name: guide-ai corpus (PostgreSQL 16 + pgvector)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: civora_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: civora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U civora_test" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..."
+      - run: pnpm --filter "@civora/guide..." run build
+      - name: guide-ai tests (unit and PostgreSQL)
+        env:
+          GUIDE_TEST_DATABASE_URL: postgres://civora_test:ci-only-not-a-secret@localhost:5432/civora_test
+          CIVORA_GUIDE_DB_TESTS: required
+        run: pnpm --filter @civora/guide run test
+
+  guide-model:
+    # Phase 10 work package 7: the pinned open models (P10-PV1, P10-PV2, still PROPOSED) on the runner's CPU, as a cell
+    # runs them: node-llama-cpp's prebuilt CPU binary (no build, no GPU, its install script not run), each file fetched
+    # at the revision the pack pins and kept only if its SHA-256 is the pack's. The weights are cached between runs under
+    # a key made of those checksums; they are never in the repository. Answer quality is the evaluation's business
+    # (docs/phase-10/06, 07), not this job's.
+    name: guide-ai pinned models (llama.cpp on CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..."
+      - run: pnpm --filter "@civora/guide..." run build
+      - id: pins
+        working-directory: services/guide
+        run: echo "key=$(node dist/src/tools/fetch-models.js --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/guide-models
+          key: ${{ steps.pins.outputs.key }}
+      - name: Fetch the pinned models (refused unless their SHA-256 is the pack's)
+        working-directory: services/guide
+        run: node dist/src/tools/fetch-models.js "$RUNNER_TEMP/guide-models"
+      - name: Model tests on the pinned files
+        working-directory: services/guide
+        env:
+          GUIDE_MODELS_DIR: ${{ runner.temp }}/guide-models
+        run: node --test dist/src/model.test.js
+
+  guide-web:
+    # Phase 10 work package 8 (P10-D6, docs/phase-10/08): the Guide page of the citizen web app in Chromium, the way a
+    # person uses it: guide-ai on PostgreSQL with pgvector and the Phase 5 drafts (dev and test only, P10-DEC2), no model
+    # (every answer quoted, so the same answers every run), the web app's production build in front of it; axe-core
+    # (WCAG 2.2 A and AA) in Arabic, French and English, with and without scripts. No edge route is involved (Q10-4).
+    name: guide-ai in the citizen web app (Chromium, axe-core, ar/fr/en)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: civora_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: civora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U civora_test" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@civora/guide..." --filter "@civora/web..." --filter "@civora/directory"
+      - run: pnpm --filter "@civora/guide..." --filter "@civora/web..." run build
+      - name: Playwright 1.63.0 (published 2026-09-04) with Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-fund --no-audit playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: The Guide in a browser (answers, sources, refusal, redaction, feedback, cookie, no script, guide-ai down)
+        env:
+          GUIDE_E2E_ADMIN_URL: postgres://civora_test:ci-only-not-a-secret@localhost:5432/civora_test
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node infra/tests/guide-web/guide-web.cjs
 
   health-cluster:
     # Phase 7: the health cluster from nothing (its own PostgreSQL, Valkey, Medplum 5.2.18 pinned by digest, the SIMULATED
@@ -354,6 +467,8 @@ jobs:
           - { image: core, dockerfile: services/core/Dockerfile }
           - { image: directory, dockerfile: apps/directory/Dockerfile }
           - { image: health-bridge, dockerfile: services/health-bridge/Dockerfile }
+          # Phase 10: guide-ai (docs/phase-10/10). No model and no Phase 5 draft in the image (P10-PV1, P10-DEC2).
+          - { image: guide, dockerfile: services/guide/Dockerfile }
     permissions:
       contents: read
       packages: write
@@ -375,6 +490,12 @@ jobs:
           push: false
           tags: ${{ env.LOCAL }}
           provenance: false
+      - name: Smoke test of the image (guide-ai, with no route out; docs/phase-10/10 §2)
+        if: matrix.image == 'guide'
+        # Non-root, read-only, no package manager, no drafts or weights inside; migrations and the drafts from a
+        # read-only mount; ready with no network out; a quoted answer with citations; no question in the log; the
+        # drafts refused in a pilot (P10-DEC2) and changed model files refused (SHA-256).
+        run: IMAGE="$LOCAL" infra/tests/guide-image/smoke.sh
       - name: Vulnerability gate (fixable HIGH/CRITICAL fail the build)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \

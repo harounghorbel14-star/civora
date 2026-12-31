@@ -47,6 +47,47 @@
     "meta.locales.english": true,
     "platform.synthetic-banner": true,
     "workspace.customer-status-page": false,
-    "integrations.production-adapters": false
+    "integrations.production-adapters": false,
+    "ai.guide.enabled": true,
+    "ai.guide.foreign-routes": false,
+    "ai.workspace-assistant.enabled": false
+  },
+  "ai": {
+    "routes": [
+      {
+        "id": "cell-generate",
+        "task": "generate",
+        "location": "cell",
+        "runtime": "llama-cpp",
+        "model": {
+          "name": "Qwen2.5-1.5B-Instruct Q4_K_M",
+          "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+          "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+          "licence": "Apache-2.0",
+          "card": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/README.md",
+          "status": "proposed"
+        },
+        "settings": { "contextSize": 4096, "maxTokens": 320, "temperature": 0, "seed": 7 }
+      },
+      {
+        "id": "cell-embed",
+        "task": "embed",
+        "location": "cell",
+        "runtime": "llama-cpp",
+        "model": {
+          "name": "Qwen3-Embedding-0.6B Q8_0",
+          "file": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+          "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+          "licence": "Apache-2.0",
+          "card": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/blob/370f27d7550e0def9b39c1f16d3fbaa13aa67728/README.md",
+          "status": "proposed"
+        },
+        "settings": {
+          "contextSize": 2048,
+          "dimensions": 1024,
+          "queryInstruction": "Given a question about a public administrative procedure, retrieve the passages of the official description that answer it"
+        }
+      }
+    ]
   }
 }

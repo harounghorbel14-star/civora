@@ -26,6 +26,21 @@ export interface WebConfig {
   healthUrl: string | null;
   /** The health client of the citizens realm (HEALTH_CLIENT_ID, default civora-health-web): tokens for the bridge only. */
   healthClientId: string;
+  /**
+   * Phase 10 work package 8: guide-ai as this server reaches it inside the cell (GUIDE_URL), or null when this deployment
+   * has no Guide page. The browser never calls guide-ai: this server does, with the conversation's token from an HttpOnly
+   * cookie. Not in clinic mode, which talks to the health bridge only (P7-C8). Reaching the page from the internet needs
+   * its own route on the edge gateway, which the founder decides with `/v1/guide/*` (Q10-4).
+   */
+  guideUrl: string | null;
+  /**
+   * Phase 10 work package 8b: the staff realm's Guide console client in the Workspace (GUIDE_CLIENT_ID, default
+   * civora-guide-web), whose tokens are for guide-ai only (audience civora-guide, bound to their own DPoP key). The
+   * Workspace signs for it with its own key (the same as civora-staff-web), as the citizen app does for its health client.
+   * 10b (P10-D8, doc phase-10/13): in the citizen app, the client of the same id in the citizens realm (a pairwise
+   * subject), for a person's history.
+   */
+  guideClientId: string;
   /** Where the sign-in comes back to; set on the derived configuration of the health client (/auth/health/callback). */
   redirectPath?: string;
   /** Cookies marked Secure (https, or localhost, which browsers treat as a secure context). */
@@ -96,6 +111,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
     if (u.origin !== healthUrl) throw new Error('HEALTH_URL must be an origin (scheme, host, optional port), no path');
     if (u.protocol !== 'https:' && !(devOrTest(env) && u.protocol === 'http:')) throw new Error('HEALTH_URL must use https (http only in dev and test)');
   }
+  const guideUrl = env.GUIDE_URL ? env.GUIDE_URL.replace(/\/$/, '') : null;
+  if (clinic && guideUrl) throw new Error('GUIDE_URL must not be set when APP_MODE=clinic (the clinic app talks to the health bridge only, P7-C8)');
+  if (guideUrl) {
+    const u = new URL(guideUrl);
+    if (u.origin !== guideUrl) throw new Error('GUIDE_URL must be an origin (scheme, host, optional port), no path');
+    if (u.protocol !== 'https:' && !(devOrTest(env) && u.protocol === 'http:')) throw new Error('GUIDE_URL must use https (http only in dev and test)');
+  }
+  const guideClientId = env.GUIDE_CLIENT_ID ?? 'civora-guide-web';
+  if (!/^[a-z0-9][a-z0-9-]{2,62}$/.test(guideClientId)) throw new Error('GUIDE_CLIENT_ID: a client id');
   const healthClientId = env.HEALTH_CLIENT_ID ?? 'civora-health-web';
   if (!/^[a-z0-9][a-z0-9-]{2,62}$/.test(healthClientId)) throw new Error('HEALTH_CLIENT_ID: a client id');
   const app = new URL(appOrigin);
@@ -115,6 +139,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, readKey: KeyFil
     coreUrl,
     healthUrl,
     healthClientId,
+    guideUrl,
+    guideClientId,
     secureCookies: app.protocol === 'https:' || isLocal(app),
     hostPrefix: app.protocol === 'https:',
     sessionIdleSeconds: idle,

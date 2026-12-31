@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-guide.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+---
+# The metrics port, on a Service of its own (read by Prometheus only; never routed).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "civora-guide.name" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "civora-guide.labels" . | nindent 4 }}
+    civora.io/metrics: "true"
+spec:
+  type: ClusterIP
+  selector: {{- include "civora-guide.selector" . | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ .Values.metrics.port }}, targetPort: metrics }
+{{- if and .Values.serviceMonitor.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "civora-guide.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: civora-guide
+      civora.io/metrics: "true"
+  endpoints:
+    # Plain HTTP inside the cell, as guide-ai's API (TLS inside a cell is Q10-9).
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      scheme: http
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels: {{- include "civora-guide.selector" . | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Default deny for guide-ai's pods, then explicit allows (ADR-013). In: the web app's server only (no edge route, Q10-4),
+# to the API port; Prometheus to the metrics port only (P10-SEC4).
+# Out: DNS, pg-public and the guide store, the staff realm's keys, and the catalogue's API. Nothing else: no internet
+# (the models come from a volume), no pg-core, no core database credentials (ADR-026), no OpenBao, no other pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "civora-guide.selector" . | nindent 6 }}
+  policyTypes: ["Ingress", "Egress"]
+  {{- $api := or .Values.networkPolicy.ingressFromPods .Values.networkPolicy.ingressFromNamespaces }}
+  {{- if or $api .Values.networkPolicy.metricsFrom }}
+  ingress:
+    {{- if $api }}
+    - from:
+        {{- range .Values.networkPolicy.ingressFromPods }}
+        - podSelector:   # a pod of the cell in the release's namespace (the web app's server)
+            matchLabels: {{- toYaml . | nindent 14 }}
+        {{- end }}
+        {{- range .Values.networkPolicy.ingressFromNamespaces }}
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+        {{- end }}
+      ports:
+        - { port: http, protocol: TCP }
+    {{- end }}
+    {{- with .Values.networkPolicy.metricsFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - { port: metrics, protocol: TCP }
+    {{- end }}
+  {{- else }}
+  ingress: []   # nobody allowed: deny all ingress rather than an empty "from" (which would allow all)
+  {{- end }}
+  egress:
+    {{- include "civora-guide.egressDns" . | nindent 4 }}
+    {{- include "civora-guide.egressDatabases" . | nindent 4 }}
+    - to:   # Keycloak: the staff realm's signing keys (the admin routes check staff tokens)
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.keycloakNamespace }} } }
+      ports:
+        {{- range .Values.networkPolicy.keycloakPorts }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+    - to:   # the catalogue's API (catalogue.url): the published procedures, their signed contents and the keys
+        {{- toYaml .Values.networkPolicy.catalogueTo | nindent 8 }}
+      ports:
+        {{- range .Values.networkPolicy.cataloguePorts }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+{{- end }}

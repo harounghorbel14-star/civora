@@ -1,0 +1,124 @@
+{{- include "civora-guide.checks" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "civora-guide.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "civora-guide.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  annotations: {{- include "civora-guide.checkovSkips" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: {{- include "civora-guide.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "civora-guide.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      annotations:
+        {{- include "civora-guide.checkovSkips" . | nindent 8 }}
+        {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "civora-guide.name" . }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "civora-guide.podSecurity" . | nindent 8 }}   # Restricted Pod Security Standard (ADR-013)
+      {{- if .Values.topologySpreadAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "civora-guide.selector" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: guide
+          image: {{ include "civora-guide.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "civora-guide.containerSecurity" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+            - name: metrics   # Prometheus only (the network policy); never routed
+              containerPort: {{ .Values.metrics.port }}
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: PORT, value: {{ .Values.service.targetPort | quote }} }
+            - { name: GUIDE_METRICS_PORT, value: {{ .Values.metrics.port | quote }} }
+            - { name: CIVORA_ENV, value: {{ .Values.environment | quote }} }
+            - { name: COUNTRY_PACK, value: {{ .Values.countryPack | quote }} }
+            - { name: GUIDE_OPERATOR_TENANT, value: {{ .Values.operatorTenant | quote }} }
+            - { name: CATALOGUE_URL, value: {{ .Values.catalogue.url | quote }} }
+            - { name: OIDC_ISSUER_STAFF, value: {{ .Values.identity.issuerStaff | quote }} }
+            {{- with .Values.identity.keycloakInternalUrl }}
+            - { name: OIDC_JWKS_URL_STAFF, value: {{ printf "%s/realms/civora-staff/protocol/openid-connect/certs" (trimSuffix "/" .) | quote }} }
+            {{- end }}
+            {{- with .Values.identity.issuerCitizens }}
+            - { name: OIDC_ISSUER_CITIZENS, value: {{ . | quote }} }
+            {{- with $.Values.identity.keycloakInternalUrl }}
+            - { name: OIDC_JWKS_URL_CITIZENS, value: {{ printf "%s/realms/civora-citizens/protocol/openid-connect/certs" (trimSuffix "/" .) | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- with .Values.publicUrls }}
+            - { name: GUIDE_PUBLIC_URLS, value: {{ join "," . | quote }} }
+            {{- end }}
+            {{- with .Values.directorySiteUrl }}
+            - { name: GUIDE_DIRECTORY_SITE_URL, value: {{ . | quote }} }
+            {{- end }}
+            - { name: GUIDE_TRUST_PROXY, value: {{ .Values.trustProxy | toString | quote }} }
+            # The database URLs are files from the Secrets, never environment variables.
+            - { name: GUIDE_PUBLIC_DATABASE_URL_FILE, value: /var/run/secrets/civora-guide/public/database-url }
+            - { name: GUIDE_STORE_DATABASE_URL_FILE, value: /var/run/secrets/civora-guide/store/database-url }
+            {{- if .Values.models.existingClaim }}
+            - { name: GUIDE_MODELS_DIR, value: /models }
+            {{- end }}
+          # Live: the process answers. Ready: both databases answer and the corpus loaded. With the models, the start
+          # checks 1.7 GB against the pack's SHA-256 and loads them: the startup probe allows up to five minutes.
+          startupProbe:
+            httpGet: { path: /healthz/live, port: http }
+            periodSeconds: 5
+            failureThreshold: {{ ternary 60 24 (ne .Values.models.existingClaim "") }}
+          livenessProbe:
+            httpGet: { path: /healthz/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: { path: /healthz/ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources: {{- toYaml (ternary .Values.modelResources .Values.resources (ne .Values.models.existingClaim "")) | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: public-db, mountPath: /var/run/secrets/civora-guide/public, readOnly: true }
+            - { name: store-db, mountPath: /var/run/secrets/civora-guide/store, readOnly: true }
+            {{- if .Values.models.existingClaim }}
+            - { name: models, mountPath: /models, readOnly: true }
+            {{- end }}
+            {{- include "civora-guide.dbCaMount" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: public-db
+          secret:
+            secretName: {{ .Values.publicDatabase.secret.name }}
+            defaultMode: 0400
+            items: [{ key: {{ .Values.publicDatabase.secret.key }}, path: database-url }]
+        - name: store-db
+          secret:
+            secretName: {{ .Values.storeDatabase.secret.name }}
+            defaultMode: 0400
+            items: [{ key: {{ .Values.storeDatabase.secret.key }}, path: database-url }]
+        {{- if .Values.models.existingClaim }}
+        - name: models
+          persistentVolumeClaim: { claimName: {{ .Values.models.existingClaim }}, readOnly: true }
+        {{- end }}
+        {{- include "civora-guide.dbCaVolume" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
