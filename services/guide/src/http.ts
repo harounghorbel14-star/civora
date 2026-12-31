@@ -13,6 +13,7 @@ import type { Gateway } from './gateway/gateway';
 import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
 import { DISCLAIMER } from './guard/texts';
+import type { LimitName, Metrics } from './metrics';
 import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, MessageNotFound, type QueueItem,
   type Review } from './store/guide-store';
 import type { Retrieval, Retriever } from './retrieval/retriever';
@@ -71,6 +72,8 @@ export interface Deps {
   dpopRequiredClients?: Set<string>;
   ready: () => Promise<boolean>;
   log?: (line: Record<string, unknown>) => void;
+  /** Counters for abuse monitoring (P10-SEC4), served on their own port by main.ts. */
+  metrics?: Metrics;
 }
 
 class Problem extends Error {
@@ -178,11 +181,37 @@ export function answerView(messageId: string, a: GuideAnswer): Record<string, un
   };
 }
 
+/**
+ * The route a request was for, from its method and path, for the log line and the metrics: also when it failed (a 401,
+ * a 429), so errors are counted against their route and not as `unknown` (S10-2). Only names from a fixed list.
+ */
+export function routeName(method: string, path: string): string {
+  const id = (re: string) => new RegExp(`^${re.replace('{id}', UUID)}$`).test(path);
+  if (path === '/healthz/live') return 'live';
+  if (path === '/healthz/ready') return 'ready';
+  if (path === '/v1/admin/corpus/sources') return method === 'POST' ? 'corpus-register' : 'corpus-list';
+  if (path === '/v1/admin/retrieval/search') return 'retrieval-search';
+  if (path === '/v1/admin/gateway') return 'gateway';
+  const ag = /^\/v1\/admin\/agents\/(?:guide|workspace-assistant):(stop|resume)$/.exec(path);
+  if (ag) return `agent-${ag[1]}`;
+  if (path === '/v1/admin/eval/runs') return method === 'POST' ? 'eval-start' : 'eval-runs';
+  if (id('/v1/admin/eval/runs/{id}')) return 'eval-run';
+  if (path === '/v1/guide/conversations') return 'guide-conversation';
+  if (id('/v1/guide/conversations/{id}/messages')) return 'guide-message';
+  if (path === '/v1/guide/feedback') return 'guide-feedback';
+  if (path === '/v1/admin/me') return 'admin-me';
+  if (path === '/v1/admin/feedback') return 'feedback-queue';
+  if (id('/v1/admin/feedback/{id}:review')) return 'feedback-review';
+  if (id('/v1/admin/corpus/sources/{id}:withdraw')) return 'corpus-withdraw';
+  if (id('/v1/admin/corpus/sources/{id}:reindex')) return 'corpus-reindex';
+  return 'unknown';
+}
+
 const TOKEN = /^Bearer ([A-Za-z0-9_-]{43})$/;
 const FEEDBACK_REASONS = ['wrong', 'incomplete', 'unclear', 'not-cited', 'out-of-date', 'other'];
 
 class TooMany extends Error {
-  constructor(readonly retryAfter: number) { super('too many requests'); }
+  constructor(readonly retryAfter: number, readonly limit: LimitName) { super('too many requests'); }
 }
 
 export function createGuideServer(d: Deps): Server {
@@ -194,7 +223,7 @@ export function createGuideServer(d: Deps): Server {
     perConversation: new Limiter(PUBLIC_LIMITS.messagesPerConversationPer10Minutes, 600_000),
     feedback: new Limiter(PUBLIC_LIMITS.feedbackPerClientPer10Minutes, 600_000),
   };
-  const limit = (l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait); };
+  const limit = (name: LimitName, l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait, name); };
   const secret = (req: IncomingMessage) => {
     const m = TOKEN.exec(req.headers.authorization ?? '');
     if (!m?.[1]) throw new Problem(401, 'the conversation\'s token is required');
@@ -354,7 +383,7 @@ export function createGuideServer(d: Deps): Server {
     }
     if (path === '/v1/guide/conversations') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
-      limit(limits.conversations, clients.of(req));
+      limit('conversations', limits.conversations, clients.of(req));
       const b = (await body(req)) as Record<string, unknown> | null;
       if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
       const c = await d.guideStore.createConversation();
@@ -365,24 +394,27 @@ export function createGuideServer(d: Deps): Server {
     if (msg?.[1]) {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
       const token = secret(req);
-      limit(limits.messages, clients.of(req));
+      limit('messages', limits.messages, clients.of(req));
       const b = (await body(req)) as Record<string, unknown> | null;
       if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'text') throw new Problem(400, 'the body is {text}');
       if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 1000) throw new Problem(400, 'text is 1 to 1000 characters');
       const conv = await d.guideStore.open(msg[1], token);
-      limit(limits.perConversation, conv.id);
+      limit('per-conversation', limits.perConversation, conv.id);
+      // Refused before the answer is made: a full conversation costs no retrieval and no model call (S10-4).
+      if (conv.messages >= d.guideStore.maxMessages) throw new ConversationFull('the conversation is full');
       const a = await d.guide.ask(b.text);
       const stored = await d.guideStore.addMessage(conv.id, a.record);
       log({ level: 'info', msg: 'guide answer', outcome: a.outcome, refusal: a.refusal, mode: a.mode, language: a.language,
         redacted: a.record.redacted, injection_suspected: a.record.injectionSuspected, gateway_refusal: a.record.gatewayRefusal,
         check_failures: a.record.checkFailures, confidence: Math.round(a.confidence * 1000) / 1000 });
+      d.metrics?.answer({ refusal: a.refusal, redacted: a.record.redacted, injectionSuspected: a.record.injectionSuspected, gatewayRefusal: a.record.gatewayRefusal });
       send(res, 200, answerView(stored.id, a));
       return 'guide-message';
     }
     if (path === '/v1/guide/feedback') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
       const token = secret(req);
-      limit(limits.feedback, clients.of(req));
+      limit('feedback', limits.feedback, clients.of(req));
       const b = (await body(req)) as Record<string, unknown> | null;
       const keys = b && typeof b === 'object' && !Array.isArray(b) ? Object.keys(b) : null;
       if (!keys || !['conversation_id', 'message_id', 'rating'].every((k) => keys.includes(k)) || keys.some((k) => !['conversation_id', 'message_id', 'rating', 'reason', 'comment'].includes(k))) {
@@ -454,7 +486,7 @@ export function createGuideServer(d: Deps): Server {
     throw new Problem(404, 'no such route');
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const requestId = randomUUID();
     const start = Date.now();
     let name = 'unknown';
@@ -466,7 +498,11 @@ export function createGuideServer(d: Deps): Server {
       .then((n) => { name = n; })
       .catch((e: unknown) => {
         if (e instanceof Problem) return problem(res, e.status, e.detail);
-        if (e instanceof TooMany) { res.setHeader('retry-after', String(e.retryAfter)); return problem(res, 429, 'too many requests: wait and try again'); }
+        if (e instanceof TooMany) {
+          d.metrics?.rateLimited(e.limit);
+          res.setHeader('retry-after', String(e.retryAfter));
+          return problem(res, 429, 'too many requests: wait and try again');
+        }
         if (e instanceof ConversationNotFound) return problem(res, 404, 'no such conversation');
         if (e instanceof ConversationFull) return problem(res, 409, 'the conversation is full: start a new one');
         if (e instanceof MessageNotFound) return problem(res, 404, 'no such answer in this conversation');
@@ -481,6 +517,15 @@ export function createGuideServer(d: Deps): Server {
         log({ level: 'error', msg: 'unhandled', requestId, error: e instanceof Error ? e.name : 'unknown' });
         return problem(res, 500, 'internal error');
       })
-      .finally(() => log({ level: 'info', route: name, status: res.statusCode, requestId, ms: Date.now() - start }));
+      .finally(() => {
+        if (name === 'unknown') name = routeName(req.method ?? 'GET', path);
+        d.metrics?.request(name, res.statusCode);
+        log({ level: 'info', route: name, status: res.statusCode, requestId, ms: Date.now() - start });
+      });
   });
+  // A slow client may not hold a connection for Node's default five minutes (S10-5): 10 s for the headers, 20 s for the
+  // whole request (at most 4 KiB). The time to answer is not counted: a model on CPU takes longer.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 20_000;
+  return server;
 }

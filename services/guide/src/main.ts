@@ -18,6 +18,7 @@ import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
+import { createMetricsServer, Metrics } from './metrics';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
@@ -64,7 +65,10 @@ async function main(): Promise<void> {
   const guide = new Guide({ retriever, gateway, tenantId: cfg.operatorTenant, directorySite: cfg.directorySite });
   // The sets are read when a run starts, so a run always records the files it used.
   const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
-  const server = createGuideServer({
+  // Abuse monitoring (P10-SEC4): counters on a port of their own, read by Prometheus only (the chart's network policy).
+  const metrics = new Metrics();
+  const metricsServer = createMetricsServer(metrics);
+  const server = createGuideServer({ metrics,
     store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, stops, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,
@@ -86,7 +90,13 @@ async function main(): Promise<void> {
   const purgeTimer = setInterval(purge, 3_600_000);
   purgeTimer.unref();
   server.listen(cfg.port, () => process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide-ai listening', port: cfg.port, environment: cfg.environment })}\n`));
-  const stop = () => { clearInterval(purgeTimer); stops.close(); server.close(() => void Promise.all([pool.end(), storePool.end()]).then(() => process.exit(0))); };
+  metricsServer.listen(cfg.metricsPort, () => process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide-ai metrics listening', port: cfg.metricsPort })}\n`));
+  const stop = () => {
+    clearInterval(purgeTimer);
+    stops.close();
+    metricsServer.close();
+    server.close(() => void Promise.all([pool.end(), storePool.end()]).then(() => process.exit(0)));
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

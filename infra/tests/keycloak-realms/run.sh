@@ -382,7 +382,8 @@ if part guide; then
     && DATABASE_URL="$guide_admin/civora_guide_store" node_modules/.bin/node-pg-migrate up --migrations-dir migrations-store --migration-file-language sql \
       --migrations-table schema_migrations_guide_store --check-order >/dev/null)
   guide_port=$(free_port); guide="http://127.0.0.1:$guide_port"
-  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+  guide_metrics_port=$(free_port)
+  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \

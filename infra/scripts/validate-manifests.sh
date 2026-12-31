@@ -76,10 +76,10 @@ for v in local staging; do
   label="guide chart values-$v: server dry-run under restricted Pod Security (migration Jobs included)"
   run bash -c "helm template civora-guide '$g' --kube-version 1.33.4 -n $ns $args | psa_apply $ns"
 done
-label="guide chart (local, staging, with models): in from the web app only; out to DNS, the databases, Keycloak and the catalogue; Secrets as files; no drafts"
+label="guide chart (local, staging, with models): in from the web app only, and Prometheus to the metrics port only; out to DNS, the databases, Keycloak and the catalogue; Secrets as files; no drafts"
 run bash -c "c='$root/infra/tests/guide-k8s/check-rendered.py'; helm template x '$g' --kube-version 1.33.4 -f '$g/values-local.yaml' | python3 \"\$c\" >/dev/null && helm template x '$g' --kube-version 1.33.4 $gs | python3 \"\$c\" >/dev/null && helm template x '$g' --kube-version 1.33.4 $gs --set models.existingClaim=guide-models | python3 \"\$c\" --models >/dev/null"
-label="control: the guide check fails when guide-ai is opened to the edge gateway (Q10-4) or to the internet"
-run bash -c "c='$root/infra/tests/guide-k8s/check-rendered.py'; ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.ingressFromNamespaces=[\"ingress\"]' | python3 \"\$c\" >/dev/null 2>&1 && ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.catalogueTo=[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}]' | python3 \"\$c\" >/dev/null 2>&1"
+label="control: the guide check fails when guide-ai is opened to the edge gateway (Q10-4) or to the internet, or its metrics to anyone but Prometheus"
+run bash -c "c='$root/infra/tests/guide-k8s/check-rendered.py'; ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.ingressFromNamespaces=[\"ingress\"]' | python3 \"\$c\" >/dev/null 2>&1 && ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.catalogueTo=[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}]' | python3 \"\$c\" >/dev/null 2>&1 && ! helm template x '$g' --kube-version 1.33.4 $gs --set-json 'networkPolicy.metricsFrom=[{\"namespaceSelector\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"civora-tn\"}}}]' | python3 \"\$c\" >/dev/null 2>&1"
 # The health cluster's chart (Phase 7, S7-6; docs/phase-7/08 §5). Runtime proof (pods, hooks, TLS, NetworkPolicy
 # enforcement, upgrade): infra/tests/health-k8s/run.sh on k3s, nightly.
 h="$root/infra/helm/civora-health"

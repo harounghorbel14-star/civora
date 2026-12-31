@@ -143,7 +143,7 @@ The chart refuses at render what guide-ai would refuse at start, so a wrong valu
 
 | Direction | Allowed | Not allowed |
 |---|---|---|
-| In | The web app's server (`app.kubernetes.io/name: civora-web`, the release's namespace), on guide-ai's port | The edge gateway: opening `/v1/guide/*` there is the founder's decision (Q10-4). Monitoring: guide-ai has no metrics route yet |
+| In | The web app's server (`app.kubernetes.io/name: civora-web`, the release's namespace), on guide-ai's API port. Prometheus (`observability` namespace, `app.kubernetes.io/name: prometheus`), on the metrics port only (9464; finding S10-2, [12](12-security-self-review-and-10a-checklist.md)) | The edge gateway: opening `/v1/guide/*` there is the founder's decision (Q10-4). The web app on the metrics port; Prometheus on the API port |
 | Out | DNS; `pg-public` and the guide store on 5432 (pod selectors in dev, the nodes' addresses otherwise; not through `pg-router`, which fronts `pg-core` only); Keycloak's namespace (the staff realm's keys); where `catalogue.url` is served (the cell's ingress namespace on 443 by default) | The internet (the models come from a volume), `pg-core`, `pg-consent-audit`, OpenBao, the object store, Redis, any other pod |
 
 - **`trustProxy` is true by default.** The web app's server names the person's address in `X-Forwarded-For` and guide-ai
@@ -154,13 +154,17 @@ The chart refuses at render what guide-ai would refuse at start, so a wrong valu
   models):
   - default deny both ways;
   - no rule open to every source, destination or port;
-  - in, from the web app only;
+  - in, from the web app only, to the API port, and from Prometheus only, to the metrics port;
   - out, exactly DNS, the databases, Keycloak and the catalogue;
   - Secrets as files;
   - no dev or test setting;
   - restricted containers;
-  - the Service on the server's pods.
-  Controls show the check failing when guide-ai is opened to the edge gateway or to the internet.
+  - the two Services (the API's, and `civora-guide-metrics`) on the server's pods, each on its own port.
+  Controls show the check failing when guide-ai is opened to the edge gateway or to the internet, or its metrics to
+  anyone but Prometheus.
+- **Metrics**: the `civora-guide-metrics` Service, labelled `civora.io/metrics`, and a ServiceMonitor where the Prometheus
+  Operator runs (`serviceMonitor.enabled`, true in staging; skipped without its CRD). Plain HTTP inside the cell, as
+  the API (Q10-9). What is counted: [05](05-guide-api-design.md) §6.3.
 
 ## 5. CI
 
