@@ -115,7 +115,7 @@ export KC_ADMIN_TOKEN
 for spec in "civora-citizens citizens" "civora-staff staff" "civora-dev dev"; do
   set -- $spec
   extra=(--smtp-host mail --smtp-port 1025)
-  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --health-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
+  [ "$2" = citizens ] && extra+=(--provisioner-secret-out .generated/provisioner.secret --web-client-jwks .generated/web-client.jwks.json --health-client-jwks .generated/web-client.jwks.json --guide-client-jwks .generated/web-client.jwks.json --sms-sender simulated)
   [ "$2" = staff ] && extra+=(--provisioner-secret-out .generated/staff-provisioner.secret --web-client-jwks .generated/staff-web-client.jwks.json --health-client-jwks .generated/clinic-client.jwks.json --guide-client-jwks .generated/staff-web-client.jwks.json --sms-sender simulated)
   python3 "$here/keycloak/apply-realm-policy.py" --server http://localhost:8080 --realm "$1" --profile "$2" --export ".generated/$1.live.json" "${extra[@]}" >/dev/null
 done

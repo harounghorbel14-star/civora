@@ -161,7 +161,7 @@ A cell that does not trust a citizens realm (no `OIDC_ISSUER_CITIZENS`) answers 
 | guide-ai | `OIDC_JWKS_URL_CITIZENS` | Its keys, if not at the issuer's usual place |
 | guide-ai | `GUIDE_CITIZEN_CLIENTS` | Clients whose tokens are accepted (default `civora-guide-web`) |
 | web (citizen) | `GUIDE_URL`, `GUIDE_CLIENT_ID` | As for the Guide page; with them, the history pages and the Guide client's sign-in are on |
-| realm | `civora-guide-web` in `civora-citizens.json` | §2; its public key from `apply-realm-policy.py --guide-client-jwks` |
+| realm | `civora-guide-web` in `civora-citizens.json` | §2; its public key from `apply-realm-policy.py --guide-client-jwks`: the citizen web app's own key, as for its health client. The dev cell (`dev-cell-up.sh`) and the realm test both pin it |
 | chart | `identity.issuerCitizens` (`civora-guide`) | Sets `OIDC_ISSUER_CITIZENS`, and its keys from `identity.keycloakInternalUrl`. Empty: no history. https outside dev and test, and never the staff realm (both refused by the chart; `validate-manifests.sh` checks the refusals). Set in the local and staging values and in the dev cell |
 
 ## 8. What was checked
