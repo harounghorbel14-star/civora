@@ -4,6 +4,7 @@
  * a past conversation is shown, never continued. These check what guide-ai answers before a page shows it.
  */
 import { UUID } from './guide-admin';
+import { type PersonHandoff, personHandoffOf } from './guide-handoff';
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 const iso = (v: unknown): string | null => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);
@@ -49,11 +50,16 @@ export function historyListOf(body: unknown): HistoryItem[] | null {
   return items.every((i): i is HistoryItem => i !== null) ? items : null;
 }
 
-/** GET /v1/guide/me/conversations/{id}: one conversation and its exchanges, in order. */
-export function historyConversationOf(body: unknown): { item: HistoryItem; exchanges: HistoryExchange[] } | null {
+/**
+ * GET /v1/guide/me/conversations/{id}: one conversation and its exchanges, in order, with its hand-off to a person and the
+ * agent's answer when there is one (work package 11a; guide-ai before it sent none).
+ */
+export function historyConversationOf(body: unknown): { item: HistoryItem; exchanges: HistoryExchange[]; handoff: PersonHandoff | null } | null {
   const b = obj(body);
   const item = b ? itemOf(b.conversation) : null;
   if (!b || !item || !Array.isArray(b.messages) || b.messages.length > 1000) return null;
+  const handoff = b.handoff === undefined || b.handoff === null ? null : personHandoffOf(b.handoff);
+  if (b.handoff !== undefined && b.handoff !== null && !handoff) return null;
   const exchanges: HistoryExchange[] = [];
   for (const v of b.messages) {
     const m = obj(v);
@@ -71,7 +77,7 @@ export function historyConversationOf(body: unknown): { item: HistoryItem; excha
     if (!Array.isArray(m.procedures) || !m.procedures.every((p) => typeof p === 'string' && CODE.test(p)) || typeof m.draft !== 'boolean') return null;
     exchanges.push({ id: m.message_id, position, kind, question, answered, answer: answered ? answer : null, procedures: m.procedures as string[], draft: m.draft, createdAt });
   }
-  return { item, exchanges };
+  return { item, exchanges, handoff };
 }
 
 /** Whether the start of a conversation went into the person's history (POST /v1/guide/conversations, in_history). */

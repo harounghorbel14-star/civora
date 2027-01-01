@@ -14,11 +14,14 @@ import type { Refusal as GuideRefusal } from './store/guide-store';
 export const ROUTES = [
   'live', 'ready', 'corpus-list', 'corpus-register', 'corpus-reindex', 'corpus-withdraw', 'admin-me', 'feedback-queue', 'feedback-review',
   'retrieval-search', 'gateway', 'agent-stop', 'agent-resume', 'eval-runs', 'eval-start', 'eval-run', 'guide-conversation', 'guide-message',
-  'guide-feedback', 'guide-notice', 'me', 'history-on', 'history-off', 'history-list', 'history-read', 'history-delete', 'unknown',
+  'guide-feedback', 'guide-notice', 'me', 'history-on', 'history-off', 'history-list', 'history-read', 'history-delete',
+  'handoff-request', 'handoff-read', 'handoff-withdraw', 'handoff-queue', 'handoff-open', 'handoff-claim', 'handoff-release', 'handoff-answer', 'unknown',
 ] as const;
 /** The public routes' limits (guard/rate-limit.ts). */
-export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback', 'history', 'notices'] as const;
+export const LIMITS = ['conversations', 'messages', 'per-conversation', 'feedback', 'history', 'notices', 'handoffs'] as const;
 export type LimitName = (typeof LIMITS)[number];
+/** The steps of a hand-off to a person (store/handoffs.ts), without 'viewed' (an agent reading one is logged in the store). */
+export const HANDOFF_ACTIONS = ['requested', 'claimed', 'released', 'answered', 'withdrawn'] as const;
 /** What became of a question: answered, or the Guide's refusal (store/guide-store.ts). */
 export const RESULTS = ['answered', 'low-confidence', 'eligibility', 'legal-advice', 'medical', 'political', 'religious', 'no-content'] as const satisfies readonly ('answered' | GuideRefusal)[];
 /** The redactors' kinds (guard/redact.ts, guard/notice-redact.ts); a kind not listed is counted as `other`. */
@@ -44,6 +47,7 @@ export class Metrics {
     fam('civora_guide_answers_total', 'counter', 'Questions to the public Guide: answered, or the refusal given.', { result: RESULTS });
     fam('civora_guide_injection_suspected_total', 'counter', 'Questions that looked like instructions to the model (P10-SEC1): counted, never obeyed.');
     fam('civora_guide_notices_total', 'counter', 'Notices explained by the public Guide (P10-D9): explained or the refusal given, and whether it was kept in a history.', { result: RESULTS, kept: ['yes', 'no'] });
+    fam('civora_guide_handoffs_total', 'counter', 'Hand-offs from the Guide to a call-centre agent (P10-D11), by step: asked, taken, given back, answered, withdrawn.', { action: HANDOFF_ACTIONS });
     fam('civora_guide_redactions_total', 'counter', 'Personal data removed from questions and notices before any model or the store (P10-SEC2, P10-D9), by kind.', { kind: REDACTIONS });
     fam('civora_guide_gateway_refusals_total', 'counter', 'Model calls of the public Guide refused by the gateway, by reason (the Guide then quotes).', { reason: GATEWAY_REFUSALS });
     this.set('civora_guide_build_info', { version }, 1);
@@ -51,6 +55,7 @@ export class Metrics {
     for (const result of RESULTS) this.set('civora_guide_answers_total', { result }, 0);
     for (const result of RESULTS) for (const kept of ['yes', 'no']) this.set('civora_guide_notices_total', { result, kept }, 0);
     this.set('civora_guide_injection_suspected_total', {}, 0);
+    for (const action of HANDOFF_ACTIONS) this.set('civora_guide_handoffs_total', { action }, 0);
     for (const kind of REDACTIONS) this.set('civora_guide_redactions_total', { kind }, 0);
     for (const reason of GATEWAY_REFUSALS) this.set('civora_guide_gateway_refusals_total', { reason }, 0);
   }
@@ -99,6 +104,11 @@ export class Metrics {
   notice(a: { refusal: string | null; redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null; kept: boolean }): void {
     this.inc('civora_guide_notices_total', { result: a.refusal && (RESULTS as readonly string[]).includes(a.refusal) ? a.refusal : 'answered', kept: a.kept ? 'yes' : 'no' });
     this.common(a);
+  }
+
+  /** One step of a hand-off to a person (work package 11a): no text. */
+  handoff(action: (typeof HANDOFF_ACTIONS)[number]): void {
+    this.inc('civora_guide_handoffs_total', { action });
   }
 
   private common(a: { redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null }): void {

@@ -352,6 +352,10 @@
         "description": "CIVORA Guide (Phase 10, P10-D7): runs evaluations, reads the review queue and marks feedback reviewed; cannot change the corpus. The cell operator's staff only (checked by guide-ai)"
       },
       {
+        "name": "guide-agent",
+        "description": "CIVORA Guide (Phase 10, P10-D11): call-centre agent. Reads the conversations handed off to a person (redacted, each reading logged), takes one at a time and answers in writing. Nothing else of the Guide. Operator's staff only (checked by guide-ai)"
+      },
+      {
         "name": "default-roles-civora-staff",
         "description": "Roles every account of this realm receives",
         "composite": true,

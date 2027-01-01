@@ -160,7 +160,8 @@ function list<T>(v: unknown, each: (x: unknown) => T | null): T[] | null {
   return out;
 }
 
-export const ROLES = ['guide-editor', 'guide-evaluator'] as const;
+/** The Guide's staff roles; guide-agent (work package 11a, P10-D11) answers hand-offs and sees nothing else. */
+export const ROLES = ['guide-editor', 'guide-evaluator', 'guide-agent'] as const;
 export type GuideRole = (typeof ROLES)[number];
 export interface GuideMe { subject: string; roles: GuideRole[]; bound: boolean }
 

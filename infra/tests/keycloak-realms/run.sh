@@ -528,7 +528,7 @@ if part guide; then
     if [ ! -s "$work/civora_guide_store.sql" ]; then echo "  FAIL guide-ai's store could not be read"; fail=1
     elif grep -qF "$(cat "$work/guide-phone.txt")" "$work/civora_guide.sql" "$work/civora_guide_store.sql" "$work/guide.log" "$work/workspace.log"; then
       echo "  FAIL the synthetic phone number given in a question was kept"; fail=1
-    else echo "  ok   P10-SEC2: the phone number given in a question, a comment, a staff note and a stop's reason is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
+    else echo "  ok   P10-SEC2: the phone number given in a question, a comment, a staff note, a stop's reason, a hand-off's note and a refused answer is in neither of guide-ai's databases (full dumps), its log or the Workspace's"; fi
   else echo "  FAIL the Guide console journey did not start (no phone number written)"; fail=1; fi
   # 10b (P10-D8): the history keeps no phone number either, and knows people only by the Guide client's pairwise
   # subject: no Keycloak account id (the subject the core knows) is in guide-ai's store, yet the history is there.

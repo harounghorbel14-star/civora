@@ -43,6 +43,18 @@ export default async function GuideHistoryConversation({ params }: { params: Pro
           </li>
         ))}
       </ol>
+      {c.handoff && (
+        <section className="card" aria-labelledby="gh-handoff-title" data-testid="gh-handoff" data-state={c.handoff.state}>
+          <h2 id="gh-handoff-title">{t.t('ho.history')}</h2>
+          {c.handoff.state === 'answered' && c.handoff.answer ? (
+            <>
+              <p><strong>{t.t('ho.state.answered')}</strong></p>
+              <p dir="auto" style={{ whiteSpace: 'pre-wrap' }} data-testid="gh-handoff-answer">{c.handoff.answer}</p>
+              <p className="hint">{t.t('ho.answerNote')}</p>
+            </>
+          ) : <p>{t.t(`ho.state.${c.handoff.state}`)}</p>}
+        </section>
+      )}
       <form action={deleteGuideConversation}>
         <input type="hidden" name="lang" value={lang} />
         <input type="hidden" name="id" value={id} />

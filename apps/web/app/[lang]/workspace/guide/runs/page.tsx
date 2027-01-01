@@ -31,7 +31,7 @@ export default async function GuideRuns({ params, searchParams }: {
       <Notice t={t} notice={sp.notice} />
       <ConsoleNav t={t} lang={lang} here="runs" me={me} />
       <p className="notice notice-warning" data-testid="gc-estimates">{t.t('gc.runs.estimates')}</p>
-      {!me ? <NoConsole t={t} status={status} here={here} /> : (
+      {!me ? <NoConsole t={t} status={status} here={here} /> : r?.status === 403 ? <NoConsole t={t} status={403} here={here} /> : (
         <>
           {evaluator ? (
             <form action={startGuideRun} className="stack" data-testid="gc-start-run">

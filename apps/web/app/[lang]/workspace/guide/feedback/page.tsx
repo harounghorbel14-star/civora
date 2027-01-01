@@ -40,7 +40,7 @@ export default async function GuideFeedback({ params, searchParams }: {
       <Notice t={t} notice={sp.notice} />
       <ConsoleNav t={t} lang={lang} here="feedback" me={me} />
       <p>{t.t('gc.fb.intro')}</p>
-      {!me ? <NoConsole t={t} status={status} here={here} /> : (
+      {!me ? <NoConsole t={t} status={status} here={here} /> : r?.status === 403 ? <NoConsole t={t} status={403} here={here} /> : (
         <>
           <form method="get" action={page} data-testid="gc-fb-filter">
             <fieldset>

@@ -14,12 +14,15 @@ import { EvalRunning, type EvalRunner, parseRunRequest } from './eval/runs';
 import type { Gateway } from './gateway/gateway';
 import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
+import { redactNotice } from './guard/notice-redact';
 import { DISCLAIMER, NOTICE_KEPT, NOTICE_NOT_KEPT } from './guard/texts';
 import type { LimitName, Metrics } from './metrics';
 import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, HISTORY_DAYS, type HistoryItem, MessageNotFound, type QueueItem,
   type Review } from './store/guide-store';
 import type { Retrieval, Retriever } from './retrieval/retriever';
 import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStopped, type StopEvent } from './store/agent-stops';
+import { type Handoff, HandoffConflict, type HandoffEvent, HandoffExists, HandoffNotFound, HANDOFF_STATES, HANDOFFS, type HandoffState, type Handoffs,
+  NothingToHandOff } from './store/handoffs';
 
 /**
  * guide-ai's HTTP interface. Plain node:http, as the health bridge: a small surface to review.
@@ -48,9 +51,18 @@ import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStoppe
  *   POST /v1/guide/notices:explain                    {text, keep?}: a pasted notice, redacted in the cell, explained from the
  *                                                     procedure it is about; nothing of it stored unless a signed-in person
  *                                                     with the history on sends keep (P10-D9, work package 10b)
+ *   GET  /v1/guide/conversations/{id}/handoff        the conversation's hand-off to a person, with the agent's answer once
+ *                                                     given (P10-D11, work package 11a)
+ *   POST /v1/guide/conversations/{id}/handoff        {ui_language, note?}: ask for a person; one per conversation
+ *   POST /v1/guide/conversations/{id}/handoff:withdraw  withdraw it while it waits or is taken
+ *   GET  /v1/admin/handoffs[?state=&after=]           the call centre's queue: open (waiting or taken) by default; guide-agent
+ *   GET  /v1/admin/handoffs/{id}                      one hand-off and its conversation as stored (redacted); the reading is logged
+ *   POST /v1/admin/handoffs/{id}:claim                take it (one agent at a time)
+ *   POST /v1/admin/handoffs/{id}:release              give it back to the queue (the agent who took it)
+ *   POST /v1/admin/handoffs/{id}:answer               {text}: answer it in writing (the agent who took it); closes it
  * The /v1/guide routes are public in design, but not opened on the edge gateway without the founder (Q10-4); they take
  * the conversation's secret as a bearer token, and are rate-limited per client and per conversation (P10-SEC3).
- * Admin routes: staff realm, the cell operator's tenant, role guide-editor or guide-evaluator as each route says; a staff
+ * Admin routes: staff realm, the cell operator's tenant, role guide-editor, guide-evaluator or guide-agent as each route says; a staff
  * token bound to a key (DPoP) needs its proof, and the console's client may not send a bearer token (work package 8b). Errors are RFC 9457 problem details with a
  * fixed title; request input is never echoed. Logs carry the route, status and request id, never a body.
  */
@@ -85,6 +97,8 @@ export interface Deps {
   citizens?: CitizenVerifier;
   /** 10b (P10-D9): the notice explainer. Absent: the route answers 404 (tests of other routes only). */
   notices?: NoticeExplainer;
+  /** 11a (P10-D11): hand-offs to a person. Absent: their routes answer 404 (tests of other routes only). */
+  handoffs?: Handoffs;
 }
 
 class Problem extends Error {
@@ -151,6 +165,23 @@ export function queueFilter(url: string): { review: Review | 'all'; rating: 'up'
   return { review: review as Review | 'all', rating, limit, after };
 }
 
+/** The queue's filter from the query string: a state or open (waiting or taken), and where the last page ended. */
+export function handoffFilter(url: string): { state: HandoffState | 'open'; after: { requestedAt: Date; id: string } | null } {
+  let q: URLSearchParams;
+  try { q = new URL(url, 'http://guide').searchParams; } catch { throw new Problem(400, 'the query is not valid'); }
+  const state = q.get('state') ?? 'open';
+  if (state !== 'open' && !(HANDOFF_STATES as readonly string[]).includes(state)) throw new Problem(400, `state is open or one of ${HANDOFF_STATES.join(', ')}`);
+  const a = q.get('after');
+  let after: { requestedAt: Date; id: string } | null = null;
+  if (a !== null) {
+    const m = new RegExp(`^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z)_${UUID}$`).exec(a);
+    const at = m ? new Date(m[1]!) : null;
+    if (!m || !at || Number.isNaN(at.getTime())) throw new Problem(400, 'after is the next value of the last page');
+    after = { requestedAt: at, id: m[2]! };
+  }
+  return { state: state as HandoffState | 'open', after };
+}
+
 export function queueView(i: QueueItem): Record<string, unknown> {
   const m = i.message;
   return {
@@ -212,6 +243,27 @@ export function noticeView(a: NoticeExplanation, kept: { conversationId: string 
  * The route a request was for, from its method and path, for the log line and the metrics: also when it failed (a 401,
  * a 429), so errors are counted against their route and not as `unknown` (S10-2). Only names from a fixed list.
  */
+/** A hand-off as the person sees it: its state and, once given, the agent's answer; never who the agent is. */
+export function handoffPersonView(h: Handoff): Record<string, unknown> {
+  return { handoff_id: h.id, state: h.state, ui_language: h.uiLanguage, requested_at: h.requestedAt.toISOString(),
+    answered_at: h.answeredAt?.toISOString() ?? null, withdrawn_at: h.withdrawnAt?.toISOString() ?? null, answer: h.state === 'answered' ? h.answer : null };
+}
+
+/** A hand-off as an agent sees it: whether it is taken and by them, never another agent's identifier. */
+export function handoffStaffView(h: Handoff, subject: string): Record<string, unknown> {
+  return { handoff_id: h.id, state: h.state, ui_language: h.uiLanguage, note: h.note, requested_at: h.requestedAt.toISOString(),
+    taken: h.claimedBy !== null, taken_by_me: h.claimedBy === `staff:${subject}`, claimed_at: h.claimedAt?.toISOString() ?? null,
+    answer: h.answer, answered_at: h.answeredAt?.toISOString() ?? null, withdrawn_at: h.withdrawnAt?.toISOString() ?? null,
+    messages: h.messages, first_question: h.firstQuestion };
+}
+
+/** One step of a hand-off for an agent: who as the person, this agent, or another agent. */
+export function handoffEventView(e: HandoffEvent, subject: string): Record<string, unknown> {
+  return { action: e.action, at: e.at.toISOString(), by: e.actor === 'person' ? 'person' : e.actor === `staff:${subject}` ? 'you' : 'agent' };
+}
+
+const UI_LANGUAGES = ['ar', 'fr', 'en'];
+
 export function routeName(method: string, path: string): string {
   const id = (re: string) => new RegExp(`^${re.replace('{id}', UUID)}$`).test(path);
   if (path === '/healthz/live') return 'live';
@@ -227,6 +279,12 @@ export function routeName(method: string, path: string): string {
   if (id('/v1/guide/conversations/{id}/messages')) return 'guide-message';
   if (path === '/v1/guide/feedback') return 'guide-feedback';
   if (path === '/v1/guide/notices:explain') return 'guide-notice';
+  if (id('/v1/guide/conversations/{id}/handoff')) return method === 'POST' ? 'handoff-request' : 'handoff-read';
+  if (id('/v1/guide/conversations/{id}/handoff:withdraw')) return 'handoff-withdraw';
+  if (path === '/v1/admin/handoffs') return 'handoff-queue';
+  if (id('/v1/admin/handoffs/{id}')) return 'handoff-open';
+  const ho = new RegExp(`^/v1/admin/handoffs/${UUID}:(claim|release|answer)$`).exec(path);
+  if (ho) return `handoff-${ho[2]}`;
   if (path === '/v1/guide/me') return 'me';
   if (path === '/v1/guide/me/history:on') return 'history-on';
   if (path === '/v1/guide/me/history:off') return 'history-off';
@@ -262,6 +320,7 @@ export function createGuideServer(d: Deps): Server {
     feedback: new Limiter(PUBLIC_LIMITS.feedbackPerClientPer10Minutes, 600_000),
     history: new Limiter(PUBLIC_LIMITS.historyPerPersonPer10Minutes, 600_000),
     notices: new Limiter(PUBLIC_LIMITS.noticesPerClientPer10Minutes, 600_000),
+    handoffs: new Limiter(PUBLIC_LIMITS.handoffsPerClientPer10Minutes, 600_000),
   };
   const limit = (name: LimitName, l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait, name); };
   const secret = (req: IncomingMessage) => {
@@ -512,9 +571,11 @@ export function createGuideServer(d: Deps): Server {
       if (method === 'GET') {
         const c = await citizen(req);
         const h = await d.guideStore.historyConversation(c.subject, own[1]);
+        // 11a: the conversation's hand-off to a person, with the agent's answer once given (their own conversation only).
+        const handoff = d.handoffs ? await d.handoffs.ofConversation(own[1]) : null;
         send(res, 200, { conversation: historyView(h.item), messages: h.messages.map((m) => ({
           message_id: m.id, position: m.position, kind: m.kind, question: m.question, outcome: m.outcome, refusal: m.refusal, answer: m.answer,
-          procedures: m.procedures, citations: m.citations, draft: m.draft, created_at: m.createdAt.toISOString() })) });
+          procedures: m.procedures, citations: m.citations, draft: m.draft, created_at: m.createdAt.toISOString() })), handoff: handoff ? handoffPersonView(handoff) : null });
         return 'history-read';
       }
       if (method === 'DELETE') {
@@ -525,6 +586,45 @@ export function createGuideServer(d: Deps): Server {
         return 'history-delete';
       }
       throw new Problem(405, 'method not allowed');
+    }
+    const ho = new RegExp(`^/v1/guide/conversations/${UUID}/handoff(:withdraw)?$`).exec(path);
+    if (ho?.[1]) {
+      if (!d.handoffs) throw new Problem(404, 'this cell hands off to no one');
+      const token = secret(req);
+      limit('handoffs', limits.handoffs, clients.of(req));
+      if (ho[2]) {
+        if (method !== 'POST') throw new Problem(405, 'method not allowed');
+        const b = (await body(req)) as Record<string, unknown> | null;
+        if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
+        const conv = await d.guideStore.open(ho[1], token);
+        const h = await d.handoffs.withdraw(conv.id);
+        log({ level: 'info', msg: 'guide handoff', action: 'withdrawn' });
+        d.metrics?.handoff('withdrawn');
+        send(res, 200, handoffPersonView(h));
+        return 'handoff-withdraw';
+      }
+      if (method === 'GET') {
+        const conv = await d.guideStore.open(ho[1], token);
+        const h = await d.handoffs.ofConversation(conv.id);
+        if (!h) throw new HandoffNotFound('no hand-off in this conversation');
+        send(res, 200, handoffPersonView(h));
+        return 'handoff-read';
+      }
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      const b = (await body(req)) as Record<string, unknown> | null;
+      const keys = b && typeof b === 'object' && !Array.isArray(b) ? Object.keys(b) : null;
+      if (!keys || !keys.includes('ui_language') || keys.some((k) => k !== 'ui_language' && k !== 'note')) throw new Problem(400, 'the body is {ui_language, note?}');
+      const r = b as Record<string, unknown>;
+      if (typeof r.ui_language !== 'string' || !UI_LANGUAGES.includes(r.ui_language)) throw new Problem(400, 'ui_language is ar, fr or en');
+      if (r.note !== undefined && (typeof r.note !== 'string' || !r.note.trim() || r.note.length > HANDOFFS.noteMax)) throw new Problem(400, `note is 1 to ${HANDOFFS.noteMax} characters`);
+      const conv = await d.guideStore.open(ho[1], token);
+      // The person's note is their words: redacted like a question before it is stored or shown to anyone (P10-SEC2).
+      const note = typeof r.note === 'string' ? redact(r.note.trim()) : null;
+      const h = await d.handoffs.request(conv.id, { uiLanguage: r.ui_language as 'ar' | 'fr' | 'en', note: note ? note.text.slice(0, 600) : null });
+      log({ level: 'info', msg: 'guide handoff', action: 'requested', redacted: note?.found ?? {} });
+      d.metrics?.handoff('requested');
+      send(res, 201, handoffPersonView(h));
+      return 'handoff-request';
     }
     if (path === '/v1/guide/notices:explain') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');
@@ -573,9 +673,57 @@ export function createGuideServer(d: Deps): Server {
     }
     if (path === '/v1/admin/me') {
       if (method !== 'GET') throw new Problem(405, 'method not allowed');
-      const s = await staff(req, [ROLES.editor, ROLES.evaluator]);
-      send(res, 200, { subject: s.subject, roles: [ROLES.editor, ROLES.evaluator].filter((r) => s.roles.includes(r)), bound: s.jkt !== null });
+      const s = await staff(req, [ROLES.editor, ROLES.evaluator, ROLES.agent]);
+      send(res, 200, { subject: s.subject, roles: [ROLES.editor, ROLES.evaluator, ROLES.agent].filter((r) => s.roles.includes(r)), bound: s.jkt !== null });
       return 'admin-me';
+    }
+    if (path === '/v1/admin/handoffs') {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      if (!d.handoffs) throw new Problem(404, 'this cell hands off to no one');
+      const s = await staff(req, ROLES.agent);
+      const f = handoffFilter(req.url ?? '');
+      const items = await d.handoffs.list(f);
+      send(res, 200, { counts: await d.handoffs.counts(), items: items.map((h) => handoffStaffView(h, s.subject)),
+        next: items.length === HANDOFFS.pageSize ? `${items[items.length - 1]!.requestedAt.toISOString()}_${items[items.length - 1]!.id}` : null });
+      return 'handoff-queue';
+    }
+    const hopen = new RegExp(`^/v1/admin/handoffs/${UUID}$`).exec(path);
+    if (hopen?.[1]) {
+      if (method !== 'GET') throw new Problem(405, 'method not allowed');
+      if (!d.handoffs) throw new Problem(404, 'this cell hands off to no one');
+      const s = await staff(req, ROLES.agent);
+      const r = await d.handoffs.read(hopen[1], s.subject);
+      log({ level: 'info', msg: 'guide handoff', action: 'viewed' });
+      send(res, 200, { handoff: handoffStaffView(r.handoff, s.subject), events: r.events.map((e) => handoffEventView(e, s.subject)),
+        messages: r.messages.map((m) => ({ message_id: m.id, position: m.position, kind: m.kind, question: m.question, outcome: m.outcome, refusal: m.refusal,
+          answer: m.answer, procedures: m.procedures, citations: m.citations, draft: m.draft, created_at: m.createdAt.toISOString() })) });
+      return 'handoff-open';
+    }
+    const hstep = new RegExp(`^/v1/admin/handoffs/${UUID}:(claim|release|answer)$`).exec(path);
+    if (hstep?.[1] && hstep[2]) {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      if (!d.handoffs) throw new Problem(404, 'this cell hands off to no one');
+      const s = await staff(req, ROLES.agent);
+      const b = (await body(req)) as Record<string, unknown> | null;
+      const step = hstep[2] as 'claim' | 'release' | 'answer';
+      let h: Handoff;
+      if (step === 'answer') {
+        if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).join() !== 'text') throw new Problem(400, 'the body is {text}');
+        if (typeof b.text !== 'string' || !b.text.trim() || b.text.trim().length > HANDOFFS.answerMax) throw new Problem(400, `text is 1 to ${HANDOFFS.answerMax} characters`);
+        // An answer goes to the person as written: one that holds what the notice redactor would remove (a phone number,
+        // an identity number, a name after a civility, an address) is refused, never silently changed (P10-SEC2).
+        const found = Object.keys(redactNotice(b.text.trim()).found).sort();
+        if (found.length) throw new Problem(422, `the answer holds what looks like personal data (${found.join(', ')}): remove it and point to the office in the directory`);
+        h = await d.handoffs.answer(hstep[1], s.subject, b.text.trim());
+      } else {
+        if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).length) throw new Problem(400, 'the body is {}');
+        h = step === 'claim' ? await d.handoffs.claim(hstep[1], s.subject) : await d.handoffs.release(hstep[1], s.subject);
+      }
+      const action = step === 'claim' ? 'claimed' : step === 'release' ? 'released' : 'answered';
+      log({ level: 'info', msg: 'guide handoff', action });
+      d.metrics?.handoff(action);
+      send(res, 200, handoffStaffView(h, s.subject));
+      return `handoff-${step}`;
     }
     if (path === '/v1/admin/feedback') {
       if (method !== 'GET') throw new Problem(405, 'method not allowed');
@@ -645,6 +793,13 @@ export function createGuideServer(d: Deps): Server {
         if (e instanceof ConversationFull) return problem(res, 409, 'the conversation is full: start a new one');
         if (e instanceof MessageNotFound) return problem(res, 404, 'no such answer in this conversation');
         if (e instanceof FeedbackExists) return problem(res, 409, 'this answer already has feedback');
+        if (e instanceof HandoffNotFound) return problem(res, 404, 'no such hand-off');
+        if (e instanceof HandoffExists) return problem(res, 409, 'this conversation already has a hand-off');
+        if (e instanceof NothingToHandOff) return problem(res, 409, 'nothing was asked in this conversation yet');
+        if (e instanceof HandoffConflict) {
+          return problem(res, 409, e.state === 'answered' || e.state === 'withdrawn' ? `this hand-off is ${e.state}`
+            : e.state === 'claimed' && !e.mine ? 'another agent has taken this hand-off' : 'take this hand-off first');
+        }
         if (e instanceof EvalRunning) return problem(res, 409, 'an evaluation is already running');
         if (e instanceof NotFound) return problem(res, 404, 'no such source');
         if (e instanceof SourceNotActive) return problem(res, 409, 'this source is not active');

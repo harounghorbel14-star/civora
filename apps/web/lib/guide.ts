@@ -78,18 +78,27 @@ export interface GuideResult<T> { status: number; body: T }
  * its queue: P10-PV7), so the call waits up to 90 s.
  */
 export async function guidePost<T = unknown>(cfg: WebConfig, path: string, body: unknown, o: { token?: string; client?: string | null; correlationId?: string } = {}, fetchFn: typeof fetch = fetch): Promise<GuideResult<T>> {
+  return guideRequest<T>(cfg, 'POST', path, body, o, fetchFn);
+}
+
+/** A read of guide-ai's public routes with the conversation's secret (work package 11a: the hand-off's state). */
+export async function guideGet<T = unknown>(cfg: WebConfig, path: string, o: { token?: string; client?: string | null; correlationId?: string } = {}, fetchFn: typeof fetch = fetch): Promise<GuideResult<T>> {
+  return guideRequest<T>(cfg, 'GET', path, undefined, o, fetchFn);
+}
+
+async function guideRequest<T>(cfg: WebConfig, method: 'GET' | 'POST', path: string, body: unknown, o: { token?: string; client?: string | null; correlationId?: string }, fetchFn: typeof fetch): Promise<GuideResult<T>> {
   if (!cfg.guideUrl) throw new NoGuide('no GUIDE_URL');
   const res = await fetchFn(cfg.guideUrl + path, {
-    method: 'POST',
+    method,
     headers: {
-      'content-type': 'application/json',
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       accept: 'application/json',
       ...(o.token ? { authorization: `Bearer ${o.token}` } : {}),
       ...(o.client ? { 'x-forwarded-for': o.client } : {}),
       ...(o.correlationId ? { 'x-request-id': o.correlationId } : {}),
     },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(90_000),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(method === 'GET' ? 15_000 : 90_000),
     cache: 'no-store',
     redirect: 'error',
   });

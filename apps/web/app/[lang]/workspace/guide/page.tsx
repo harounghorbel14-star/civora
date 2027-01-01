@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Notice } from '@/components/Notice';
 import { AGENTS, ALL_TENANTS, gatewayOf, sourcesOf } from '@/lib/guide-admin';
 import { isLang } from '@/lib/locales';
@@ -24,6 +24,8 @@ export default async function GuideConsole({ params, searchParams }: {
   const here = `/${lang}/workspace/guide`;
   const session = await guideConsoleSession(here);
   const { me, status } = await guideMe(session, here, sp.notice);
+  // A call-centre agent (11a, P10-D11) has the hand-offs only: the Workspace's link to the console leads there.
+  if (me && me.roles.length > 0 && me.roles.every((r) => r === 'guide-agent')) redirect(`/${lang}/workspace/guide/handoffs`);
   const editor = me?.roles.includes('guide-editor') ?? false;
   const corpus = editor ? await guideAdmin(session, '/v1/admin/corpus/sources', here) : null;
   const sources = corpus?.status === 200 ? sourcesOf(corpus.body) : null;
