@@ -78,7 +78,7 @@ function plainPath(cfg: WebConfig, path: string): boolean {
 }
 
 /** guide-ai's routes for a person's history, and the start of a conversation that goes into it (10b, P10-D8). */
-const HISTORY_PATH = /^\/v1\/guide\/(me|me\/history:(on|off)|me\/conversations|me\/conversations\/[0-9a-f-]{36}|conversations)$/;
+const HISTORY_PATH = /^\/v1\/guide\/(me|me\/history:(on|off)|me\/conversations|me\/conversations\/[0-9a-f-]{36}|conversations|notices:explain)$/;
 
 /**
  * 10b (P10-D8): calls guide-ai's history routes with this person's Guide token (citizens realm, bound to its own DPoP
@@ -87,7 +87,7 @@ const HISTORY_PATH = /^\/v1\/guide\/(me|me\/history:(on|off)|me\/conversations|m
  */
 export async function guideHistoryCall<T = unknown>(
   cfg: WebConfig, store: MemorySessionStore, session: Session, path: string,
-  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null } = {}, fetchFn: typeof fetch = fetch, now = Date.now(),
+  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null; timeoutMs?: number } = {}, fetchFn: typeof fetch = fetch, now = Date.now(),
 ): Promise<GuideAdminResult<T>> {
   if (!hasGuideHistory(cfg)) throw new GuideConsoleUnavailable('no Guide history in this deployment');
   if (!HISTORY_PATH.test(path) || !plainPath(cfg, path)) throw new Error('not a guide-ai history path');
@@ -96,7 +96,7 @@ export async function guideHistoryCall<T = unknown>(
 
 async function tokenCall<T>(
   cfg: WebConfig, store: MemorySessionStore, session: Session, path: string,
-  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null }, fetchFn: typeof fetch, now: number,
+  init: { method?: string; body?: unknown; correlationId?: string; client?: string | null; timeoutMs?: number }, fetchFn: typeof fetch, now: number,
 ): Promise<GuideAdminResult<T>> {
   const url = cfg.guideUrl + path;
   const cred = session.guide;
@@ -126,7 +126,8 @@ async function tokenCall<T>(
       ...(init.client ? { 'x-forwarded-for': init.client } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-    signal: AbortSignal.timeout(15_000),
+    // An explanation with the model can take a minute (the notice route); the history routes answer at once.
+    signal: AbortSignal.timeout(init.timeoutMs ?? 15_000),
     cache: 'no-store',
     redirect: 'error', // the token and its proof go to guide-ai only, never where a redirect points
   });

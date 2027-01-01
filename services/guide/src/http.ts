@@ -9,11 +9,12 @@ import { DraftsRefused } from './corpus/drafts';
 import { type CorpusPipeline, NotFound } from './corpus/pipeline';
 import { type CorpusStore, SourceNotActive, type SourceRecord } from './corpus/store';
 import { type Guide, type GuideAnswer } from './answer/guide';
+import { NOTICES, type NoticeExplainer, type NoticeExplanation } from './answer/notice';
 import { EvalRunning, type EvalRunner, parseRunRequest } from './eval/runs';
 import type { Gateway } from './gateway/gateway';
 import { ClientKey, Limiter, PUBLIC_LIMITS } from './guard/rate-limit';
 import { redact } from './guard/redact';
-import { DISCLAIMER } from './guard/texts';
+import { DISCLAIMER, NOTICE_KEPT, NOTICE_NOT_KEPT } from './guard/texts';
 import type { LimitName, Metrics } from './metrics';
 import { ConversationFull, ConversationNotFound, FeedbackExists, FeedbackNotFound, type GuideStore, HISTORY_DAYS, type HistoryItem, MessageNotFound, type QueueItem,
   type Review } from './store/guide-store';
@@ -44,6 +45,9 @@ import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStoppe
  *   POST /v1/guide/conversations                      anonymous: a conversation and its secret (P10-API1)
  *   POST /v1/guide/conversations/{id}/messages        a question; the answer, cited, or a refusal (P10-API1)
  *   POST /v1/guide/feedback                           thumbs up or down on one answer (P10-API2, P10-F5)
+ *   POST /v1/guide/notices:explain                    {text, keep?}: a pasted notice, redacted in the cell, explained from the
+ *                                                     procedure it is about; nothing of it stored unless a signed-in person
+ *                                                     with the history on sends keep (P10-D9, work package 10b)
  * The /v1/guide routes are public in design, but not opened on the edge gateway without the founder (Q10-4); they take
  * the conversation's secret as a bearer token, and are rate-limited per client and per conversation (P10-SEC3).
  * Admin routes: staff realm, the cell operator's tenant, role guide-editor or guide-evaluator as each route says; a staff
@@ -52,6 +56,8 @@ import { ALL_TENANTS, AlreadyStopped, type AgentStop, type AgentStops, NotStoppe
  */
 const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const MAX_BODY = 4 * 1024;
+/** A notice: NOTICES.maxLength characters, three bytes each in UTF-8, or six when a client escapes them in JSON. */
+const NOTICE_BODY = 40 * 1024;
 
 export interface Deps {
   store: CorpusStore;
@@ -77,6 +83,8 @@ export interface Deps {
   metrics?: Metrics;
   /** 10b (P10-D8): signed-in people's tokens, for the opt-in history. Absent: no history in this cell. */
   citizens?: CitizenVerifier;
+  /** 10b (P10-D9): the notice explainer. Absent: the route answers 404 (tests of other routes only). */
+  notices?: NoticeExplainer;
 }
 
 class Problem extends Error {
@@ -93,13 +101,13 @@ function problem(res: ServerResponse, status: number, detail: string): void {
   send(res, status, { type: 'about:blank', title: STATUS_CODES[status] ?? 'Error', status, detail }, 'application/problem+json');
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
+async function body(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
   if (!/^application\/json(;|$)/.test(req.headers['content-type'] ?? '')) throw new Problem(415, 'a JSON body is required');
   const parts: Buffer[] = [];
   let size = 0;
   for await (const p of req as AsyncIterable<Buffer>) {
     size += p.length;
-    if (size > MAX_BODY) throw new Problem(413, 'the body is too large');
+    if (size > max) throw new Problem(413, 'the body is too large');
     parts.push(p);
   }
   try {
@@ -185,6 +193,22 @@ export function answerView(messageId: string, a: GuideAnswer): Record<string, un
 }
 
 /**
+ * What a person sees of an explained notice: the notice as the Guide read it (redacted), the sentences quoted from it,
+ * the explanation and its sources, and whether anything was kept. Never the store's record.
+ */
+export function noticeView(a: NoticeExplanation, kept: { conversationId: string } | null, keepAsked: boolean): Record<string, unknown> {
+  return {
+    outcome: a.outcome, refusal: a.refusal, mode: a.mode, language: a.language, ui_language: a.ui_language, redacted_notice: a.redacted_notice,
+    points: a.points, text: a.text, citations: a.citations, procedure: a.procedure, suggestions: a.suggestions,
+    confidence: Math.round(a.confidence * 1000) / 1000, draft: a.draft,
+    notices: [...a.notices, kept ? NOTICE_KEPT[a.ui_language] : NOTICE_NOT_KEPT[a.ui_language]], disclaimer: a.disclaimer,
+    kept: kept !== null, conversation_id: kept?.conversationId ?? null,
+    // Asked to keep it, with the history off: nothing was written, and the person can turn the history on first.
+    ...(keepAsked && !kept ? { not_kept: 'history-off' } : {}),
+  };
+}
+
+/**
  * The route a request was for, from its method and path, for the log line and the metrics: also when it failed (a 401,
  * a 429), so errors are counted against their route and not as `unknown` (S10-2). Only names from a fixed list.
  */
@@ -202,6 +226,7 @@ export function routeName(method: string, path: string): string {
   if (path === '/v1/guide/conversations') return 'guide-conversation';
   if (id('/v1/guide/conversations/{id}/messages')) return 'guide-message';
   if (path === '/v1/guide/feedback') return 'guide-feedback';
+  if (path === '/v1/guide/notices:explain') return 'guide-notice';
   if (path === '/v1/guide/me') return 'me';
   if (path === '/v1/guide/me/history:on') return 'history-on';
   if (path === '/v1/guide/me/history:off') return 'history-off';
@@ -217,7 +242,7 @@ export function routeName(method: string, path: string): string {
 
 /** A conversation of a person's history as the API shows it. */
 function historyView(h: HistoryItem): Record<string, unknown> {
-  return { conversation_id: h.id, created_at: h.createdAt.toISOString(), expires_at: h.expiresAt.toISOString(), messages: h.messages, first_question: h.firstQuestion };
+  return { conversation_id: h.id, created_at: h.createdAt.toISOString(), expires_at: h.expiresAt.toISOString(), messages: h.messages, first_question: h.firstQuestion, kind: h.kind };
 }
 
 const TOKEN = /^Bearer ([A-Za-z0-9_-]{43})$/;
@@ -236,6 +261,7 @@ export function createGuideServer(d: Deps): Server {
     perConversation: new Limiter(PUBLIC_LIMITS.messagesPerConversationPer10Minutes, 600_000),
     feedback: new Limiter(PUBLIC_LIMITS.feedbackPerClientPer10Minutes, 600_000),
     history: new Limiter(PUBLIC_LIMITS.historyPerPersonPer10Minutes, 600_000),
+    notices: new Limiter(PUBLIC_LIMITS.noticesPerClientPer10Minutes, 600_000),
   };
   const limit = (name: LimitName, l: Limiter, key: string) => { const wait = l.take(key); if (wait) throw new TooMany(wait, name); };
   const secret = (req: IncomingMessage) => {
@@ -487,7 +513,7 @@ export function createGuideServer(d: Deps): Server {
         const c = await citizen(req);
         const h = await d.guideStore.historyConversation(c.subject, own[1]);
         send(res, 200, { conversation: historyView(h.item), messages: h.messages.map((m) => ({
-          message_id: m.id, position: m.position, question: m.question, outcome: m.outcome, refusal: m.refusal, answer: m.answer,
+          message_id: m.id, position: m.position, kind: m.kind, question: m.question, outcome: m.outcome, refusal: m.refusal, answer: m.answer,
           procedures: m.procedures, citations: m.citations, draft: m.draft, created_at: m.createdAt.toISOString() })) });
         return 'history-read';
       }
@@ -499,6 +525,29 @@ export function createGuideServer(d: Deps): Server {
         return 'history-delete';
       }
       throw new Problem(405, 'method not allowed');
+    }
+    if (path === '/v1/guide/notices:explain') {
+      if (method !== 'POST') throw new Problem(405, 'method not allowed');
+      if (!d.notices) throw new Problem(404, 'this cell explains no notices');
+      limit('notices', limits.notices, clients.of(req));
+      const b = (await body(req, NOTICE_BODY)) as Record<string, unknown> | null;
+      const keys = b && typeof b === 'object' && !Array.isArray(b) ? Object.keys(b) : null;
+      if (!keys || !keys.includes('text') || keys.some((k) => k !== 'text' && k !== 'keep')) throw new Problem(400, 'the body is {text, keep?}');
+      const n = b as Record<string, unknown>;
+      if (typeof n.text !== 'string' || !n.text.trim() || n.text.length > NOTICES.maxLength) throw new Problem(400, `text is 1 to ${NOTICES.maxLength} characters`);
+      if (n.keep !== undefined && typeof n.keep !== 'boolean') throw new Problem(400, 'keep is true or false');
+      // Kept only for a signed-in person who asks, with the history on (P10-D9). A token is checked before the notice is
+      // read, and one that fails its checks is refused, never ignored; keep without a token is a 401.
+      const keep = n.keep === true;
+      const person = keep || req.headers.authorization !== undefined ? await citizen(req) : null;
+      const a = await d.notices.explain(n.text);
+      const kept = keep && person ? await d.guideStore.keepNotice(person.subject, a.record) : null;
+      log({ level: 'info', msg: 'guide notice', outcome: a.outcome, refusal: a.refusal, mode: a.mode, language: a.language,
+        redacted: a.record.redacted, points: a.points.length, injection_suspected: a.record.injectionSuspected, gateway_refusal: a.record.gatewayRefusal,
+        check_failures: a.record.checkFailures, confidence: Math.round(a.confidence * 1000) / 1000, kept: kept !== null });
+      d.metrics?.notice({ refusal: a.refusal, redacted: a.record.redacted, injectionSuspected: a.record.injectionSuspected, gatewayRefusal: a.record.gatewayRefusal, kept: kept !== null });
+      send(res, 200, noticeView(a, kept, keep));
+      return 'guide-notice';
     }
     if (path === '/v1/guide/feedback') {
       if (method !== 'POST') throw new Problem(405, 'method not allowed');

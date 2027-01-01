@@ -184,6 +184,7 @@ The secret is shown once, when the conversation is created. Only its SHA-256 is 
 | `POST /v1/guide/conversations` | `{}` | 201 `{conversation_id, token, expires_at, disclaimer: {ar, fr, en}}` |
 | `POST /v1/guide/conversations/{id}/messages` | `{text}`, 1 to 1,000 characters; `Authorization: Bearer <token>` | 200, the answer of §4.4 with its `message_id` |
 | `POST /v1/guide/feedback` | `{conversation_id, message_id, rating, reason?, comment?}`; the conversation's token | 201 `{feedback_id}`; 409 if the answer already has feedback |
+| `POST /v1/guide/notices:explain` | `{text, keep?}`, 1 to 6,000 characters; with `keep`, a signed-in person's Guide token and its proof | 200, the explanation of a pasted notice, redacted in the cell; nothing stored unless kept ([14](14-notice-explanation-design.md) §7) |
 
 10b (work package 10, part a): a signed-in person who has turned their history on starts a conversation with their own Guide token instead, and the answer adds `in_history`. Their history has routes of its own under `/v1/guide/me`, each needing that token and a proof ([13](13-opt-in-history-design.md) §5). Without a token, nothing here changes.
 
@@ -205,6 +206,7 @@ The routes are anonymous: no account, and no personal data is asked for. Errors 
 | Messages per client | 30 in 10 minutes |
 | Messages per conversation | 15 in 10 minutes; 50 in all |
 | Feedback per client | 30 in 10 minutes |
+| Notices explained per client (10b, [14](14-notice-explanation-design.md) §7) | 10 in 10 minutes |
 
 These limits sit in addition to the gateway's limits per tenant ([04](04-model-gateway-design.md) §5).
 

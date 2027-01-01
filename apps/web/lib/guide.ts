@@ -178,16 +178,7 @@ export function guideAnswer(body: unknown): GuideView | null {
   const refusal = b.outcome === 'refused' ? ((REFUSALS as readonly unknown[]).includes(b.refusal) ? (b.refusal as GuideRefusal) : null) : null;
   if (b.outcome === 'refused' && !refusal) return null;
   const procedure = card(b.procedure);
-  const known = new Map((procedure?.officialSources ?? []).map((s) => [s.url, s]));
-  const citations = (Array.isArray(b.citations) ? b.citations : []).slice(0, 16).flatMap((c: Record<string, unknown>) => {
-    if (!c || typeof c.id !== 'string' || !PASSAGE.test(c.id) || typeof c.procedure_code !== 'string' || !CODE.test(c.procedure_code)) return [];
-    if (!(SECTIONS as readonly unknown[]).includes(c.section) || (c.language !== 'ar' && c.language !== 'fr')) return [];
-    const t = str(c.text, 4000);
-    if (!t) return [];
-    const urls = (Array.isArray(c.source_urls) ? c.source_urls : []).slice(0, 5).map(safeUrl).filter((u): u is string => u !== null);
-    const sources = [...new Set(urls)].map((url) => ({ url, source: known.get(url) ?? null }));
-    return [{ id: c.id, procedureCode: c.procedure_code, section: c.section as Section, language: c.language as 'ar' | 'fr', text: t, sources }];
-  });
+  const citations = citationsOf(b.citations, procedure);
   const textLanguage = b.outcome === 'answered' ? (citations[0]?.language ?? ui) : ui;
   return {
     messageId: b.message_id,
@@ -207,6 +198,98 @@ export function guideAnswer(body: unknown): GuideView | null {
     draft: b.draft === true,
     notices: (Array.isArray(b.notices) ? b.notices : []).slice(0, 5).map((n) => str(n, 500)).filter((n): n is string => !!n),
     disclaimer,
+  };
+}
+
+/** The passages an answer or an explanation cites, well formed, each with its sources (the procedure's, when known). */
+function citationsOf(raw: unknown, procedure: GuideCard | null): GuideCitation[] {
+  const known = new Map((procedure?.officialSources ?? []).map((s) => [s.url, s]));
+  return (Array.isArray(raw) ? raw : []).slice(0, 16).flatMap((c: Record<string, unknown>) => {
+    if (!c || typeof c.id !== 'string' || !PASSAGE.test(c.id) || typeof c.procedure_code !== 'string' || !CODE.test(c.procedure_code)) return [];
+    if (!(SECTIONS as readonly unknown[]).includes(c.section) || (c.language !== 'ar' && c.language !== 'fr')) return [];
+    const t = str(c.text, 4000);
+    if (!t) return [];
+    const urls = (Array.isArray(c.source_urls) ? c.source_urls : []).slice(0, 5).map(safeUrl).filter((u): u is string => u !== null);
+    const sources = [...new Set(urls)].map((url) => ({ url, source: known.get(url) ?? null }));
+    return [{ id: c.id, procedureCode: c.procedure_code, section: c.section as Section, language: c.language as 'ar' | 'fr', text: t, sources }];
+  });
+}
+
+// ---- A notice, explained (work package 10b, P10-D9; doc phase-10/14) -------------------------------------------------
+
+/** guide-ai's own limit on a notice (PROPOSED): about two pages. */
+export const NOTICE_MAX = 6000;
+export const POINT_KINDS = ['request', 'deadline', 'amount', 'reference', 'decision'] as const;
+export type PointKind = (typeof POINT_KINDS)[number];
+
+/** A pasted notice: trimmed, 20 to 6,000 characters; anything else is refused before guide-ai is called. */
+export function noticeText(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const t = raw.replace(/\r\n?/g, '\n').trim();
+  return t.length >= 20 && t.length <= NOTICE_MAX ? t : null;
+}
+
+export interface NoticeView {
+  outcome: 'answered' | 'refused';
+  refusal: GuideRefusal | null;
+  mode: 'generated' | 'extractive' | null;
+  uiLanguage: UiLang;
+  textLanguage: UiLang;
+  cardLanguage: 'ar' | 'fr';
+  /** The notice as the Guide read it, after guide-ai's notice redactor: what the person can check was removed. */
+  redactedNotice: string;
+  /** Sentences quoted from that text, with what each holds (a request, a deadline, an amount, a text cited, a decision). */
+  points: { text: string; kinds: PointKind[] }[];
+  text: string;
+  paragraphs: Piece[][];
+  citations: GuideCitation[];
+  procedure: GuideCard | null;
+  suggestions: GuideCard[];
+  draft: boolean;
+  notices: string[];
+  disclaimer: string;
+  kept: boolean;
+  /** Asked to keep it with the history off: nothing was kept. */
+  notKept: 'history-off' | null;
+}
+
+/** guide-ai's explanation of a notice (POST /v1/guide/notices:explain), or null when it is not well formed. */
+export function noticeExplanation(body: unknown): NoticeView | null {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object' || (b.outcome !== 'answered' && b.outcome !== 'refused')) return null;
+  const ui = lang(b.ui_language);
+  const text = str(b.text, 20_000);
+  const disclaimer = str(b.disclaimer, 1000);
+  const redactedNotice = str(b.redacted_notice, 20_000);
+  if (!ui || text === null || !text.trim() || !disclaimer || !redactedNotice || typeof b.kept !== 'boolean') return null;
+  const refusal = b.outcome === 'refused' ? ((REFUSALS as readonly unknown[]).includes(b.refusal) ? (b.refusal as GuideRefusal) : null) : null;
+  if (b.outcome === 'refused' && !refusal) return null;
+  const procedure = card(b.procedure);
+  const citations = citationsOf(b.citations, procedure);
+  const points = (Array.isArray(b.points) ? b.points : []).slice(0, 6).flatMap((p: Record<string, unknown>) => {
+    const t = p && str(p.text, 600);
+    const kinds = Array.isArray(p?.kinds) ? p.kinds.filter((k): k is PointKind => (POINT_KINDS as readonly unknown[]).includes(k)) : [];
+    return t && kinds.length ? [{ text: t, kinds }] : [];
+  });
+  return {
+    outcome: b.outcome,
+    refusal,
+    mode: b.mode === 'generated' || b.mode === 'extractive' ? b.mode : null,
+    uiLanguage: ui,
+    textLanguage: b.outcome === 'answered' ? (citations[0]?.language ?? ui) : ui,
+    cardLanguage: ui === 'ar' ? 'ar' : 'fr',
+    redactedNotice,
+    points,
+    text,
+    paragraphs: answerParagraphs(text, citations),
+    citations,
+    procedure,
+    suggestions: (Array.isArray(b.suggestions) ? b.suggestions : []).slice(0, 5).map(card).filter((c): c is GuideCard => c !== null),
+    draft: b.draft === true,
+    notices: (Array.isArray(b.notices) ? b.notices : []).slice(0, 6).map((n) => str(n, 500)).filter((n): n is string => !!n),
+    disclaimer,
+    kept: b.kept,
+    notKept: b.not_kept === 'history-off' ? 'history-off' : null,
   };
 }
 

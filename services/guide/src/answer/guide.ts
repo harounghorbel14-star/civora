@@ -74,8 +74,8 @@ export interface GuideOptions {
   directorySite: string | null;
 }
 
-const UI: Record<StoredMessage['language'], UiLanguage> = { msa: 'ar', derja: 'ar', arabizi: 'ar', fr: 'fr', en: 'en' };
-const LANGUAGE_NAME: Record<'ar' | 'fr', string> = { ar: 'Modern Standard Arabic', fr: 'French' };
+export const UI: Record<StoredMessage['language'], UiLanguage> = { msa: 'ar', derja: 'ar', arabizi: 'ar', fr: 'fr', en: 'en' };
+export const LANGUAGE_NAME: Record<'ar' | 'fr', string> = { ar: 'Modern Standard Arabic', fr: 'French' };
 
 export class Guide {
   constructor(private readonly o: GuideOptions) {}
@@ -201,8 +201,8 @@ export class Guide {
     };
   }
 
-  /** The passages to quote: the overview, then those of the sections asked about, else the first steps. */
-  private quote<P extends Passage & { id: string }>(passages: P[], intents: string[]): P[] {
+  /** The passages to quote: the overview, then those of the sections asked about, else the first steps. Also the notice explainer's. */
+  quote<P extends Passage & { id: string }>(passages: P[], intents: string[]): P[] {
     const out: P[] = [];
     const add = (p: P | undefined, upTo: number = ANSWERING.quoted) => { if (p && !out.includes(p) && out.length < upTo) out.push(p); };
     add(passages.find((p) => p.section === 'overview'));
@@ -214,7 +214,8 @@ export class Guide {
     return out;
   }
 
-  private card(f: ProcedureFacts, lang: 'ar' | 'fr'): ProcedureCard {
+  /** A procedure's card in the corpus language. Also the notice explainer's (notice.ts). */
+  card(f: ProcedureFacts, lang: 'ar' | 'fr'): ProcedureCard {
     const pick = (l: Record<string, string>) => l[lang] ?? l.fr ?? l.ar ?? Object.values(l)[0] ?? null;
     return {
       code: f.code, title: pick(f.title) ?? f.code, institution: pick(f.institution), online_url: f.onlineUrl,

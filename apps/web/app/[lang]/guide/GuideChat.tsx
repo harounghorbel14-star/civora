@@ -10,12 +10,12 @@ import { ask, sendFeedback, type Exchange, type FeedbackState, type GuideState }
  * and direction. It works without scripts: the form posts, and the page shows the latest answer. With scripts, the page
  * keeps the last five exchanges; none of them is sent back to the server.
  */
-const LOCALE = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' } as const;
-const DIR = { ar: 'rtl', fr: 'ltr', en: 'ltr' } as const;
+export const LOCALE = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' } as const;
+export const DIR = { ar: 'rtl', fr: 'ltr', en: 'ltr' } as const;
 const KEPT = 5;
 
 type Text = Record<string, string>;
-const fill = (template: string, vars: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+export const fill = (template: string, vars: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 
 interface Log { reset?: string; items: Exchange[] }
 function merge(log: Log, s: GuideState): Log {
@@ -119,15 +119,15 @@ function ExchangeView({ e, lang, text, reasons }: { e: Exchange; lang: 'ar' | 'f
 }
 
 /** A source's title in its own language when known; otherwise only its direction, from its first letters. */
-function ownSource(s: GuideSource | null): { lang?: string; dir: 'rtl' | 'ltr' | 'auto' } {
+export function ownSource(s: GuideSource | null): { lang?: string; dir: 'rtl' | 'ltr' | 'auto' } {
   return s?.language ? { lang: LOCALE[s.language], dir: DIR[s.language] } : { dir: 'auto' };
 }
-function PieceView({ p, id, text }: { p: Piece; id: string; text: Text }) {
+export function PieceView({ p, id, text }: { p: Piece; id: string; text: Text }) {
   if (p.kind === 'text') return <>{p.text}</>;
   return <> <a href={`#${id}-${p.id}`} className="guide-cite" aria-label={fill(text['guide.cite'], { n: p.n })} data-testid="guide-cite">[{p.n}]</a></>;
 }
 
-function CardView({ c, cardLang, text }: { c: GuideCard; cardLang: 'ar' | 'fr'; text: Text }) {
+export function CardView({ c, cardLang, text }: { c: GuideCard; cardLang: 'ar' | 'fr'; text: Text }) {
   const own = { lang: LOCALE[cardLang], dir: DIR[cardLang] };
   return (
     <>

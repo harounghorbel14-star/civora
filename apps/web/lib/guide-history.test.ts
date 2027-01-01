@@ -125,7 +125,11 @@ describe('what guide-ai answers, checked before a page shows it', () => {
 
   it('the list of conversations, and one conversation with its exchanges', () => {
     const item = { conversation_id: ID, created_at: '2027-01-01T10:00:00.000Z', expires_at: '2027-04-01T10:00:00.000Z', messages: 2, first_question: 'Quels documents ?' };
-    assert.deepEqual(historyListOf({ retention_days: 90, conversations: [item] }), [{ id: ID, createdAt: item.created_at, expiresAt: item.expires_at, messages: 2, firstQuestion: 'Quels documents ?' }]);
+    assert.deepEqual(historyListOf({ retention_days: 90, conversations: [item] }), [{ id: ID, createdAt: item.created_at, expiresAt: item.expires_at, messages: 2, firstQuestion: 'Quels documents ?', kind: 'question' }]);
+    // 10b part b (P10-D9): an explained notice kept in the history is its own kind; an unknown kind is not shown.
+    assert.equal(historyListOf({ conversations: [{ ...item, kind: 'notice' }] })?.[0]?.kind, 'notice');
+    assert.equal(historyListOf({ conversations: [{ ...item, kind: 'question' }] })?.[0]?.kind, 'question');
+    assert.equal(historyListOf({ conversations: [{ ...item, kind: 'letter' }] }), null);
     assert.deepEqual(historyListOf({ conversations: [] }), []);
     assert.deepEqual(historyListOf({ conversations: [{ ...item, first_question: null, messages: 0 }] })?.[0]?.firstQuestion, null);
     for (const bad of [{}, { conversations: [{ ...item, conversation_id: 'x' }] }, { conversations: [{ ...item, messages: -1 }] }, { conversations: [{ ...item, first_question: 'x'.repeat(201) }] },
@@ -138,6 +142,14 @@ describe('what guide-ai answers, checked before a page shows it', () => {
     for (const bad of [{ ...answered, answer: null }, { ...answered, outcome: 'maybe' }, { ...answered, procedures: ['<script>'] }, { ...answered, message_id: '1' },
       { ...answered, question: 'x'.repeat(1201) }, { ...answered, draft: 'no' }]) assert.equal(historyConversationOf({ conversation: item, messages: [bad] }), null, JSON.stringify(bad));
     assert.equal(historyConversationOf({ conversation: { ...item, conversation_id: 'x' }, messages: [] }), null);
+    // A kept notice may be up to guide-ai's 6,000 characters; a question still no more than 1,200.
+    const notice = { ...answered, kind: 'notice', question: 'Madame [name], veuillez fournir… '.padEnd(5000, 'x') };
+    const n = historyConversationOf({ conversation: { ...item, kind: 'notice', messages: 1 }, messages: [notice] });
+    assert.deepEqual(n?.exchanges.map((e) => [e.kind, e.question.length]), [['notice', 5000]]);
+    assert.equal(n?.item.kind, 'notice');
+    for (const bad of [{ ...notice, question: 'x'.repeat(6001) }, { ...notice, kind: 'question' }, { ...notice, kind: 'other' }]) {
+      assert.equal(historyConversationOf({ conversation: item, messages: [bad] }), null, String(bad.kind));
+    }
   });
 
   it('a kept conversation is remembered in its cookie; a cookie of before 10b is read as it was', () => {

@@ -15,13 +15,13 @@ export interface Redaction {
 
 const ARABIC_DIGITS = /[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g;
 /** Arabic-Indic, Persian and full-width digits as ASCII, one code unit for one, so positions do not move (S10-3). */
-function asciiDigits(s: string): string {
+export function asciiDigits(s: string): string {
   return s.replace(ARABIC_DIGITS, (d) => String((d.charCodeAt(0) & 0xf) % 10));
 }
 
 const ID_CONTEXT = /(cin|c\.i\.n|carte d['’ ]?identit[ée]|identity card|id card|national id|بطاقة التعريف|ب\.ت\.و|بطاقة تعريف|رقم الهوية|carta|ta3rif|ta3rifa)/i;
 const PASSPORT_CONTEXT = /(passeport|passport|جواز|باسبور|passbor|paspor)/i;
-const BIRTH_CONTEXT = /(n[ée]e? le|date de naissance|born on|date of birth|birthday|مولود|مولودة|تاريخ الولادة|تاريخ الميلاد|mawloud|mouloud)/i;
+export const BIRTH_CONTEXT = /(n[ée]e? le|date de naissance|born on|date of birth|birthday|مولود|مولودة|تاريخ الولادة|تاريخ الميلاد|mawloud|mouloud)/i;
 const NAME_INTRO = /(je m['’ ]?appelle|mon nom est|mon nom c['’ ]?est|my name is|i am called|انا اسمي|اسمي|إسمي|ana esmi|esmi|ismi)\s+/;
 
 /** Words that end a name: "my name is Sami and I…" keeps "and I". */
@@ -88,7 +88,11 @@ export function redact(input: string): Redaction {
   return { text, found };
 }
 
+/** Every kind a redactor replaces, this one's and the notices' (notice-redact.ts). */
+export const KINDS = ['name', 'email', 'bank-account', 'card', 'tax-id', 'phone', 'passport', 'date-of-birth', 'national-id', 'number', 'address', 'reference', 'place-of-birth'] as const;
+const PLACEHOLDERS = new RegExp(`\\[(?:${KINDS.join('|')})\\]`, 'g');
+
 /** The text without the redactor's placeholders, for retrieval: "[phone]" is not a word the person asked about. */
 export function withoutPlaceholders(text: string): string {
-  return text.replace(/\[(?:name|email|bank-account|card|tax-id|phone|passport|date-of-birth|national-id|number)\]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  return text.replace(PLACEHOLDERS, ' ').replace(/\s{2,}/g, ' ').trim();
 }

@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { loadConfig } from './config';
 import { guideCookie } from './cookies';
 import {
-  answerParagraphs, clientAddress, conversationOf, conversationValue, feedbackInput, guideAnswer, guidePost, guideQuestion, newConversation, NoGuide, safeUrl,
+  answerParagraphs, clientAddress, conversationOf, conversationValue, feedbackInput, guideAnswer, guidePost, guideQuestion, newConversation, NoGuide, noticeExplanation, noticeText, safeUrl,
 } from './guide';
 import { CATALOGUES } from './messages';
 import { titleKeyOf } from './titles';
@@ -221,5 +221,67 @@ describe('what guide-ai answers, as the page shows it', () => {
       [{ kind: 'text', text: 'B [p9]' }],
       [{ kind: 'text', text: 'C' }],
     ]);
+  });
+});
+
+/** An explanation as guide-ai's noticeView returns it (services/guide/src/http.ts), from a quoted answer on a draft. */
+const explained = (over: Record<string, unknown> = {}) => {
+  const { message_id: _m, ...a } = answered();
+  return {
+    ...a, redacted_notice: 'Madame [name]\n[address]\nRéf. : [reference]\nVeuillez fournir les pièces dans un délai de 15 jours (article 3 de la loi n° 2002-52).',
+    points: [{ text: 'Veuillez fournir les pièces dans un délai de 15 jours (article 3 de la loi n° 2002-52).', kinds: ['request', 'deadline', 'reference'] }],
+    kept: false, conversation_id: null, ...over,
+  };
+};
+
+describe('a notice, explained (work package 10b, P10-D9)', () => {
+  it('what the browser sends: the pasted text, 20 to 6,000 characters once trimmed, line ends made plain', () => {
+    assert.equal(noticeText('  Madame, veuillez fournir les pièces.\r\nMerci.  '), 'Madame, veuillez fournir les pièces.\nMerci.');
+    assert.equal(noticeText('x'.repeat(6000))?.length, 6000);
+    for (const bad of [undefined, null, 3, 'trop court', ' '.repeat(40), 'x'.repeat(6001)]) assert.equal(noticeText(bad), null, String(bad));
+  });
+
+  it('an explanation: the text the Guide read, the sentences quoted with their kinds, the passages, the card, nothing kept', () => {
+    const v = noticeExplanation(explained())!;
+    assert.ok(v.redactedNotice.includes('[reference]'));
+    assert.deepEqual(v.points, [{ text: 'Veuillez fournir les pièces dans un délai de 15 jours (article 3 de la loi n° 2002-52).', kinds: ['request', 'deadline', 'reference'] }]);
+    assert.deepEqual(v.citations.map((c) => c.id), ['p1', 'p6', 'p7']);
+    assert.deepEqual(v.citations[1].sources.map((s) => s.url), ['https://www.justice.gov.tn/y'], 'javascript: links are dropped');
+    assert.equal(v.procedure?.code, 'TN-JUS-002');
+    assert.equal(v.draft, true);
+    assert.equal(v.kept, false);
+    assert.equal(v.notKept, null);
+    assert.equal(v.textLanguage, 'fr');
+    assert.deepEqual(v.paragraphs[0], [{ kind: 'text', text: 'Le certificat est délivré par le tribunal.' }, { kind: 'cite', id: 'p1', n: 1 }]);
+    assert.equal(noticeExplanation(explained({ kept: false, not_kept: 'history-off' }))?.notKept, 'history-off');
+    assert.equal(noticeExplanation(explained({ kept: true, conversation_id: ID }))?.kept, true);
+  });
+
+  it('a point of a kind that is not on the list loses that kind, and a point with none left is not shown', () => {
+    const v = noticeExplanation(explained({ points: [{ text: 'A', kinds: ['deadline', 'threat'] }, { text: 'B', kinds: ['verdict'] }, { text: 7, kinds: ['request'] }] }))!;
+    assert.deepEqual(v.points, [{ text: 'A', kinds: ['deadline'] }]);
+  });
+
+  it('a refusal: the reason from the list, what came closest, the text in the notice’s language', () => {
+    const v = noticeExplanation(explained({ outcome: 'refused', refusal: 'low-confidence', mode: null, citations: [], procedure: null, ui_language: 'ar',
+      text: 'لم أجد، في المصادر الرسمية التي أعرفها، الإجراء الذي يتحدث عنه هذا الإشعار.' }))!;
+    assert.equal(v.outcome, 'refused');
+    assert.equal(v.refusal, 'low-confidence');
+    assert.equal(v.textLanguage, 'ar');
+    assert.equal(v.cardLanguage, 'ar');
+  });
+
+  it('what is not an explanation is not shown', () => {
+    for (const bad of [null, [], explained({ outcome: 'maybe' }), explained({ redacted_notice: '' }), explained({ redacted_notice: 7 }), explained({ kept: 'no' }),
+      explained({ text: ' ' }), explained({ disclaimer: '' }), explained({ ui_language: 'de' }), explained({ outcome: 'refused', refusal: 'unknown' })]) {
+      assert.equal(noticeExplanation(bad), null, JSON.stringify(bad)?.slice(0, 80));
+    }
+  });
+
+  it('the page and its texts are in the three catalogues, with the same placeholders', () => {
+    assert.equal(titleKeyOf('/fr/guide/notice'), 'gn.title');
+    for (const l of ['ar', 'fr', 'en'] as const) {
+      for (const k of ['gn.title', 'gn.privacy', 'gn.keep', 'gn.read', 'gn.points', 'gn.kind.deadline', 'gn.error.connect', 'gh.notice']) assert.ok(typeof CATALOGUES[l][k] === 'string', `${l} ${k}`);
+    }
   });
 });

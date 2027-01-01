@@ -26,6 +26,32 @@ export const PERSONAL_DATA_REMOVED: Record<UiLanguage, string> = {
   en: 'We removed personal details from your question. Never share your identity numbers with the Guide.',
 };
 
+/** With an explained notice (P10-D9, work package 10b): what was removed, and that nothing of it is kept unless asked. */
+export const NOTICE_PERSONAL_DATA_REMOVED: Record<UiLanguage, string> = {
+  ar: 'حذفنا من الإشعار ما وجدناه من معطيات شخصية قبل أن يقرأه الدليل. راجع النص أدناه: قد يبقى فيه ما لم نتعرّف عليه.',
+  fr: 'Nous avons retiré de l’avis les données personnelles trouvées, avant que le Guide ne le lise. Relisez le texte ci-dessous : ce que nous n’avons pas reconnu peut y rester.',
+  en: 'We removed the personal details we found from the notice before the Guide read it. Check the text below: what we did not recognise may still be there.',
+};
+
+export const NOTICE_NOT_KEPT: Record<UiLanguage, string> = {
+  ar: 'لم نحفظ شيئًا من هذا الإشعار ولا من شرحه.',
+  fr: 'Rien de cet avis ni de son explication n’a été conservé.',
+  en: 'Nothing of this notice or its explanation was kept.',
+};
+
+export const NOTICE_KEPT: Record<UiLanguage, string> = {
+  ar: 'حُفظ الإشعار بعد حذف المعطيات الشخصية، مع شرحه، في سجلك. يمكنك حذفه متى شئت.',
+  fr: 'L’avis, sans les données personnelles retirées, et son explication sont conservés dans votre historique. Vous pouvez les supprimer à tout moment.',
+  en: 'The notice, without the personal details removed, and its explanation are kept in your history. You can delete them at any time.',
+};
+
+/** When no procedure the Guide knows matches the notice. */
+export const NOTICE_UNKNOWN: Record<UiLanguage, string> = {
+  ar: 'لم أجد في المصادر الرسمية التي أعرفها الإجراء الذي يتعلق به هذا الإشعار. اتصل بالمؤسسة التي أرسلته.',
+  fr: 'Je n’ai pas trouvé, dans les sources officielles que je connais, la démarche dont parle cet avis. Contactez l’institution qui vous l’a envoyé.',
+  en: 'I did not find, in the official sources I know, the procedure this notice is about. Contact the institution that sent it to you.',
+};
+
 /** For an English question: the official texts exist in Arabic and French only, and the answer quotes the French. */
 export const FRENCH_ONLY: string = 'The official information is available in Arabic and French; this answer quotes the French text.';
 

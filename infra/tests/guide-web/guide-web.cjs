@@ -11,7 +11,9 @@
  * What it shows: answers with their passages and sources, marked with the language they are in; the draft label; a
  * refusal for an eligibility question with the way to the institution; personal details removed before anything is
  * stored; feedback reaching guide-ai's store; the conversation's token only in an HttpOnly cookie; the browser never
- * calling guide-ai; the page saying so when guide-ai is down.
+ * calling guide-ai; the page saying so when guide-ai is down. Work package 10b (P10-D9; docs/phase-10/14): a pasted
+ * notice explained in each language, the personal details removed before anything reads it and never sent back to the
+ * browser, nothing of it stored, with scripts and without.
  *
  * Needs GUIDE_E2E_ADMIN_URL (a PostgreSQL superuser, pgvector available), the guide and web packages built, and
  * Playwright (NODE_PATH in CI).
@@ -248,6 +250,71 @@ async function main() {
       })();
       check('guide-ai stored the questions without the identity number', stored.questions.length >= 8 && stored.questions.every((q) => !q.includes(SYNTHETIC_CIN)), `${stored.questions.length}`);
       check('each language’s feedback reached the review queue (down, incomplete)', stored.feedback.filter((f) => f.rating === 'down' && f.reason === 'incomplete').length === 3, JSON.stringify(stored.feedback));
+      await context.close();
+    }
+
+    // 4b. A notice, explained (10b, P10-D9): the synthetic notices of guide-ai's tests, in each language.
+    {
+      const N = require(path.join(GUIDE, 'dist', 'src', 'notice.fixtures.js'));
+      const NOTICES = {
+        ar: { text: N.NOTICE_AR, gone: ['صالح بن', 'التجريبي', '98765432', '88812', 'نهج التجربة'] },
+        fr: { text: N.NOTICE_FR, gone: ['Synthetique', 'Exemple', "rue de l'Essai", '99000418', 'AJ/2026/0417'] },
+        en: { text: N.NOTICE_EN, gone: ['Synthetic Sample', 'synthetic.sample', '98 765 432', 'TX-2026-55120', '3 March 1985'] },
+      };
+      const count = async () => {
+        const c = new Client({ connectionString: dbUrl(store) });
+        await c.connect();
+        try { return Number((await c.query('select count(*)::int as n from guide_store.message')).rows[0].n); } finally { await c.end(); }
+      };
+      const stored = await count();
+      const leaks = [];
+      for (const [lang, n] of Object.entries(NOTICES)) {
+        const context = await browser.newContext({ locale: lang === 'ar' ? 'ar-TN' : lang === 'fr' ? 'fr-TN' : 'en' });
+        const page = await context.newPage();
+        page.on('request', (r) => { if (new URL(r.url()).port === String(GUIDE_PORT)) guideCalls.push(r.url()); });
+        await page.goto(`${WEB_URL}/${lang}/guide`);
+        await page.click('[data-testid=guide-notice-link]');
+        await page.waitForSelector('[data-testid=gn-page]');
+        check(`${lang}: the Guide page links to the notice page, in its language`, new URL(page.url()).pathname === `/${lang}/guide/notice`
+          && await page.evaluate(() => document.documentElement.dir) === PAGES[lang].dir);
+        check(`${lang}: signed out, the notice page offers no "keep", only the way to sign in`, await page.locator('[data-testid=gn-keep]').count() === 0
+          && await page.locator('[data-testid=gn-sign-in]').count() === 1);
+        a11y.push(...await axe(page, `${lang} notice form`));
+        await page.fill('[data-testid=gn-notice]', n.text);
+        await page.click('[data-testid=gn-submit]');
+        await page.waitForSelector('[data-testid=gn-result], [role=alert][data-testid^=gn-error-]', { timeout: 90_000 });
+        const result = page.locator('[data-testid=gn-result]');
+        const read = (await page.textContent('[data-testid=gn-read]').catch(() => '')) ?? '';
+        check(`${lang}: the notice is explained, with the text the Guide read`, await result.count() === 1 && /\[(name|reference|address|phone|national-id|email|date-of-birth)\]/.test(read), read.slice(0, 120));
+        check(`${lang}: the personal details are not in the text the Guide read`, n.gone.every((g) => !read.includes(g)), n.gone.filter((g) => read.includes(g)).join(', '));
+        const html = await page.content();
+        const left = n.gone.filter((g) => html.includes(g) || html.includes(g.replace(/'/g, '&#x27;')));
+        if (left.length) leaks.push(`${lang}: ${left.join(', ')}`);
+        check(`${lang}: the pasted text does not come back to the page, nor stays in the form`, left.length === 0 && await page.inputValue('[data-testid=gn-notice]') === '', left.join(', '));
+        check(`${lang}: the explanation ends with guide-ai's disclaimer, and says nothing was kept`, (await page.textContent('[data-testid=gn-disclaimer]'))?.length > 40
+          && await result.getAttribute('data-kept') === 'no');
+        if (lang !== 'en') {
+          check(`${lang}: the procedure is found, quoted from its passages (no model), with its sources`, await result.getAttribute('data-outcome') === 'answered'
+            && await result.getAttribute('data-mode') === 'extractive' && await result.locator('[data-testid=gn-sources] a[href^="https://"]').count() >= 1
+            && await result.locator('[data-testid=guide-card-draft]').count() >= 1);
+          const kinds = await result.locator('[data-testid=gn-point]').allTextContents();
+          check(`${lang}: the notice's own request and deadline are quoted from it, not reworded`, kinds.length >= 1 && kinds.some((k) => /15 jours|30 يوما/.test(k)), JSON.stringify(kinds));
+        }
+        a11y.push(...await axe(page, `${lang} notice explained`));
+        await context.close();
+      }
+      check('guide-ai stored nothing of the notices (no history asked)', await count() === stored, `${stored}`);
+      // Without scripts: the form posts, and the explanation comes back on the page.
+      const context = await browser.newContext({ javaScriptEnabled: false, locale: 'fr-TN' });
+      const page = await context.newPage();
+      await page.goto(`${WEB_URL}/fr/guide/notice`);
+      await page.fill('[data-testid=gn-notice]', NOTICES.fr.text);
+      await Promise.all([page.waitForLoadState('load'), page.click('[data-testid=gn-submit]')]);
+      await page.waitForSelector('[data-testid=gn-result]', { timeout: 90_000 }).catch(() => undefined);
+      const html = await page.content();
+      check('fr, without scripts: the notice is explained on the page that comes back, without its personal details',
+        await page.locator('[data-testid=gn-result]').count() === 1 && NOTICES.fr.gone.every((g) => !html.includes(g) && !html.includes(g.replace(/'/g, '&#x27;'))));
+      a11y.push(...await axeHtml(browser, `${WEB_URL}/fr/guide/notice`, html, 'fr no-script notice'));
       await context.close();
     }
 
