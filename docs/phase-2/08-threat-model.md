@@ -112,7 +112,7 @@ Nothing has run on a real host: "tested" means disposable containers, synthetic 
 | T-05 | P4 | E | Handler escalates to supervisor actions or exports | 2 | 2 | 4 | Role + unit scoping in policy (C03, C08, C10, C16); server-side checks only | Tested | For Government cases: `cases.db.test.ts`, `cases.e2e.test.ts` (queues, four-eyes) | Low |
 | T-06 | P4 | T | Tampering with a deadline to hide a breach (backdating acknowledgement, editing due date) | 2 | 3 | 6 | Due date computed by the server from the rule pack and frozen with the pack version; no API to edit it; every change is an event in the hash chain; supervisor-only suspension, if counsel allows (Q-07) | Partly | For Government cases: `sla.test.ts`, `cases.db.test.ts`. The chain is not anchored outside the database (SR6-6). Workspace RF's 15-day ceiling has no product yet | Low |
 | T-07 | Rule packs | T | Tampered or wrong rule pack (e.g. ceiling 15 → 30) | 1 | 3 | 3 | SHA-256 manifest + schema validation; fail closed; digest shown on `/health`; two-person review incl. compliance; tenant overrides only *below* the ceiling | Partly | CI step "Country-pack integrity"; `case-types.test.ts`. **Missing:** nothing enforces the two-person review (S11-2) | **Medium** (was Low) |
-| T-08 | P4 | R | Staff deny actions on cases | 2 | 2 | 4 | Hash-chained audit with actor, purpose, time; daily signed anchor | Partly | Every step is a chained event with its actor: `cases.db.test.ts`. **Missing:** the signed daily anchor (SR6-6); reads by staff leave no trace (S11-3) | **Medium** (was Low) |
+| T-08 | P4 | R | Staff deny actions on cases | 2 | 2 | 4 | Hash-chained audit with actor, purpose, time; daily signed anchor | Partly | Every step is a chained event with its actor: `cases.db.test.ts`. So is every read by staff since the read log ([Phase 11, 04](../phase-11/04-read-log-design.md)). **Missing:** the signed daily anchor (SR6-6) | **Medium** (was Low) |
 | T-09 | D2 audit | T | Insider or operator deletes or alters audit events | 1 | 3 | 3 | Append-only DB role; separate cluster; hash chain; daily HSM-signed anchor off-cluster; WORM backups | Partly | The request role cannot write or change events: `cases.db.test.ts`. **Missing:** the separate audit cluster, the signed anchor (SR6-6), write-once backups (S11-5). The health log has signed checkpoints: `bridge.db.test.ts` | **Medium** (was Low) |
 | T-10 | P6 status page | I | **Enumeration of case references** | 3 | 2 | 6 | References are non-sequential; no existence oracle before the OTP; rate limits per IP and reference; generic messages | Tested | `status-access.test.ts`, `identity.e2e.test.ts` (same answer for known and unknown) | Low |
 | T-11 | P6 / F13 | S | OTP brute force | 2 | 2 | 4 | 6-digit OTP, 5-min TTL, max 5 attempts, hashed in Redis | Tested | `identity.e2e.test.ts`: 5 tries, single use. As built: 10 minutes, and the digest is in PostgreSQL, not Redis | Low |
@@ -122,7 +122,7 @@ Nothing has run on a real host: "tested" means disposable containers, synthetic 
 | T-15 | P4 | I | Verbose errors reveal internals | 2 | 1 | 2 | RFC 9457 filter; no stacks; no input echo (e2e test) | Tested | `app.e2e.test.ts`, `problem-details.filter.test.ts` | Low |
 | T-16 | P4 | T | Header injection via `X-Request-Id` | 2 | 1 | 2 | Strict pattern; replaced if invalid (e2e test) | Tested | `app.e2e.test.ts` | Low |
 | T-17 | P4 | I | Mediator or customer export includes internal notes | 2 | 3 | 6 | Export DTOs exclude notes by construction; test; audit of exports (FR-26) | Not built | No mediator export exists (Workspace RF) | — (to rate when built) |
-| T-18 | P4 | I | Bulk export by a malicious tenant insider | 2 | 3 | 6 | Export permission separate from read; step-up MFA; volume alerts; audit visible to the tenant's security contact | Partly | The core has no export route. Opening cases one by one is not limited, recorded or alerted (S11-3, T-56) | Medium |
+| T-18 | P4 | I | Bulk export by a malicious tenant insider | 2 | 3 | 6 | Export permission separate from read; step-up MFA; volume alerts; audit visible to the tenant's security contact | Partly | The core has no export route. Opening cases one by one is recorded (T-56). **Missing:** nobody is warned of unusual numbers (S11-12) | Medium |
 | T-19 | D1 pg-core | I | Database dump stolen (backup or disk) | 1 | 3 | 3 | Volume encryption; T1 field encryption with per-tenant keys in OpenBao/HSM; encrypted backups with separate keys | Partly | Documents sealed one by one: `storage.test.ts`. Backups encrypted, one passphrase per site: `dr.sh`. **Missing:** the forms of requests are in clear in the database, and no tenant has keys (S11-4); disk encryption is left to the host | **Medium** (was Low) |
 | T-20 | D1 | E | SQL injection | 1 | 3 | 3 | Parameterised queries only (review rule); least-privilege role; RLS limits blast radius; CodeQL | Tested | Writes through functions with a fixed `search_path`, none open to everyone: `database-access.db.test.ts`; CodeQL on every pull request | Low |
 | T-21 | D3 object storage | I | Public bucket or guessable object URLs | 2 | 3 | 6 | Anonymous access refused (dev-cell smoke test); pre-signed URLs, short expiry, tenant prefix; object lock | Tested | No pre-signed address: every file passes through the core's access check, `cases.e2e.test.ts`, `storage.test.ts`. Object lock is not used | Low |
@@ -167,7 +167,7 @@ L and I are engineering's judgement, like those of v1.0, and wait for the extern
 | T-53 | P3, P4 | S | **Stolen access token** used from elsewhere | 2 | 3 | 6 | Tokens bound to a key (DPoP), single-use proofs, 5-minute life | Partly | `dpop.test.ts`, `dpop-jti.db.test.ts`. **Missing:** other clients still get bearer tokens (SR-4), among them `civora-workspace` in the staff realm (SR6-2) | Medium |
 | T-54 | P3, counters | S | Account taken over through **recovery** (e-mail, phone, eID or counter) | 2 | 3 | 6 | Two proofs, or an officer who compares the document; limits per person and per officer; every way to sign in reset; the person told | Tested | `account-recovery.test.ts`, `counter-recovery.db.test.ts`, `identity.e2e.test.ts`. The eID is simulated | Medium |
 | T-55 | TB9 eID | S | The **simulated eID** taken for real in a pilot cell | 1 | 3 | 3 | A pilot or production core refuses to start with it | Tested | `simulated-oidc.adapter.test.ts`; Phase 3 pilot gate PG-5 | Low |
-| T-56 | P4 cases | I/R | **Staff open requests or documents they have no need to see** | 3 | 2 | 6 | Only the staff of the case's office; Phase 0 §10 also wants each read recorded with its purpose and shown to the citizen | Partly | Office limits: `cases.e2e.test.ts`. **Missing: reads leave no record at all** (S11-3). The health side has one | **High** |
+| T-56 | P4 cases | I/R | **Staff open requests or documents they have no need to see** | 3 | 2 | 6 | Only the staff of the case's office; Phase 0 §10 also wants each read recorded with its purpose and shown to the citizen | Partly | Office limits: `cases.e2e.test.ts`. Every read recorded with its reason before anything is given, and shown to the citizen: `cases.db.test.ts`, `cases.e2e.test.ts`, `workspace.cjs`. **Missing:** a warning on unusual numbers (S11-12) | Medium |
 | T-57 | P4, D1 | E | A flaw in a request reaches **background work's rights**, which span tenants | 1 | 3 | 3 | A second database role for background work | Not built | SR6-1, open | Medium |
 | T-58 | P4 cases | I | Requests and documents **kept for ever** | 3 | 2 | 6 | A period per case type, then deletion | Not built | SR6-4: waits for counsel (Q6-5). Health records: PR-5 | **High** before real data |
 | T-59 | Appointments | D | A few accounts hold **all the places** of an office | 2 | 2 | 4 | Limit per person and office; a daily quota | Partly | `appointments.db.test.ts`. **Missing:** the daily quota (SR6-3) | Medium |
@@ -209,7 +209,7 @@ L and I are engineering's judgement, like those of v1.0, and wait for the extern
 
 | Abuse case | Threats | Key controls |
 |---|---|---|
-| An officer looks up a neighbour's request | T-56, T-18 | Office limits only. **Nobody would know** (S11-3) |
+| An officer looks up a neighbour's request | T-56, T-18 | Office limits; the neighbour sees in their request that staff opened it, and the supervisor sees who. Nobody is warned (S11-12) |
 | A helper has an older person sign a mandate, then reads everything | T-65 | The person is told at once and can revoke; every use is in their log |
 | Somebody sends the payment webhook themselves | T-60 | See T-60 |
 | A student edits their diploma | T-68, T-71 | The signature no longer verifies |
@@ -221,14 +221,13 @@ L and I are engineering's judgement, like those of v1.0, and wait for the extern
 | Rank | ID | Risk | Needed |
 |---|---|---|---|
 | 1 | T-52, T-30 | `main` is not protected, and one engineer merges alone. Every control in this repository can be undone by one account | **Founder**: turn on the GitHub settings (Q11-4); a second reviewer |
-| 2 | T-56 | Staff reads of citizens' requests leave no record | **Engineering**: a read log, shown to the citizen (S11-3) |
-| 3 | T-78 | Known vulnerabilities in the Medplum image | A clean release, CIVORA's own rebuild, or a founder's decision (S7-14, S11-1) |
-| 4 | T-58 | Nothing is ever deleted | **Founder and counsel**: the periods (Q6-5); then engineering |
-| 5 | T-08, T-09, T-38 | The records that prove what happened can be rewritten or deleted by whoever holds the owner's password | **Engineering**: signed checkpoints outside the database, as on the health side (SR6-6); a write-once backup (S11-5) |
-| 6 | T-19, T-24, T-42 | Requests are in clear in the database | **Engineering, with the founder**: encryption with keys per tenant (S11-4) |
-| 7 | T-26, T-35 | Key custody; protection against floods | Before a pilot: a ceremony with several people; a provider (E-07, Q11-7) |
+| 2 | T-78 | Known vulnerabilities in the Medplum image | A clean release, CIVORA's own rebuild, or a founder's decision (S7-14, S11-1) |
+| 3 | T-58 | Nothing is ever deleted | **Founder and counsel**: the periods (Q6-5); then engineering |
+| 4 | T-08, T-09, T-38 | The records that prove what happened can be rewritten or deleted by whoever holds the owner's password | **Engineering**: signed checkpoints outside the database, as on the health side (SR6-6); a write-once backup (S11-5) |
+| 5 | T-19, T-24, T-42 | Requests are in clear in the database | **Engineering, with the founder**: encryption with keys per tenant (S11-4) |
+| 6 | T-26, T-35 | Key custody; protection against floods | Before a pilot: a ceremony with several people; a provider (E-07, Q11-7) |
 
-Before real data, ranks 1 to 6 should be closed. That is engineering's advice; the decision belongs to the founder and the CISO (gate 11a).
+Before real data, ranks 1 to 5 should be closed. That is engineering's advice; the decision belongs to the founder and the CISO (gate 11a).
 
 ## 8.8 External review plan (O-AC3)
 

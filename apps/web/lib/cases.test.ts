@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   alertsOf, applicantCaseOf, type CaseTypeDef, dashboardOf, destinationOf, destinations, documentHeaders, fieldOfSchemaError, fileNameOf, fileSize,
-  formFields, historyLine, type HistoryEvent, inboxOf, intakeFromForm, intakeLines, queueOf, reasonsFor, sentChannels, staffCaseOf, statusKey,
+  formFields, historyLine, type HistoryEvent, inboxOf, intakeFromForm, intakeLines, queueOf, readLine, readsOf, reasonsFor, sentChannels, staffCaseOf, statusKey,
   stepNotice, uploadNotice,
 } from './cases';
 import { CATALOGUES } from './messages';
@@ -177,5 +177,19 @@ describe('case documents passed on to the browser (P6-F2, P6-SEC4)', () => {
     assert.equal(fileSize(512, 'en-GB'), '512 B');
     assert.equal(fileSize(2_400_000, 'en-GB'), '2.4 MB');
     assert.equal(fileSize(2_400_000, 'fr-TN'), '2,4 MB');
+  });
+
+  it('the record of reads (S11-3): who, what and why as text; an unknown kind or reason is said, not hidden; a malformed answer is no list', () => {
+    const e = { at: '2027-01-01T10:00:00Z', firstAt: '2027-01-01T09:50:00Z', times: 2, reader: 1, what: 'document', documentCode: 'applicant-id', purpose: 'handling' };
+    const doc = (code: string) => `[${code}]`;
+    assert.deepEqual(readsOf({ intact: true, entries: [e] }), { intact: true, more: false, entries: [e] });
+    for (const bad of [null, {}, { intact: true }, { intact: 'yes', entries: [] }, { intact: true, entries: [{ ...e, at: 5 }] }, { intact: true, entries: [{ ...e, reader: 'x' }] }]) assert.equal(readsOf(bad), null);
+    assert.deepEqual(readLine(e, null, doc), { who: ['reads.who.staff', { number: 1 }], what: ['reads.what.document', { document: '[applicant-id]' }], why: 'reads.why.handling' });
+    const who = '0b9e1f6a-0000-4000-8000-000000000001';
+    assert.deepEqual(readLine({ ...e, readerId: who }, who, doc).who, ['ws.handler.you', {}]);
+    assert.equal(readLine({ ...e, readerId: who }, null, doc).who[0], 'ws.handler.colleague');
+    assert.equal(readLine({ ...e, reader: null, purpose: 'assistant' }, null, doc).who[0], 'reads.who.assistant');
+    const odd = readLine({ ...e, what: 'x', purpose: 'y' }, null, doc);
+    assert.deepEqual([odd.what[0], odd.why], ['reads.what.unknown', 'reads.why.unknown']);
   });
 });

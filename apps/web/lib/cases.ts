@@ -179,6 +179,26 @@ export function applicantCaseOf(body: unknown): ApplicantCase | null {
   return c && typeof c.id === 'string' && UUID.test(c.id) && Array.isArray(c.history) && c.checklist && Array.isArray(c.documents) ? c : null;
 }
 
+/** What staff were given of a request (GET /v1/cases/:id/reads, S11-3). readerId only for a supervisor of the office. */
+export interface RequestRead { at: string; firstAt: string; times: number; reader: number | null; readerId?: string; what: string; documentCode: string | null; purpose: string }
+export interface RequestReadLog { intact: boolean; more: boolean; entries: RequestRead[] }
+export interface LabelledDocument { code: string; label: Label }
+export function readsOf(body: unknown): RequestReadLog | null {
+  const b = body as RequestReadLog | null;
+  const ok = (e: RequestRead) => e && typeof e.at === 'string' && typeof e.firstAt === 'string' && Number.isInteger(e.times) && (e.reader === null || Number.isInteger(e.reader));
+  return b && typeof b.intact === 'boolean' && Array.isArray(b.entries) && b.entries.every(ok) ? { intact: b.intact, more: b.more === true, entries: b.entries } : null;
+}
+const READ_WHATS = ['request', 'document', 'draft'];
+const READ_PURPOSES = ['handling', 'supervision', 'queue', 'colleague', 'assistant'];
+/** Who, what and why as message keys; a kind or a reason this version does not know is said to be unknown, never left out. */
+export function readLine(e: RequestRead, me: string | null, document: (code: string) => string):
+  { who: [string, Record<string, string | number>]; what: [string, Record<string, string>]; why: string } {
+  const who: [string, Record<string, string | number>] = e.purpose === 'assistant' ? ['reads.who.assistant', {}]
+    : e.readerId ? (e.readerId === me ? ['ws.handler.you', {}] : ['ws.handler.colleague', { id: shortId(e.readerId) }]) : ['reads.who.staff', { number: e.reader ?? 0 }];
+  return { who, what: [`reads.what.${READ_WHATS.includes(e.what) ? e.what : 'unknown'}`, e.what === 'document' ? { document: document(e.documentCode ?? '') } : {}],
+    why: `reads.why.${READ_PURPOSES.includes(e.purpose) ? e.purpose : 'unknown'}` };
+}
+
 export interface MyCase { id: string; reference: string; caseType: string; title: Label | null; publicStatus: string; submittedAt: string; updatedAt: string; closedAt: string | null }
 export function myCasesOf(body: unknown): MyCase[] | null {
   return Array.isArray(body) ? (body as MyCase[]).filter((c) => c && typeof c.id === 'string' && UUID.test(c.id)) : null;

@@ -4285,6 +4285,35 @@
         ]
       }
     },
+    "/v1/cases/{id}/reads": {
+      "get": {
+        "operationId": "CasesController_reads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What staff were given of this request, when and why (S11-3): the applicant without names, a supervisor of its office with them",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
     "/v1/cases/{id}/transitions": {
       "post": {
         "operationId": "CasesController_transition",

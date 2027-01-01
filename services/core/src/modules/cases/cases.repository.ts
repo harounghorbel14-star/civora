@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { ApplicantCase } from './case-references';
 import type { DraftProposal } from './drafts';
+import type { ReadRow } from './reads';
 
 /** The caller as the verified token describes it (ADR-016): never from the request body or path. */
 export interface Caller {
@@ -202,6 +203,20 @@ export class CasesRepository {
       const v = await c.query<{ ok: boolean }>('select cases.verify_chain($1) as ok', [id]);
       const d = await c.query<DocumentRow>(`select ${DOCUMENT_COLUMNS} from cases.case_document where case_id = $1 order by uploaded_at, id`, [id]);
       return { row: r.rows[0], events: e.rows, queue: t?.rows[0]?.queue ?? null, chainIntact: v.rows[0]!.ok, documents: d.rows };
+    });
+  }
+
+  /** Records what a member of staff is about to be given (S11-3). Throws when it cannot be recorded: then nothing is given. */
+  recordRead(caller: Caller, caseId: string, what: ReadRow['what'], documentId: string | null = null): Promise<void> {
+    return this.as(caller, async (c) => { await c.query('select cases.record_read($1, $2, $3)', [caseId, what, documentId]); });
+  }
+
+  /** What staff read of a case, newest first, and whether the record is intact: for its applicant or a supervisor of its office. */
+  reads(caller: Caller, caseId: string, limit: number): Promise<{ rows: ReadRow[]; intact: boolean }> {
+    return this.as(caller, async (c) => {
+      const r = await c.query<ReadRow>('select at, reader, reader_id as "readerId", what, document_code as "documentCode", purpose from cases.reads_of($1, $2)', [caseId, limit]);
+      const v = await c.query<{ ok: boolean }>('select cases.verify_reads($1) as ok', [caseId]);
+      return { rows: r.rows, intact: v.rows[0]!.ok };
     });
   }
 

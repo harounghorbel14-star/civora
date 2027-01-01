@@ -35,7 +35,7 @@ A finding that depends on somebody else (a supplier, a provider) keeps its due d
 
 ## 4. What it says on 1 January 2027
 
-75 findings recorded since Phase 3; 43 not closed; 5 of them high; 1 overdue. Nine of them came from the [threat-model refresh](03-threat-model-refresh.md) the same day. No finding is accepted. The high ones are in [01](01-registers-and-acceptance-record.md) §5.
+76 findings recorded since Phase 3; 43 not closed; 4 of them high; 1 overdue. Ten of them came from the [threat-model refresh](03-threat-model-refresh.md) the same day; one of those, S11-3, was closed the same day too. No finding is accepted. The high ones are in [01](01-registers-and-acceptance-record.md) §5.
 
 Limits:
 

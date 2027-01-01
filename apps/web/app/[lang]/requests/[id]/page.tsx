@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { Notice } from '@/components/Notice';
+import { RequestReads } from '@/components/RequestReads';
 import { myAppointmentsOf, officesOf, whenOf } from '@/lib/appointments';
-import { applicantCaseOf, fileSize, intakeLines, localised, MEDIA_TYPES, statusKey, UUID } from '@/lib/cases';
+import { applicantCaseOf, fileSize, intakeLines, localised, MEDIA_TYPES, readsOf, statusKey, UUID } from '@/lib/cases';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { casePaymentsOf, eventKey, feeStatusKey, formatMoney } from '@/lib/payments';
@@ -15,7 +16,7 @@ import { payFee, requestStep } from '../actions';
  * gave), the answers, the documents against the checklist, adding a document while that is allowed, and the steps the
  * applicant may take (send it back after a correction, withdraw it). No internal state, note or officer is shown: the
  * core does not send them to the applicant. Phase 8 (week 3): the request's fees, paying one, and its payments. Week 4:
- * each paid fee's receipt and what was refunded of it.
+ * each paid fee's receipt and what was refunded of it. Phase 11 (S11-3): who was given the request, when and why.
  */
 export default async function RequestPage({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -24,7 +25,8 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const { notice } = await searchParams;
   const here = `/${lang}/requests/${id}`;
   const session = await citizenSession(here);
-  const [r, types, p] = await Promise.all([core(session, `/v1/cases/${id}`, here), caseTypes(session, here), core(session, `/v1/cases/${id}/payments`, here)]);
+  const [r, types, p, rd] = await Promise.all([core(session, `/v1/cases/${id}`, here), caseTypes(session, here), core(session, `/v1/cases/${id}/payments`, here),
+    core(session, `/v1/cases/${id}/reads`, here)]);
   const c = r.status === 200 ? applicantCaseOf(r.body) : null;
   if (!c) {
     return (
@@ -196,6 +198,8 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
       <dl className="summary" data-testid="request-answers">
         {intakeLines(ct, c.intake, lang, t.t('req.yes'), t.t('req.no')).map((l) => <div key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}
       </dl>
+
+      <RequestReads t={t} lang={lang} log={rd.status === 200 ? readsOf(rd.body) : null} documents={c.checklist.items} />
     </section>
   );
 }

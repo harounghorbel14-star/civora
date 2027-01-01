@@ -11,9 +11,12 @@ import { type Caller, type CaseRow, CasesError, type CasesRepository, type Docum
 import type { AgentIdentity } from '../identity-access/public-api';
 import { cleanFileName, EXTENSION, MAX_DOCUMENT_BYTES, sha256, sniffMediaType, type DocumentMediaType } from './documents';
 import { agentFlag, AGENTS, readFailure, readProposal, readReview } from './drafts';
+import { readViews } from './reads';
 import { dueAt, extendedDue } from './sla';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The newest reads shown with a case; the rest stay in the database. */
+const READS_SHOWN = 500;
 const LABEL_KEYS = ['ar', 'fr', 'en'] as const;
 const JURISDICTION = /^[A-Z]{2}-[A-Z0-9]{1,6}(-[A-Z0-9]{1,6}){0,2}$/;
 
@@ -193,6 +196,7 @@ export class Cases {
         canAddDocuments: !!ct && current && this.mayAddDocuments(ct, row),
       };
     }
+    await this.repo.recordRead(caller, row.id, 'request');
     // Only the steps this member of staff may take now: an officer on a case assigned to them, a supervisor on a case
     // of an office they supervise.
     const may = { officer: allowed('servicecase:act'), supervisor: allowed('servicecase:validate') };
@@ -225,6 +229,21 @@ export class Cases {
       history: events.map((e) => ({ seq: e.seq, at: e.at, actorKind: e.actorKind, actorId: e.actorId, transition: e.transition, from: e.fromState,
         to: e.toState, reasonCode: e.reasonCode, reason: label(e.reasonCode), note: e.note, data: e.data })),
     };
+  }
+
+  /**
+   * S11-3: who was given this request, when and why. The applicant sees their own, without names (as elsewhere, the
+   * applicant never sees which officer); a supervisor of the office sees who. Looking at this record is not a read of it.
+   */
+  async reads(caller: Caller, id: string): Promise<unknown> {
+    if (!UUID.test(id)) throw new CasesError('not-found', 'case not found');
+    const found = await this.repo.getCase(caller, id);
+    if (!found || (caller.tenantId && !(await this.rules(caller, found.row))('servicecase:view'))) throw new CasesError('not-found', 'case not found');
+    if (caller.tenantId && !(caller.actors.includes('supervisor') && caller.supervised.includes(found.row.officeId ?? ''))) {
+      throw new CasesError('forbidden', 'only a supervisor of the case\'s office sees who read it');
+    }
+    const { rows, intact } = await this.repo.reads(caller, found.row.id, READS_SHOWN + 1);
+    return { intact, more: rows.length > READS_SHOWN, entries: readViews(rows.slice(0, READS_SHOWN)) };
   }
 
   private applicantView(row: CaseRow, events: EventRow[], ct: CaseType | undefined, label: (c: string | null) => unknown, transitions: unknown[]): Record<string, unknown> {
@@ -544,6 +563,7 @@ export class Cases {
     const doc: DocumentRow | undefined = found.documents.find((x) => x.id === documentId.toLowerCase());
     if (!doc) throw new CasesError('not-found', 'document not found');
     const content = await this.openDocument(d, doc);
+    if (caller.tenantId) await this.repo.recordRead(caller, found.row.id, 'document', doc.id);
     const mediaType = doc.mediaType as DocumentMediaType;
     return { content, mediaType, fileName: `${doc.documentCode}.${EXTENSION[mediaType]}` };
   }
@@ -589,7 +609,10 @@ export class Cases {
   async drafts(caller: Caller, id: string): Promise<unknown> {
     const row = await this.staffDraftCase(caller, id);
     const mine = !row.closedAt && row.assignee === caller.personId && caller.actors.includes('officer');
-    return { available: await this.enabled(agentFlag(AGENTS[0]), row.tenantId), canRequest: mine, canReview: mine, drafts: await this.repo.drafts(caller, row.id) };
+    const drafts = await this.repo.drafts(caller, row.id);
+    // A draft waiting for review holds what was read from the document; the others hold no value.
+    if (drafts.some((x) => x.proposal)) await this.repo.recordRead(caller, row.id, 'draft');
+    return { available: await this.enabled(agentFlag(AGENTS[0]), row.tenantId), canRequest: mine, canReview: mine, drafts };
   }
 
   /** The officer's verdict on a draft, field by field. What was read from the document is deleted with it. */

@@ -13,6 +13,7 @@
 | 1 | `claude/phase-11-start` | Start record, specification audit, registers | Documents only; no code. Facts checked on 1 January 2027: protection of `main` (GitHub's answer), two newer Medplum images scanned (§5) | Not acceptance |
 | 2 | `claude/phase-11-findings` | One register of 66 findings with dates, checked in CI against the records; the remediation workflow ([02](02-findings-register-and-remediation.md)) | 10 tests; the gate mode fails today, as it must: 4 high findings are open | Not acceptance |
 | 3 | `claude/phase-11-threat-model` | [Threat model v1.1](../phase-2/08-threat-model.md): 52 threats checked against the code, 27 added; 9 new findings ([03](03-threat-model-refresh.md)) | New database test, 4 cases, with a control that fails; the named evidence files exist. Not externally reviewed (O-AC3) | Not acceptance |
+| S11-3 | `claude/phase-11-read-log` | Staff reads of a request recorded and shown to the citizen ([04](04-read-log-design.md)) | Core, web and browser tests; nothing is given when the entry cannot be written | Not acceptance |
 
 ## 2. Dependency register
 
@@ -25,6 +26,7 @@ P11-DEC0 (1 January 2027): start. Open questions Q11-1 to Q11-7: [00](00-phase-1
 | Id | PROPOSED value | Who confirms |
 |---|---|---|
 | P11-PV1 | Remediation within 7 days (critical) and 30 days (high), counted from the day a finding is first recorded. From Phase 0, marked [A] there | Founder (Q11-3) |
+| P11-PV2 | Reads by the same person of the same thing within 30 minutes are shown as one line (the database keeps each) | Founder |
 
 ## 4. Review register
 
@@ -48,7 +50,7 @@ A gate needs zero open critical or high findings. Known today:
 | S11-2 | **`main` is not protected** (threats T-30, T-52). Anyone with write access can merge with failing checks and no review, or push directly. GitHub answered `protected: false` on 1 January 2027 | 19 Nov 2026 (as T-52) | **19 Dec 2026: overdue** | The founder turns on the settings of [Phase 2](../phase-2/07-security-and-privacy-architecture.md) §7.7, at least the required checks (Q11-4) |
 | S8-12 | No real payment provider was ever tried | 14 Dec 2026 | 13 Jan 2027 | A sandbox agreement (F-01 to F-03), or the founder's recorded decision to leave it out of gate 11a |
 
-Found by the threat-model refresh the same day: **S11-3**, staff reads of a request or a document leave no record. High by engineering's own proposal, due 31 January 2027 (PROPOSED). Engineering can close it: [03](03-threat-model-refresh.md) §2.
+Found by the threat-model refresh and closed the same day: S11-3, staff reads of a request left no record ([04](04-read-log-design.md)).
 
 Real health data stays blocked whatever this table says ([Phase 7](../phase-7/07-security-review-readiness-and-acceptance.md)).
 

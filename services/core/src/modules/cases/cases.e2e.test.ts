@@ -235,6 +235,39 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal((await call('/v1/cases/not-a-uuid', t.handlerA)).status, 404);
   });
 
+  it('the applicant sees what staff were given of their request (S11-3); a supervisor of the office sees who; nobody else', async () => {
+    const reads = (token?: string) => call(`/v1/cases/${caseId}/reads`, token);
+    const first = (await reads(t.citizen)).body;
+    // The test before opened it once as an officer of the office and once as its supervisor; the refused ones got nothing.
+    assert.deepEqual(first.entries.map((e: Record<string, unknown>) => [e.reader, e.what, e.purpose, e.times]), [[2, 'request', 'supervision', 1], [1, 'request', 'queue', 1]]);
+    assert.deepEqual([first.intact, first.more], [true, false]);
+    assert.ok(!JSON.stringify(first).includes(person.handlerA!) && !JSON.stringify(first).includes('readerId'), 'no name and no identifier');
+    await call(`/v1/cases/${caseId}`, t.handlerA);
+    await call(`/v1/cases/${caseId}`, t.citizen);
+    assert.deepEqual((await reads(t.citizen)).body.entries.map((e: Record<string, unknown>) => [e.reader, e.times]), [[1, 2], [2, 1]], 'the applicant\'s own visits are not in it');
+    const lead = await reads(t.leadA);
+    assert.deepEqual(lead.body.entries.map((e: Record<string, unknown>) => e.readerId), [person.handlerA, person.leadA]);
+    assert.deepEqual((await reads(t.leadA)).body, lead.body, 'looking at the record adds nothing to it');
+    assert.deepEqual(await Promise.all([t.handlerA, t.southA, t.handlerB, t.other, t.adminA, undefined].map(async (x) => (await reads(x)).status)), [403, 404, 404, 404, 403, 401]);
+    assert.equal((await call(`/v1/cases/${randomUUID()}/reads`, t.citizen)).status, 404);
+  });
+
+  it('nothing is given when it cannot be recorded (S11-3)', async () => {
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    try {
+      await owner.query('alter function cases.record_read(uuid, text, uuid) rename to record_read_away');
+      const r = await call(`/v1/cases/${caseId}`, t.handlerA);
+      assert.ok(r.status >= 500, String(r.status));
+      assert.ok(!JSON.stringify(r.body).includes(INTAKE.fullName));
+      assert.equal((await call(`/v1/cases/${caseId}`, t.citizen)).status, 200, 'the applicant is not a reader');
+    } finally {
+      await owner.query('alter function cases.record_read_away(uuid, text, uuid) rename to record_read');
+      await owner.end();
+    }
+    assert.equal((await call(`/v1/cases/${caseId}`, t.handlerA)).status, 200);
+  });
+
   it('queues and assignment (P6-F3): claim an unassigned case; a supervisor reassigns within the office only (Cedar W4, W5)', async () => {
     const unassigned = await queue(t.handlerA!, '?filter=unassigned');
     assert.equal(unassigned.status, 200);
@@ -441,6 +474,15 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal(docEvents[0].data.signature, 'Eicar-Test-Signature (test stand-in)');
     assert.equal(docEvents[1].data.sha256, ok.body.sha256);
     assert.equal(staff.chainIntact, true);
+
+    // S11-3: a document given to staff is recorded with its kind; the applicant's own downloads are not.
+    const readsOf = async () => (await call(`/v1/cases/${id}/reads`, t.citizen)).body.entries.filter((e: { what: string }) => e.what === 'document')
+      .reduce((n: number, e: { times: number; documentCode: string }) => { assert.equal(e.documentCode, 'applicant-id'); return n + e.times; }, 0);
+    const readBefore = await readsOf();
+    assert.equal((await download(id, ok.body.id, t.handlerA!)).status, 200);
+    assert.equal((await download(id, ok.body.id, t.citizen!)).status, 200);
+    assert.equal((await download(id, ok.body.id, t.southA!)).status, 404);
+    assert.equal(await readsOf(), readBefore + 1);
 
     // A stored object that was altered is not served.
     const flipped = Buffer.from(atRest);
