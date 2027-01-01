@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { Refusal as GatewayRefusal } from './gateway/types';
 import type { Refusal as GuideRefusal } from './store/guide-store';
+import { DRAFT_RESULTS, type DraftResult } from './workspace/worker';
 
 /**
  * guide-ai's Prometheus metrics (P10-SEC4, finding S10-2): floods, suspected prompt injections, redactions and the model
@@ -50,7 +51,9 @@ export class Metrics {
     fam('civora_guide_handoffs_total', 'counter', 'Hand-offs from the Guide to a call-centre agent (P10-D11), by step: asked, taken, given back, answered, withdrawn.', { action: HANDOFF_ACTIONS });
     fam('civora_guide_redactions_total', 'counter', 'Personal data removed from questions and notices before any model or the store (P10-SEC2, P10-D9), by kind.', { kind: REDACTIONS });
     fam('civora_guide_gateway_refusals_total', 'counter', 'Model calls of the public Guide refused by the gateway, by reason (the Guide then quotes).', { reason: GATEWAY_REFUSALS });
+    fam('civora_guide_workspace_drafts_total', 'counter', 'Documents an officer asked the Workspace assistant to read (P10-WAI), by what became of the request.', { result: DRAFT_RESULTS });
     this.set('civora_guide_build_info', { version }, 1);
+    for (const result of DRAFT_RESULTS) this.set('civora_guide_workspace_drafts_total', { result }, 0);
     for (const limit of LIMITS) this.set('civora_guide_rate_limited_total', { limit }, 0);
     for (const result of RESULTS) this.set('civora_guide_answers_total', { result }, 0);
     for (const result of RESULTS) for (const kept of ['yes', 'no']) this.set('civora_guide_notices_total', { result, kept }, 0);
@@ -109,6 +112,11 @@ export class Metrics {
   /** One step of a hand-off to a person (work package 11a): no text. */
   handoff(action: (typeof HANDOFF_ACTIONS)[number]): void {
     this.inc('civora_guide_handoffs_total', { action });
+  }
+
+  /** One request of an officer to the Workspace assistant (work package 12): no document, case or institution. */
+  draft(result: DraftResult): void {
+    this.inc('civora_guide_workspace_drafts_total', { result });
   }
 
   private common(a: { redacted: Record<string, number>; injectionSuspected: boolean; gatewayRefusal: string | null }): void {

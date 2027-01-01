@@ -356,6 +356,10 @@
         "description": "CIVORA Guide (Phase 10, P10-D11): call-centre agent. Reads the conversations handed off to a person (redacted, each reading logged), takes one at a time and answers in writing. Nothing else of the Guide. Operator's staff only (checked by guide-ai)"
       },
       {
+        "name": "ai-agent-workspace-assistant",
+        "description": "CIVORA AI agent (Phase 10, P10-WAI, ADR-026): the Workspace assistant's own account in one institution (configure-workspace-agent.py), never a person's. It reads the one document an officer asked about and proposes; the core refuses it everywhere else"
+      },
+      {
         "name": "default-roles-civora-staff",
         "description": "Roles every account of this realm receives",
         "composite": true,

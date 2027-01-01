@@ -20,6 +20,8 @@ ignoredOptionalDependencies:
   - "@node-llama-cpp/win-x64-cuda"
   - "@node-llama-cpp/win-x64-cuda-ext"
   - "@node-llama-cpp/win-x64-vulkan"
+  # Phase 10 WP12 (P10-WAI): the PDF library's native drawing add-on. guide-ai reads a PDF's text and never draws a page.
+  - "@napi-rs/canvas"
 
 # Security floor for transitive dependencies (ADR-027). Each entry names the advisory it closes;
 # remove an entry once the direct dependency ships the fixed version itself.
