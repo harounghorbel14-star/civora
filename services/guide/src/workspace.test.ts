@@ -148,19 +148,21 @@ describe('the worker (P10-WAI, doc phase-10/16 §9)', () => {
       const forced = Object.entries(status).find(([k]) => route.includes(k))?.[1];
       if (forced === 302) { res.writeHead(302, { location: `${base}/elsewhere` }).end(); return; }
       if (forced) { json(forced, { message: 'no' }); return; }
-      if (route === 'POST /token') {
-        const f = new URLSearchParams(body);
-        const { payload } = await jwtVerify(f.get('client_assertion')!, keys, { issuer: agent.clientId, subject: agent.clientId, audience: `${base}/realms/civora-staff` });
-        assert.equal(f.get('grant_type'), 'client_credentials');
-        assert.ok(payload.jti && payload.exp! - payload.iat! === 60);
-        json(200, { access_token: `token-${++issued}-${'x'.repeat(20)}`, expires_in: expires, token_type: 'Bearer' });
-        return;
-      }
+      // What the fake Keycloak and the fake core answer, by route. Each checks what it is sent, as the real one does.
       const draft = drafts.find((d) => req.url?.startsWith(`/v1/agent/drafts/${d.id}/`));
-      if (route === 'GET /v1/agent/drafts') json(200, { drafts: drafts.map((d) => ({ id: d.id, documentCode: 'id-copy', mediaType: d.mediaType, sizeBytes: d.content.length, requestedAt: new Date() })) });
-      else if (!draft) json(404, { message: 'not found' });
-      else if (route.endsWith('/document')) res.writeHead(200, { 'content-type': draft.mediaType }).end(draft.content);
-      else { drafts = drafts.filter((d) => d !== draft); res.writeHead(204).end(); }
+      const answers = new Map<string, () => Promise<void> | void>([
+        ['POST /token', async () => {
+          const f = new URLSearchParams(body);
+          const { payload } = await jwtVerify(f.get('client_assertion')!, keys, { issuer: agent.clientId, subject: agent.clientId, audience: `${base}/realms/civora-staff` });
+          assert.equal(f.get('grant_type'), 'client_credentials');
+          assert.ok(payload.jti && payload.exp! - payload.iat! === 60);
+          json(200, { access_token: `token-${++issued}-${'x'.repeat(20)}`, expires_in: expires, token_type: 'Bearer' });
+        }],
+        ['GET /v1/agent/drafts', () => json(200, { drafts: drafts.map((d) => ({ id: d.id, documentCode: 'id-copy', mediaType: d.mediaType, sizeBytes: d.content.length, requestedAt: new Date() })) })],
+        [`GET /v1/agent/drafts/${draft?.id}/document`, () => { res.writeHead(200, { 'content-type': draft!.mediaType }).end(draft!.content); }],
+        ...['proposal', 'failure'].map((x): [string, () => void] => [`POST /v1/agent/drafts/${draft?.id}/${x}`, () => { drafts = drafts.filter((d) => d !== draft); res.writeHead(204).end(); }]),
+      ]);
+      await (answers.get(route) ?? (() => json(404, { message: 'not found' })))();
     })().catch((e: unknown) => { res.writeHead(500).end(String(e)); }));
     await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
