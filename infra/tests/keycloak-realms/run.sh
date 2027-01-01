@@ -21,6 +21,8 @@
 #      and tenant, the corpus, evaluation runs, the review queue, an axe-core audit; no phone number from a question kept.
 #      10b (P10-D8): a signed-in person's history through the citizen web app (the Guide's own client in the citizens
 #      realm, a pairwise subject, the same Keycloak session): on, read, delete, off; another person's refused; axe-core.
+#   9. (part assistant, Phase 10 work package 12d; not in the default set) the Workspace assistant on a request: documents
+#      as in part workspace, guide-ai as in part guide, its worker with its own account, and the officer's check.
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -64,14 +66,14 @@ docker network create "$net" >/dev/null
 db_pw=$(rnd 24); app_pw=$(rnd 24); kc_pw=$(rnd 24)
 docker run -d --name kr-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$db_pw" -e POSTGRES_USER=civora_core -e POSTGRES_DB=civora_core postgres:16-alpine >/dev/null
 docker run -d --name kr-mail --network "$net" -p 127.0.0.1::8025 -p 127.0.0.1::1025 "$mail_image" >/dev/null
-if part guide; then
+if part guide || part assistant; then
   guide_db_pw=$(rnd 24); guide_app_pw=$(rnd 24); guide_store_pw=$(rnd 24)
   docker run -d --name kr-guide-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$guide_db_pw" -e POSTGRES_USER=civora_guide -e POSTGRES_DB=civora_guide "$guide_db_image" >/dev/null
 fi
 # Phase 6 (doc phase-6/03): case documents need an object store, a key-encryption key and a malware scanner. Started
 # early so that ClamAV loads its signatures (those in its image; no update from the network) while Keycloak starts.
 docs_env=()
-if part workspace; then
+if part workspace || part assistant; then
   s3_key=$(rnd 20); s3_secret=$(rnd 32)
   mkdir -p "$work/s3" && chmod 755 "$work/s3"
   printf '{"identities":[{"name":"civora-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$s3_key" "$s3_secret" > "$work/s3/s3.json"
@@ -285,7 +287,7 @@ eid_env=(EID_SIM_ISSUER="$kc/realms/sim-national-eid" EID_SIM_CLIENT_SECRET_FILE
   # Week 6: SMS through the simulated channel (register M-01; synthetic numbers only); the relying parties' pairwise
   # sectors and salts written by the policy, for the core's mirror (P3-DB6). Recovery R4 links open the web app (doc 16).
   MESSAGING_SMS=simulated PAIRWISE_SECTORS_FILE="$work/pairwise.json" RECOVERY_LINK_ORIGIN="$web")
-if part workspace; then
+if part workspace || part assistant; then
   s3="http://127.0.0.1:$(docker port kr-s3 8333/tcp | head -1 | sed 's/.*://')"
   clamd_port=$(docker port kr-clamd 3310/tcp | head -1 | sed 's/.*://')
   waited=0; for _ in $(seq 1 90); do [ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$s3/" || true)" != 000 ] && { waited=1; break; }; sleep 2; done
@@ -315,10 +317,20 @@ if part j3; then
   feed_secret=$(rnd 48)
   feed_env=(STATUS_FEED_MODE=simulated STATUS_FEED_SIM_SECRET="$feed_secret")
 fi
+# Phase 10 work package 12 (P10-WAI): the institution the Workspace assistant works for, and its switch, on in the core and
+# in guide-ai for that institution alone (dev and test only). Part assistant: the institution of the journey. Part guide:
+# another one than the operator, whose switches the console journey looks at.
+agent_tenant=0a9e1d77-0000-4000-8000-000000000012
+part assistant && agent_tenant=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
+agent_env=()
+if part guide || part assistant; then
+  printf '{"%s":{"ai.workspace-assistant.enabled":true}}' "$agent_tenant" > "$work/agent-flags.json"
+  agent_env=(CORE_FLAG_OVERRIDES_FILE="$work/agent-flags.json")
+fi
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" "${feed_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" "${feed_env[@]}" "${agent_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
@@ -356,7 +368,7 @@ fi
 # only, P10-DEC2); no model, so every answer is quoted. It trusts this run's staff realm (the Workspace's console) and,
 # 10b (P10-D8), its citizens realm (a person's history, through the citizen web app). Started before both apps.
 guide_env=()
-if part guide; then
+if part guide || part assistant; then
   guide_db_port=$(docker port kr-guide-db 5432/tcp | head -1 | sed 's/.*://')
   waited=0; for _ in $(seq 1 120); do docker exec kr-guide-db pg_isready -h 127.0.0.1 -U civora_guide >/dev/null 2>&1 && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL timed out after 120 s waiting for the guide database"; exit 1; }  # bounded wait
@@ -372,14 +384,12 @@ if part guide; then
   guide_port=$(free_port); guide="http://127.0.0.1:$guide_port"
   guide_metrics_port=$(free_port)
   # 12c (P10-WAI): one institution's account for the Workspace assistant, as the platform operator makes it, with a key
-  # made for this run. The institution is not the operator, whose switches the console journey looks at.
-  agent_tenant=0a9e1d77-0000-4000-8000-000000000012
+  # made for this run.
   node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generateKeyPairSync("ec",{namedCurve:"P-256"}),x={kid:"agent-1",use:"sig",alg:"ES256"};
 fs.writeFileSync(process.argv[1],JSON.stringify({...k.privateKey.export({format:"jwk"}),...x}),{mode:0o600});
 fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),...x}]}));
-fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[5],clientId:"civora-agent-workspace-"+process.argv[5].slice(0,8),keyFile:process.argv[1]}]));
-fs.writeFileSync(process.argv[4],JSON.stringify({[process.argv[5]]:{"ai.workspace-assistant.enabled":true}}));' \
-    "$work/agent.key.json" "$work/agent.jwks.json" "$work/agents.json" "$work/guide-flags.json" "$agent_tenant"
+fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[4],clientId:"civora-agent-workspace-"+process.argv[4].slice(0,8),keyFile:process.argv[1]}]));' \
+    "$work/agent.key.json" "$work/agent.jwks.json" "$work/agents.json" "$agent_tenant"
   # A fresh admin token: the first one may have expired by now.
   kc_tok=$(curl -sf --noproxy '*' "$kc/realms/master/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli \
     -d username=admin --data-urlencode "password=$kc_pw" | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
@@ -391,7 +401,7 @@ fs.writeFileSync(process.argv[4],JSON.stringify({[process.argv[5]]:{"ai.workspac
     echo "  ok   the live staff realm conforms with the Workspace assistant's account in it (made twice, the same)"
   else echo "$out"; echo "  FAIL the staff realm with the assistant's account"; fail=1; fi
   unset kc_tok
-  guide_run=(env CIVORA_ENV=test GUIDE_CORE_URL="http://127.0.0.1:$core_port" GUIDE_WORKSPACE_AGENTS_FILE="$work/agents.json" GUIDE_FLAG_OVERRIDES_FILE="$work/guide-flags.json" PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+  guide_run=(env CIVORA_ENV=test GUIDE_CORE_URL="http://127.0.0.1:$core_port" GUIDE_WORKSPACE_AGENTS_FILE="$work/agents.json" GUIDE_FLAG_OVERRIDES_FILE="$work/agent-flags.json" PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
@@ -404,7 +414,7 @@ fs.writeFileSync(process.argv[4],JSON.stringify({[process.argv[5]]:{"ai.workspac
   stamp "guide-ai up at $guide (pgvector 0.8.7; the 26 drafts; no model: every answer quoted); it trusts the staff and citizens realms"
 fi
 # 10b (part guide, P10-D8): the citizen web app with guide-ai, for a signed-in person's history.
-if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas || part guide; then
+if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas || part guide || part assistant; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
     WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
@@ -430,7 +440,7 @@ fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
 # realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9), the
 # university's issuer portal (Phase 9 week 8) and the Guide console (Phase 10, its own client civora-guide-web).
-if part workspace || part j3 || part diplomas || part guide; then
+if part workspace || part j3 || part diplomas || part guide || part assistant; then
   workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
@@ -568,6 +578,25 @@ if part guide; then
       echo "  FAIL no history in guide-ai's store after the journey ($people person, $owned conversation)"; fail=1
     else echo "  ok   P10-D8: the history ($people person, $owned conversation kept) holds neither the phone number nor any Keycloak account id; nor do guide-ai's log or the web app's"; fi
   else echo "  FAIL the history journey did not write its record, or guide-ai's store could not be read"; fail=1; fi
+fi
+part assistant && echo "The Workspace assistant on a request (Phase 10 work package 12d, P10-WAI): asked by the officer, read by guide-ai's worker, checked by the officer, axe-core audit, in ${LOCALES:-ar,fr,en}:"
+part assistant && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
+  REPO_DIR="$repo" STEP_UP_MAX_AGE_SECONDS=30 MARKERS_OUT="$work/assistant-markers.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/assistant.cjs" \
+  || { fail=1; echo "  info guide-ai's last lines:"; grep -v '"route":"health' "$work/guide.log" | tail -15 | sed 's/^/       /'; }; }
+# What the assistant copied from the documents is nowhere once the officer has checked it: full dumps of the core's and
+# guide-ai's databases, and the logs of the core, guide-ai and both apps.
+if part assistant; then
+  if [ -s "$work/assistant-markers.txt" ]; then
+    docker exec kr-db pg_dump -U civora_core -d civora_core --data-only > "$work/core-db-assistant.sql" 2>/dev/null
+    for db in civora_guide civora_guide_store; do docker exec kr-guide-db pg_dump -U civora_guide -d "$db" --data-only > "$work/$db.sql" 2>/dev/null; done
+    drafts=$(docker exec kr-db psql -U civora_core -d civora_core -Atc "select count(*) from cases.draft_request where state in ('accepted', 'rejected') and proposal is null" 2>/dev/null || echo 0)
+    found=$(grep -lF -f "$work/assistant-markers.txt" "$work/core-db-assistant.sql" "$work/civora_guide.sql" "$work/civora_guide_store.sql" "$work/core.log" "$work/guide.log" "$work/web.log" "$work/workspace.log" || true)
+    if [ ! -s "$work/core-db-assistant.sql" ] || [ ! -s "$work/civora_guide_store.sql" ]; then echo "  FAIL a database could not be read"; fail=1
+    elif [ -n "$found" ]; then echo "  FAIL what the assistant copied was kept: $(xargs -n1 basename <<<"$found" | tr '\n' ' ')"; fail=1
+    elif [ "${drafts:-0}" -gt 0 ]; then echo "  ok   $drafts reading(s) checked: what was copied from the documents is in neither the core's nor guide-ai's databases (full dumps), nor in any log"
+    else echo "  FAIL no checked reading recorded"; fail=1; fi
+  else echo "  FAIL the assistant's journey did not finish (no markers)"; fail=1; fi
 fi
 part health && echo "Health records (Phase 7, synthetic data only): J6 and its break-glass variant, the supervisor's review, axe-core audit, in ${LOCALES:-ar,fr,en}:"
 part health && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" CLINIC_URL="$clinic" \

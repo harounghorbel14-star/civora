@@ -1,0 +1,58 @@
+# 01 — Phase 11 registers: evidence, dependencies, decisions, reviews, acceptance
+
+| | |
+|---|---|
+| Kept since | 1 January 2027. Updated by each Phase 11 pull request; the latest row wins |
+| Status | **Phase 11 is NOT accepted. Gate 11a and gate 11b are NOT passed.** Both need a CISO's and an external auditor's signature ([00](00-phase-11-start-and-specification-audit.md) §1), and neither person is engaged |
+| Data | Synthetic only (ADR-025) |
+
+## 1. Evidence register
+
+| Work package | Branch | What | Evidence | State |
+|---|---|---|---|---|
+| 1 | `claude/phase-11-start` | Start record, specification audit, registers | Documents only; no code. Facts checked on 1 January 2027: protection of `main` (GitHub's answer), two newer Medplum images scanned (§5) | Not acceptance |
+
+## 2. Dependency register
+
+See [00](00-phase-11-start-and-specification-audit.md) §2. Missing: a hosted staging cell, a CISO, an external tester, an approved auditor, an accessibility auditor.
+
+## 3. Decision register
+
+P11-DEC0 (1 January 2027): start. Open questions Q11-1 to Q11-7: [00](00-phase-11-start-and-specification-audit.md) §4.
+
+| Id | PROPOSED value | Who confirms |
+|---|---|---|
+| P11-PV1 | Remediation within 7 days (critical) and 30 days (high), counted from the day a finding is first recorded. From Phase 0, marked [A] there | Founder (Q11-3) |
+
+## 4. Review register
+
+| Review | Reviewer | State |
+|---|---|---|
+| Penetration test (gate 11a) | External firm | **Not engaged** |
+| Accessibility audit (gate 11a) | Expert, with people who use assistive technology | **Not engaged** |
+| Threat-model review (O-AC3) | Independent adviser | **Not engaged** |
+| ANCS-compliant audit (gate 11b) | Approved auditor | **Not engaged** |
+| DPIAs (gate 11b) | Counsel, DPO | **Not engaged** |
+| Gate sign-off | CISO and external auditor | **Nobody appointed** |
+
+## 5. High findings open at the start
+
+A gate needs zero open critical or high findings. Known today:
+
+| # | Finding | First recorded | 30 days end (PROPOSED) | What would close it |
+|---|---|---|---|---|
+| S7-14 | `CVE-2026-136270` in the C library of the Medplum image | 10 Dec 2026 | **9 Jan 2027** | A Medplum release on a fixed base image, CIVORA's own rebuild, or a human decision. Releases 5.2.21 (16 Dec) and 5.3.2 (30 Dec) were scanned on 1 January 2027 with the project's gate: both still carry it |
+| S11-1 | **Four vulnerabilities of `ws` in the Medplum image**: `CVE-2026-162252` and `-162253` (first seen in CI on 30 Dec), `-162250` and `-162251` (on 1 Jan). High by the scanner, not assessed. 5.2.21 and 5.3.2 close the first two only | 30 Dec 2026 | 29 Jan 2027 | As S7-14. The pinned version is **not** changed: no newer one passes the gate |
+| S11-2 | **`main` is not protected** (threats T-30, T-52). Anyone with write access can merge with failing checks and no review, or push directly. GitHub answered `protected: false` on 1 January 2027 | 19 Nov 2026 (as T-52) | **19 Dec 2026: overdue** | The founder turns on the settings of [Phase 2](../phase-2/07-security-and-privacy-architecture.md) §7.7, at least the required checks (Q11-4) |
+| S8-12 | No real payment provider was ever tried | 14 Dec 2026 | 13 Jan 2027 | A sandbox agreement (F-01 to F-03), or the founder's recorded decision to leave it out of gate 11a |
+
+Real health data stays blocked whatever this table says ([Phase 7](../phase-7/07-security-review-readiness-and-acceptance.md)).
+
+## 6. Acceptance record
+
+| Criterion | State |
+|---|---|
+| P11-AC1 Gate reports signed off by CISO and an external auditor | **Not met** |
+| P11-AC2 Audit recommendations tracked to closure | **Not met**: no audit has taken place |
+
+Nothing has been accepted.
