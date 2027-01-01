@@ -8,7 +8,7 @@
 
 ## 1. Why
 
-Findings were in the records of four phases, each with its own table. Nobody could say how many were open, since when, or what was late. An auditor's recommendations would have had no place at all.
+Findings were in the records of six phases, each with its own table. Nobody could say how many were open, since when, or what was late. An auditor's recommendations would have had no place at all.
 
 ## 2. How it works
 
@@ -35,16 +35,18 @@ A finding that depends on somebody else (a supplier, a provider) keeps its due d
 
 ## 4. What it says on 1 January 2027
 
-46 findings recorded since Phase 7; 21 not closed; 4 of them high; 1 overdue. No finding is accepted. The four high ones are in [01](01-registers-and-acceptance-record.md) §5.
+66 findings recorded since Phase 3; 34 not closed; 4 of them high; 1 overdue. No finding is accepted. The four high ones are in [01](01-registers-and-acceptance-record.md) §5.
 
 Limits:
 
 - **Closing days are the day the record said so**, which can be a few days after the fix (the fixes of Phase 7 dated 7 December were recorded on the 10th).
-- The findings of Phases 2 to 6 had no numbers. The threat register's open items (T-26, T-30, T-52 and others) come with the threat-model refresh; T-52 is in already, as S11-2.
+- **Corrected on 1 January 2027, before the merge:** the first version held Phases 7 to 11 only and said that earlier findings had no numbers. Phase 3 (SR-1 to SR-14) and Phase 6 (SR6-1 to SR6-6) had them, and 13 were still open, 8 of them medium. The check had not noticed, because it looked for ids like S7-14 only. It reads these ids now.
+- Engineering had written "accepted" for SR-10, SR-13 and SR6-5. Nobody named had taken those risks, so they count as open.
+- Phase 6's review also fixed CR-1 to CR-7 within a day; they stay in [their own table](../phase-6/10-security-review-readiness-and-acceptance.md). Phases 2, 4, 5 and 9 recorded no numbered finding. The threat register's open items (T-26, T-30, T-52 and others) come with the threat-model refresh; T-52 is in already, as S11-2.
 - The privacy findings PR-1 to PR-8 of Phase 7 keep their own table.
 - Alerts that only a repository administrator can list (CodeQL, secret scanning) are not read here (S8-13). GitHub answers that Dependabot alerts are switched off for this repository; turning them on is the administrator's choice.
 - The check looks at dates when CI runs, so a due day that passes is shown at the next push.
 
 ## 5. Tests
 
-`scripts/check-findings.test.mjs`, 9 tests: the due days, the last day against the next one, an acceptance that ends, an acceptance without a person, every malformed entry, drift in each direction, and the reading of findings tables only.
+`scripts/check-findings.test.mjs`, 10 tests: the due days, the last day against the next one, an acceptance that ends, an acceptance without a person, every malformed entry, drift in each direction, the reading of findings tables only, and the ids of every phase.

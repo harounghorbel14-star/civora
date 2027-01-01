@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 const DAY = 86_400_000;
+/** S7-14 since Phase 7; SR-3 in Phase 3 and SR6-1 in Phase 6. */
+const ID = /^(S\d+|SR\d*)-\d+$/;
+const plain = (c) => (c ?? '').replace(/\*/g, '').trim().toLowerCase();
 
 function isDay(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -25,7 +28,7 @@ function isDay(s) {
 }
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
-/** The findings of every Markdown table that has a Severity and a Status column and ids like S7-14. */
+/** The findings of every Markdown table that has a Severity and a Status column and ids like S7-14, SR-3 or SR6-1. */
 export function findingsInMarkdown(text) {
   const rows = [];
   let columns = null;
@@ -35,9 +38,8 @@ export function findingsInMarkdown(text) {
     if (columns === null) { columns = cells; continue; }
     const severity = columns.indexOf('Severity');
     const status = columns.indexOf('Status');
-    if (severity < 0 || status < 0 || !/^S\d+-\d+$/.test(cells[0] ?? '')) continue;
-    const plain = (c) => (c ?? '').replace(/\*/g, '').trim().toLowerCase();
-    rows.push({ id: cells[0], severity: plain(cells[severity]).match(/^[a-z]+/)?.[0] ?? '', status: plain(cells[status]) });
+    if (severity < 0 || status < 0 || !ID.test(plain(cells[0]).toUpperCase())) continue;
+    rows.push({ id: plain(cells[0]).toUpperCase(), severity: plain(cells[severity]).match(/^[a-z]+/)?.[0] ?? '', status: plain(cells[status]) });
   }
   return rows;
 }
@@ -64,7 +66,7 @@ export function problems(register, documented, readRecord, today) {
   }
   for (const f of register.findings ?? []) {
     const bad = (m) => out.push(`${f.id ?? '(no id)'}: ${m}`);
-    if (!/^S\d+-\d+$/.test(f.id ?? '')) bad('the id must look like S11-1');
+    if (!ID.test(f.id ?? '')) bad('the id must look like S11-1, SR-3 or SR6-1');
     if (seen.has(f.id)) bad('the id is used twice');
     seen.set(f.id, f);
     if (!f.title) bad('a title is needed');

@@ -39,7 +39,7 @@
 | SR-9 | Low | Limits on authenticated endpoints only per address (mandates, invitations) | Fixed (week 6) | Quotas in the database (R-P3-15): 30 mandate proposals a day per person, 200 invitations a day per institution; end-to-end test |
 | SR-10 | Low | Self-contained access tokens remain valid up to 5 minutes after sign-out | Accepted (deviation D3, doc 11) | The web app discards them; refresh tokens revoked at once |
 | SR-11 | Low | No rotation procedure for the identifier digest key | Open, **PG-2** | R-P3-12 |
-| SR-12 | Low | Changes made on Keycloak's own pages (adding a passkey, a new password) send no notice | Open, G1 | doc 12 §2 |
+| SR-12 | Low | Changes made on Keycloak's own pages (adding a passkey, a new password) send no notice | **Closed 27 Nov** (gap G1; this row was left open until 1 January 2027) | [Doc 15 §7](15-adaptive-controls.md): a way to sign in added, changed or removed is told to the person; `signin-events.test.ts` |
 | SR-13 | Info | Two moderate advisories in a transitive dependency of the migration tool (`glob`, `minimatch` under `node-pg-migrate`) | Accepted | Used only when migrations run, never on a request path; CI fails on high or critical |
 | SR-14 | Info | A Phase 2 failover test (Valkey on k3s) can race when the deleted primary pod returns within Sentinel's down-after time | **Closed 27 Nov 2026** | Seen in nightly runs 30, 49 and 51 (k3s recreated the pod in about 4 s, under the 5 s down-after time, so Sentinel saw a reboot and promoted nothing; no confirmed write was lost). The test now cordons the node before deleting the pod, as a node drain does, checks that the pod stays pending while a replica is promoted, then uncordons it and checks that the pod rejoins as a replica |
 

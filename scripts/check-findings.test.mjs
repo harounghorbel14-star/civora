@@ -65,6 +65,12 @@ test('findings are read from findings tables only', () => {
   assert.deepEqual(findingsInMarkdown(text), [{ id: 'S1-1', severity: 'high', status: 'open. waiting' }]);
 });
 
+test('the ids of Phases 3 and 6 are read too, in bold or not; other ids are not findings', () => {
+  const row = (id) => `| ${id} | Low | A finding | Open |`;
+  const text = ['| # | Severity | Finding | Status |', '|---|---|---|---|', ...['SR-3', '**SR6-1**', 'S8-2', 'PG-1', 'CR-2', 'SR-x'].map(row)].join('\n');
+  assert.deepEqual(findingsInMarkdown(text).map((f) => f.id), ['SR-3', 'SR6-1', 'S8-2']);
+});
+
 test('the most serious and oldest come first; closed ones are left out', () => {
   const r = register({ ...open, id: 'S1-2', severity: 'low' }, { ...open, id: 'S1-3', status: 'closed', closed: '2027-01-01' }, open);
   assert.deepEqual(outstanding(r, TODAY).map((f) => f.id), ['S1-1', 'S1-2']);
