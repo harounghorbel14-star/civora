@@ -34,10 +34,11 @@ export class AgentGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<AgentRequest>();
     const res = ctx.switchToHttp().getResponse<Response>();
     if (!this.verifier.enabled) throw new ServiceUnavailableException('Authentication is not configured in this cell');
-    const raw = /^Bearer ([A-Za-z0-9._~+/=-]{20,8192})$/.exec(req.headers.authorization ?? '')?.[1];
+    // Verified whatever was sent: a missing or malformed header is an empty token, which the verifier refuses.
+    const raw = /^Bearer ([A-Za-z0-9._~+/=-]{20,8192})$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
     let token: VerifiedToken | null = null;
     try {
-      token = raw ? await this.verifier.verify(raw) : null;
+      token = await this.verifier.verify(raw);
     } catch (e) {
       if (!(e instanceof TokenError)) throw new HttpException('Token verification unavailable', HttpStatus.SERVICE_UNAVAILABLE);
     }

@@ -221,6 +221,11 @@ describe('drafts by an AI agent, end to end (P10-WAI, ADR-026)', { skip: !adminU
     }
     for (const who of ['officer', 'citizen', 'adminA', 'agentOfficer', 'twoAgents', 'boundAgent']) assert.equal((await call('/v1/agent/drafts', t[who])).status, 401, who);
     assert.equal((await call('/v1/agent/drafts')).status, 401);
+    for (const authorization of ['', 'Bearer', 'Bearer ', 'Bearer short', `Basic ${t.agent}`, `DPoP ${t.agent}`, `bearer ${t.agent}`, `Bearer ${t.agent} x`, `Bearer ${t.agent!.slice(0, -4)}AAAA`, `Bearer ${'x'.repeat(40)}`]) {
+      const res = await fetch(`${base}/v1/agent/drafts`, { headers: { authorization } });
+      assert.equal(res.status, 401, authorization.slice(0, 20));
+      assert.match(res.headers.get('www-authenticate') ?? '', /^Bearer .*invalid_token/);
+    }
     assert.equal((await owner.query('select count(*)::int as n from iam.person')).rows[0].n, before);
   });
 
