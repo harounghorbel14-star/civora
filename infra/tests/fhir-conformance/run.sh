@@ -24,8 +24,16 @@ files=("$samples"/*.json)
 
 mvn -B -q -C -f "$here/pom.xml" dependency:build-classpath -Dmdep.outputFile="$report/classpath.txt" -Dmdep.includeScope=runtime
 java -version 2>&1 | head -1
-rc=0
-java -Xmx3g -cp "$(cat "$report/classpath.txt")" "$here/Validate.java" "$report/outcome.json" "${files[@]}" > "$report/validator.log" 2>&1 || rc=$?
+# The terminology server is outside CIVORA. When its name cannot be resolved, the validator stops before it reads a file:
+# that fault alone is tried again, twice. Any other failure, and any outcome written, stands as it is.
+rm -f "$report/outcome.json"
+for attempt in 1 2 3; do
+  rc=0
+  java -Xmx3g -cp "$(cat "$report/classpath.txt")" "$here/Validate.java" "$report/outcome.json" "${files[@]}" > "$report/validator.log" 2>&1 || rc=$?
+  [ ! -s "$report/outcome.json" ] && [ "$attempt" -lt 3 ] && grep -q 'UnknownHostException: tx\.fhir\.org' "$report/validator.log" || break
+  echo "attempt $attempt: tx.fhir.org could not be resolved, nothing was validated; trying again in $((attempt * 30)) s"
+  sleep $((attempt * 30))
+done
 grep -m2 -E 'Terminology server|Loading FHIR' "$report/validator.log" || true
 if [ ! -s "$report/outcome.json" ]; then
   echo "the validator wrote no outcome (exit $rc); last lines of its log:" >&2
