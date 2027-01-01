@@ -59,7 +59,7 @@
 
 | Id | Value | Why | Decided by |
 |---|---|---|---|
-| P10-PV1 | Runtime `node-llama-cpp` 3.22.5 (MIT) on CPU, in process: the prebuilt CPU binary from npm, no build or download at run time, the GPU builds not installed; each file checked by SHA-256 before loading; sequences lent one call at a time and cleared between calls ([07](07-model-runtime-design.md) §3) | Built and run in work package 7 | Founder, security review |
+| P10-PV1 | Runtime `node-llama-cpp` 3.22.5 (MIT) on CPU, in process: the prebuilt CPU binary from npm, no build or download at run time, the GPU builds not installed; each file checked by SHA-256 before loading; sequences lent one call at a time and cleared between calls ([07](07-model-runtime-design.md) §3). Added 8 days after its release, under the 14-day rule: see [17](17-phase-10-review-and-acceptance-checklist.md) §1 | Built and run in work package 7 | Founder, security review |
 | P10-PV2 | Generation: Qwen2.5-1.5B-Instruct, Q4_K_M. Embedding: Qwen3-Embedding-0.6B, Q8_0, 1,024 dimensions. Pinned by SHA-256, cards at fixed revisions. Apache-2.0: the generation model's from its `LICENSE` file, the embedding model's from its card's metadata only (its repository has no `LICENSE` file) ([07](07-model-runtime-design.md) §2) | P10-DEC1; small enough for the CPU; Arabic and French on the cards. Not compared with other models; weak in Arabic (§6) | Founder (Q10-8) |
 | P10-PV3 | No-account conversations kept 30 days, redacted, then aggregates only (built in work package 5: [05](05-guide-api-design.md) §5) | DI-38 | Counsel (Q10-1) |
 | P10-PV4 | The disclaimer's wording, and with it the Guide's other fixed texts: the draft label, the notices, the refusals ([05](05-guide-api-design.md) §4.4) | Needed to build | Counsel (Q10-5) |

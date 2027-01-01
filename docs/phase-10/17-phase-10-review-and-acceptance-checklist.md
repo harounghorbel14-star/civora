@@ -24,10 +24,12 @@
 
 | # | Finding | Severity | Status | Before public exposure? |
 |---|---|---|---|---|
-| S10-12 | **One crafted notice could hold guide-ai for about 30 seconds.** A rule for street addresses took a time that grew with the cube of a run of spaces: a digit, 5,990 spaces and a letter took 28.7 s, and nobody else was answered meanwhile. In the code since work package 10 | Medium | **Fixed** in its own pull request, [#103](https://github.com/harounghorbel14-star/civora/pull/103) from `main`. Every token and filler the rules know, at full length: 45 ms at worst. The other text rules, searched the same way and at random: 118 ms at worst | Yes: #103 must be merged first |
+| S10-12 | **One crafted notice could hold guide-ai for about 30 seconds.** A rule for street addresses took a time that grew with the cube of a run of spaces: a digit, 5,990 spaces and a letter took 28.7 s, and nobody else was answered meanwhile. In the code since work package 10 | Medium | **Fixed** in its own pull request, [#103](https://github.com/harounghorbel14-star/civora/pull/103), merged into `main` on 1 January 2027. Every token and filler the rules know, at full length: 45 ms at worst. The other text rules, searched the same way and at random: 118 ms at worst | Done |
 | S10-13 | **A deleted value could be found again from the case history.** The history keeps for good the SHA-256 of what the assistant proposed. An identity number has 100 million possible values, so whoever holds the history could try them all | Low (staff who see the history see the document too; it matters once the document is deleted, or in an export) | **Fixed** (this work package): 32 random bytes go into the digest and are deleted with the values. The database refuses to keep them longer. Digests made before the fix, in dev and test only, stay as they are | — |
 | S10-14 | **A hand-off stays taken if its agent never answers.** Only that agent can give it back. The person can withdraw it, but is not told that nobody is working on it | Low | **Open**, with Q10-11 (hours, response target): a supervisor's right to give it back, or a time after which it returns to the queue | Yes |
 | S10-15 | What the assistant read waits for a review up to 7 days, even if the request is closed or given to a colleague meanwhile. The colleague can review it; in a closed request nobody can, and it lapses | Low | **Open**, with Q10-7: delete it when the request closes | No (synthetic documents only) |
+
+**A dependency taken too early.** The project takes only releases at least 14 days old. `node-llama-cpp` 3.22.5 was released on 22 December 2026 and added on 30 December, 8 days later, without a recorded exception. It is the only direct dependency of guide-ai younger than 14 days. `pnpm audit` reports nothing of high severity, and the Guide is deployed nowhere. It is recorded here late, and the version is kept: it reaches 14 days on 5 January 2027. Until then Dependabot cannot prepare its updates. The founder or the security review may ask for an older version instead.
 
 S10-6 to S10-11 are still open ([12](12-security-self-review-and-10a-checklist.md) §1).
 
@@ -51,7 +53,7 @@ In the order that unblocks the most:
 
 | # | Question | What it unblocks |
 |---|---|---|
-| 1 | Review and merge the open pull requests, **#103 first** (a security fix), then the others in their order | Everything below |
+| 1 | Review and merge the pull request that brings work packages 12, part d, and 13 to `main` | Everything below |
 | 2 | Q10-3: who reviews the questions and sits on the human panel, with native speakers of Derja and Arabizi | Every accuracy criterion (§4): no number is worth more than an internal estimate without them |
 | 3 | B-03: the content team approves and publishes procedures (0 today) | Any use outside dev and test |
 | 4 | Q10-6: voice: which speech models, on the device or in the cell | P10-D10 |
