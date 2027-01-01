@@ -31,7 +31,7 @@ It fails on: an alert of Low risk or more that is not on the reviewed list; any 
 | # | Finding | Severity | Status |
 |---|---|---|---|
 | S11-13 | **A zero byte in an address or a text made the core and the Guide answer "internal error"**, without signing in. PostgreSQL cannot store that character and its refusal was not recognised. Nothing was shown or changed; anyone could fill the error log | Low | Closed, 1 January 2027 |
-| S11-14 | **Nobody is told when the core or the Guide answers with internal errors.** The core does not count its answers; the Guide does, and no alert reads the count. Only the health bridge has such an alert | Low | Open |
+| S11-14 | **Nobody is told when the core or the Guide answers with internal errors.** The core does not count its answers; the Guide does, and no alert reads the count. Only the health bridge has such an alert | Low | Closed, 1 January 2027 ([06](06-internal-error-alerts.md)) |
 
 S11-13 is fixed in both services: the answer is now 400, and the log names the route and the database's code, never the address as sent. The health bridge was read and does not have it: its identifiers must match strict patterns, and its free texts are encrypted before they are stored.
 

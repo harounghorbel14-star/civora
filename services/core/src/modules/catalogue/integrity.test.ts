@@ -31,6 +31,12 @@ describe('catalogue integrity monitor (Phase 5, P5-SEC3, P5-AC2)', () => {
     assert.equal(median([1, 2, 3, 10]), 2.5);
   });
 
+  it('the last run is 0 once a directory is on and nothing has run: the alert can tell it from a cell without one', async () => {
+    assert.equal(await metric('civora_catalogue_integrity_last_run_timestamp_seconds'), undefined);
+    new IntegrityMonitor(await repoWith([]), async () => null, () => undefined);
+    assert.equal(await metric('civora_catalogue_integrity_last_run_timestamp_seconds'), 0);
+  });
+
   it('content as approved passes; changed rows, a missing version or another key fail; freshness measured', async () => {
     const logs: Record<string, unknown>[] = [];
     const repo = await repoWith([

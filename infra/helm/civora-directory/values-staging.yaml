@@ -6,6 +6,8 @@ image:
 environment: staging
 countryPack: tn
 origin: https://www.staging.civora.invalid
+serviceMonitor:
+  enabled: true
 networkPolicy:
   ingressFromNamespaces: ["ingress"]
   metricsFromNamespaces: ["observability"]

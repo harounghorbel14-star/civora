@@ -49,6 +49,13 @@ service:
   port: 80
   targetPort: 8080
 
+# Tells Prometheus to read /metrics of this service (finding S11-15). On wherever the Prometheus Operator runs
+# (kube-prometheus-stack); skipped without its CRD. Without it no alert on this service's numbers can fire.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: { release: kube-prometheus-stack }
+
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []

@@ -348,6 +348,7 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     assert.equal(value('civora_guide_redactions_total{kind="name"}'), 1);
     assert.equal(value('civora_guide_rate_limited_total{limit="per-conversation"}'), 1);
     assert.equal(value('civora_guide_rate_limited_total{limit="messages"}'), 0, 'every counter starts at 0 (S8-1)');
+    assert.equal(value('civora_guide_http_requests_total{code="500",route="guide-message"}'), 0, 'internal errors too (S11-14)');
     assert.ok(value('civora_guide_answers_total{result="answered"}') >= 2 && value('civora_guide_answers_total{result="low-confidence"}') >= 1);
     assert.equal(value('civora_guide_http_requests_total{code="429",route="guide-message"}'), 1);
     assert.ok(value('civora_guide_http_requests_total{code="201",route="guide-conversation"}') >= 1);

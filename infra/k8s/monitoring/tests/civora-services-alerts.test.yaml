@@ -1,0 +1,107 @@
+# promtool unit tests for the civora-services group of civora-infrastructure-alerts.yaml (Phase 11, S11-14 and S11-15).
+# Both services start their counts of internal errors at 0, so the first one after a start is a rise (finding S8-1).
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: one internal error is enough, in the core and in the Guide; refusals and an unavailable dependency are not one
+    interval: 1m
+    input_series:
+      - { series: 'civora_core_http_requests_total{namespace="civora-tn",job="civora-core",pod="core-a",code="500"}', values: '0x10 1x100' }
+      - { series: 'civora_core_http_requests_total{namespace="civora-tn",job="civora-core",pod="core-b",code="500"}', values: '0x110' }
+      - { series: 'civora_guide_http_requests_total{namespace="civora-tn",job="civora-guide-metrics",pod="guide-a",route="guide-message",code="500"}', values: '0x20 1x90' }
+      # Another cell: refusals and a dependency that is away.
+      - { series: 'civora_core_http_requests_total{namespace="civora-xx",job="civora-core",pod="core-a",code="500"}', values: '0x110' }
+      - { series: 'civora_core_http_requests_total{namespace="civora-xx",job="civora-core",pod="core-a",code="404"}', values: '0+5x110' }
+      - { series: 'civora_core_http_requests_total{namespace="civora-xx",job="civora-core",pod="core-a",code="503"}', values: '0+1x110' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraInternalError, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraInternalError
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, job: civora-core }
+            exp_annotations: { summary: "civora-core in civora-tn answered with an internal error in the last hour: its error log names the route.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+      - eval_time: 25m
+        alertname: CivoraInternalError
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, job: civora-core }
+            exp_annotations: { summary: "civora-core in civora-tn answered with an internal error in the last hour: its error log names the route.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+          - exp_labels: { severity: ticket, namespace: civora-tn, job: civora-guide-metrics }
+            exp_annotations: { summary: "civora-guide-metrics in civora-tn answered with an internal error in the last hour: its error log names the route.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+      # An hour after the last one the alert ends by itself.
+      - { eval_time: 90m, alertname: CivoraInternalError, exp_alerts: [] }
+  - name: a high share of server errors for ten minutes; not a short burst, a small share, a quiet cell or the Guide's probes
+    interval: 1m
+    input_series:
+      # The core: 60 a minute, 10 of them 503 from minute 20.
+      - { series: 'civora_core_http_requests_total{namespace="civora-tn",job="civora-core",pod="core-a",code="200"}', values: '0+60x60' }
+      - { series: 'civora_core_http_requests_total{namespace="civora-tn",job="civora-core",pod="core-a",code="503"}', values: '0x20 10+10x40' }
+      # Another cell: 2 in 100.
+      - { series: 'civora_core_http_requests_total{namespace="civora-xx",job="civora-core",pod="core-a",code="200"}', values: '0+98x60' }
+      - { series: 'civora_core_http_requests_total{namespace="civora-xx",job="civora-core",pod="core-a",code="503"}', values: '0+2x60' }
+      # A quiet cell: 2 a minute, all failing (the internal-error alert and readiness are for that).
+      - { series: 'civora_core_http_requests_total{namespace="civora-yy",job="civora-core",pod="core-a",code="503"}', values: '0+2x60' }
+      # The Guide: half fail; its probes answer, and must not hide it. In the other cell only the probe fails.
+      - { series: 'civora_guide_http_requests_total{namespace="civora-tn",job="civora-guide-metrics",pod="guide-a",route="guide-message",code="201"}', values: '0+5x60' }
+      - { series: 'civora_guide_http_requests_total{namespace="civora-tn",job="civora-guide-metrics",pod="guide-a",route="guide-message",code="503"}', values: '0+5x60' }
+      - { series: 'civora_guide_http_requests_total{namespace="civora-tn",job="civora-guide-metrics",pod="guide-a",route="live",code="200"}', values: '0+500x60' }
+      - { series: 'civora_guide_http_requests_total{namespace="civora-xx",job="civora-guide-metrics",pod="guide-a",route="ready",code="503"}', values: '0+20x60' }
+      - { series: 'civora_guide_http_requests_total{namespace="civora-xx",job="civora-guide-metrics",pod="guide-a",route="guide-message",code="201"}', values: '0+20x60' }
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: CivoraServerErrorsHigh
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, job: civora-guide-metrics }
+            exp_annotations: { summary: "More than 5 % of the requests to civora-guide-metrics in civora-tn fail with a server error.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+      - eval_time: 45m
+        alertname: CivoraServerErrorsHigh
+        exp_alerts:
+          - exp_labels: { severity: page, namespace: civora-tn, job: civora-core }
+            exp_annotations: { summary: "More than 5 % of the requests to civora-core in civora-tn fail with a server error.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+          - exp_labels: { severity: page, namespace: civora-tn, job: civora-guide-metrics }
+            exp_annotations: { summary: "More than 5 % of the requests to civora-guide-metrics in civora-tn fail with a server error.", runbook: "docs/phase-11/06-internal-error-alerts.md §2" }
+  - name: a deployed service that Prometheus does not read; one replica read is enough; a service scaled to none is not missed
+    interval: 1m
+    input_series:
+      - { series: 'kube_deployment_spec_replicas{namespace="civora-tn",deployment="civora-core",job="kube-state-metrics"}', values: '2x60' }
+      - { series: 'up{namespace="civora-tn",job="civora-core",pod="core-a"}', values: '1x60' }
+      - { series: 'up{namespace="civora-tn",job="civora-core",pod="core-b"}', values: '0x60' }
+      - { series: 'kube_deployment_spec_replicas{namespace="civora-tn",deployment="civora-guide",job="kube-state-metrics"}', values: '2x60' }
+      - { series: 'up{namespace="civora-tn",job="civora-guide-metrics",pod="guide-a"}', values: '1x10 0x50' }
+      # Never read at all (the gap of finding S11-15): no `up` series exists.
+      - { series: 'kube_deployment_spec_replicas{namespace="civora-tn",deployment="civora-directory",job="kube-state-metrics"}', values: '2x60' }
+      # Another cell: read, or not running.
+      - { series: 'kube_deployment_spec_replicas{namespace="civora-xx",deployment="civora-directory",job="kube-state-metrics"}', values: '2x60' }
+      - { series: 'up{namespace="civora-xx",job="civora-directory",pod="directory-a"}', values: '1x60' }
+      - { series: 'kube_deployment_spec_replicas{namespace="civora-xx",deployment="civora-guide",job="kube-state-metrics"}', values: '0x60' }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: CivoraServiceNotMonitored, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: CivoraServiceNotMonitored
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, deployment: civora-directory }
+            exp_annotations: { summary: "Prometheus reads nothing from civora-directory in civora-tn: no alert on its numbers can fire.", runbook: "docs/phase-11/06-internal-error-alerts.md §3" }
+      - eval_time: 30m
+        alertname: CivoraServiceNotMonitored
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, deployment: civora-directory }
+            exp_annotations: { summary: "Prometheus reads nothing from civora-directory in civora-tn: no alert on its numbers can fire.", runbook: "docs/phase-11/06-internal-error-alerts.md §3" }
+          - exp_labels: { severity: ticket, namespace: civora-tn, deployment: civora-guide }
+            exp_annotations: { summary: "Prometheus reads nothing from civora-guide in civora-tn: no alert on its numbers can fire.", runbook: "docs/phase-11/06-internal-error-alerts.md §3" }
+  - name: certificates; two cert-manager replicas give one alert; cert-manager not read at all
+    interval: 1m
+    input_series:
+      - { series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="civora-tn",name="soon",pod="cm-a"}', values: '1800000x30 _x90' }
+      - { series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="civora-tn",name="soon",pod="cm-b"}', values: '1800000x30 _x90' }
+      - { series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="civora-tn",name="later",pod="cm-a"}', values: '7000000x30 _x90' }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CivoraCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, name: soon }
+            exp_annotations: { summary: "Certificate civora-tn/soon expires in less than 21 days." }
+      - { eval_time: 30m, alertname: CivoraCertificatesNotMonitored, exp_alerts: [] }
+      - eval_time: 115m
+        alertname: CivoraCertificatesNotMonitored
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations: { summary: "Prometheus reads nothing from cert-manager: an expiring certificate would not be reported.", runbook: "docs/phase-11/06-internal-error-alerts.md §3" }

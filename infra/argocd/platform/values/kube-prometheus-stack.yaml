@@ -9,6 +9,9 @@ prometheus:
     retention: 395d                # 13 months (doc 15 §15.1)
     retentionSize: 180GB
     ruleSelectorNilUsesHelmValues: false   # pick up civora-infrastructure-alerts (infra/k8s/monitoring)
+    # Read every ServiceMonitor of the cluster. The chart's default takes only those labelled with its own release name,
+    # which under Argo CD is the Application's name: none of ours was read (finding S11-15). Both clusters use this file.
+    serviceMonitorSelectorNilUsesHelmValues: false
     securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
     storageSpec:
       volumeClaimTemplate:
@@ -25,6 +28,12 @@ prometheus:
         scheme: https
         tls_config: { ca_file: /etc/prometheus/secrets/cell-ca/ca.crt }
         static_configs: [{ targets: ["192.0.2.31:8008", "192.0.2.32:8008"] }]
+      # cert-manager's controller (finding S11-15). No `namespace` label is added: each number carries its certificate's.
+      - job_name: cert-manager
+        kubernetes_sd_configs: [{ role: pod, namespaces: { names: [cert-manager] } }]
+        relabel_configs:
+          - { action: keep, source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component, __meta_kubernetes_pod_container_port_name], regex: controller;http-metrics }
+          - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
 alertmanager:
   alertmanagerSpec:
     securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }

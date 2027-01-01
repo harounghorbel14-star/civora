@@ -11,6 +11,7 @@ describe('civora-core walking skeleton (O-T1)', () => {
   let base: string;
   before(async () => {
     app = await createApp({ logger: false });
+    app.use('/v1/test-fault', () => { throw new Error('synthetic fault'); });
     await app.listen(0, '127.0.0.1');
     const addr = app.getHttpServer().address() as { port: number };
     base = `http://127.0.0.1:${addr.port}`;
@@ -75,5 +76,28 @@ describe('civora-core walking skeleton (O-T1)', () => {
     assert.ok(doc.paths['/health']);
     assert.ok(doc.paths['/v1/meta/locales']);
     assert.equal(doc.paths['/metrics'], undefined);
+  });
+
+  it('a cell without a services directory does not report that its integrity check never ran (S11-15)', async () => {
+    const text = await (await fetch(`${base}/metrics`)).text();
+    assert.match(text, /^# TYPE civora_catalogue_integrity_last_run_timestamp_seconds gauge$/m);
+    assert.doesNotMatch(text, /^civora_catalogue_integrity_last_run_timestamp_seconds/m);
+  });
+
+  it('counts its answers by status code, the server errors from 0; no probe, address or person in the count (S11-14)', async () => {
+    const counts = async () => Object.fromEntries([...(await (await fetch(`${base}/metrics`)).text()).matchAll(/^civora_core_http_requests_total\{(.*)\} (\d+)$/gm)]
+      .map((m) => [m[1]!, Number(m[2])]));
+    const before = await counts();
+    for (const code of ['500', '502', '503', '504']) assert.equal(before[`code="${code}"`], 0, `${code} starts at 0 (S8-1)`);
+    const fault = await fetch(`${base}/v1/test-fault/99123456`);
+    assert.equal(fault.status, 500);
+    assert.ok(!(await fault.text()).includes('synthetic fault'));
+    assert.equal((await fetch(`${base}/v1/does-not-exist`)).status, 404);
+    // Refused before any route: a body that is not JSON.
+    assert.equal((await fetch(`${base}/v1/meta/locales`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' })).status, 400);
+    for (const p of ['/health', '/health/ready', '/metrics']) assert.equal((await fetch(`${base}${p}`)).status, 200);
+    const now = await counts();
+    const rise = Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v - (before[k] ?? 0)]).filter(([, v]) => v !== 0));
+    assert.deepEqual(rise, { 'code="500"': 1, 'code="404"': 1, 'code="400"': 1 });
   });
 });
