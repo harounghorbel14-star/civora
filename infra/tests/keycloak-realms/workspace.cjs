@@ -595,6 +595,14 @@ async function chooseSlot(page, not) {
         && !(await visible(off.x.page, '[data-testid=ws-record]')));
       await citizenOpen(who, `/${lang}/requests/${req.id}`, '[data-testid=request]');
       check(`[${lang}] the citizen sees it decided`, (await attr(page, '[data-testid=request]', 'data-status')) === 'decided');
+      // Phase 11, S11-3: who was given the request, when and why; not who they are. The officer does not see the list.
+      const readRows = await page.locator('[data-testid=request-reads] tbody tr').evaluateAll((rs) => rs.map((r) => `${r.dataset.what}:${r.dataset.purpose}`));
+      const readText = await page.locator('[data-testid=request-reads]').innerText().catch(() => '');
+      check(`[${lang}] the citizen sees that staff opened the request before and after it was assigned${first ? ', and its document' : ''}, in ${lang}, without names`,
+        (await attr(page, '[data-testid=request-reads]', 'data-state')) === 'intact' && readRows.includes('request:queue') && readRows.includes('request:handling')
+        && (!first || readRows.includes('document:handling')) && LANG[lang].script.test(readText) && !/[0-9a-f]{8}|@/.test(readText), readRows.join(' '));
+      check(`[${lang}] the officer's page has no such list`, !(await visible(off.x.page, '[data-testid=request-reads]')));
+      a11y.push(...await audit(page, `citizen ${lang} request with its reads`));
       await citizenOpen(who, `/${lang}/requests`, '[data-testid=requests]');
       check(`[${lang}] the citizen's list shows it`, (await attr(page, `[data-testid="request-${req.reference}"]`, 'data-status')) === 'decided');
       a11y.push(...await audit(page, `citizen ${lang} list`));
@@ -628,6 +636,11 @@ async function chooseSlot(page, not) {
     check('the supervisor signs in and sees it unassigned', supSees,
       `${second.reference} ${sup.x.page.url()} rows=${await sup.x.page.locator('[data-testid^=ws-row-]').count()} ${await notice(sup.x.page)}`);
     if (!supSees) await lib.shot(sup.x.page, 'supervisor-queue');
+    await staffOpen(sup, `/${lang}/workspace/cases/${second.id}`, '[data-testid=ws-case]');
+    await staffOpen(sup, `/${lang}/workspace/cases/${last.request.id}`, '[data-testid=ws-case]');
+    check('the supervisor sees who read a request of their office (S11-3)', (await attr(sup.x.page, '[data-testid=request-reads]', 'data-state')) === 'intact'
+      && await visible(sup.x.page, '[data-testid=request-reads] tr[data-purpose=handling]'));
+    a11y.push(...await audit(sup.x.page, `workspace ${lang} reads`));
     await staffOpen(sup, `/${lang}/workspace/cases/${second.id}`, '[data-testid=ws-case]');
     const options = await sup.x.page.locator('[data-testid=ws-assignee] option').evaluateAll((os) => os.map((o) => ({ value: o.value, role: o.dataset.role })));
     const target = options.find((o) => o.role === 'member');

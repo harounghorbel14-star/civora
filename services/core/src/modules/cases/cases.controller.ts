@@ -135,6 +135,12 @@ export class CasesController extends CasesBase {
     try { return await this.c().get(await this.caller(req, 'any'), id); } catch (e) { rethrow(e); }
   }
 
+  @Get('v1/cases/:id/reads')
+  @ApiOperation({ summary: 'What staff were given of this request, when and why (S11-3): the applicant without names, a supervisor of its office with them' })
+  async reads(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<unknown> {
+    try { return await this.c().reads(await this.caller(req, 'any'), id); } catch (e) { rethrow(e); }
+  }
+
   @Post('v1/cases/:id/transitions')
   @HttpCode(200)
   @ApiOperation({ summary: 'One step of the workflow (P6-A2): checked by the engine and the database, recorded as a hash-chained event with an outbox entry (P6-SEC5, P6-A3)' })

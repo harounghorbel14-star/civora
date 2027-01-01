@@ -11,6 +11,12 @@ import type { Request, Response } from 'express';
 /** The shape of a problem code: lower-case words joined by hyphens. */
 export const PROBLEM_CODE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){0,5}$/;
 
+/**
+ * PostgreSQL's answer to text it cannot hold: a zero byte, or bytes that are not UTF-8. Only a request brings one, in any
+ * address, query or body, so it is the sender's error (400), not ours (found by the dynamic scan, doc phase-11/05).
+ */
+const TEXT_NOT_STORABLE = new Set(['22021', '22P05']);
+
 @Catch()
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger('ProblemDetails');
@@ -18,7 +24,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<Request>();
-    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+    const state = (exception as { code?: unknown } | null)?.code;
+    const status = exception instanceof HttpException ? exception.getStatus()
+      : typeof state === 'string' && TEXT_NOT_STORABLE.has(state) ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
     const requestId = (req.headers['x-request-id'] as string | undefined) ?? undefined;
     // Validation problems (fixed messages written by the code; they never echo the submitted values).
     const body = exception instanceof HttpException ? exception.getResponse() : undefined;
@@ -27,7 +35,12 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     // A fixed problem code chosen by the code (RFC 9457 extension member), e.g. "fee-already-paid"; never request input.
     const rawCode = status < 500 && body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
     const code = typeof rawCode === 'string' && PROBLEM_CODE.test(rawCode) ? rawCode : undefined;
-    if (status >= 500) this.logger.error(`unhandled error requestId=${requestId ?? '-'} type=${(exception as Error)?.name ?? 'unknown'}`);
+    if (status >= 500) {
+      // The route as the code declares it (never the address as sent) and the database's own code say where to look.
+      const route = (req as { route?: { path?: unknown } }).route?.path;
+      this.logger.error(`unhandled error requestId=${requestId ?? '-'} type=${(exception as Error)?.name ?? 'unknown'}`
+        + `${typeof state === 'string' && /^[0-9A-Z]{5}$/.test(state) ? ` sqlstate=${state}` : ''}${typeof route === 'string' ? ` route=${req.method} ${route}` : ''}`);
+    }
     res
       .status(status)
       .type('application/problem+json')

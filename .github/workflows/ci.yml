@@ -98,6 +98,8 @@ jobs:
         run: node services/core/scripts/validate-openapi.mjs services/health-bridge/openapi/health-bridge.openapi.json
       - name: Cryptographic inventory of the health bridge and the web app is complete and has no weak algorithm (ASVS 5.0 V11.1.3)
         run: node scripts/check-crypto-inventory.mjs
+      - name: Register of security findings (Phase 11 doc 02; well formed, the same as the records; lists what is open and due)
+        run: node --test scripts/check-findings.test.mjs && node scripts/check-findings.mjs
       - name: Dependency audit (production dependencies, high and critical)
         run: pnpm audit --prod --audit-level high
 

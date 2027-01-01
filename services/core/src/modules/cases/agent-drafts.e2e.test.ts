@@ -203,6 +203,10 @@ describe('drafts by an AI agent, end to end (P10-WAI, ADR-026)', { skip: !adminU
     for (const v of ['99123456', 'Ben Salah', 'Leïla']) assert.ok(!stored.includes(v), `${v} is still stored`);
     const applicant = JSON.stringify((await call(`/v1/cases/${c.id}`, t.citizen)).body);
     assert.ok(!/draft|agent|assistant/.test(applicant), 'the applicant\'s view says nothing of it');
+    // S11-3: but the applicant can see that the assistant read the document, and that a colleague opened the draft.
+    const reads = (await call(`/v1/cases/${c.id}/reads`, t.citizen)).body.entries.map((e: Record<string, unknown>) => [e.what, e.documentCode, e.purpose, e.reader === null]);
+    assert.ok(reads.some((e: unknown[]) => JSON.stringify(e) === JSON.stringify(['document', 'applicant-id', 'assistant', true])), JSON.stringify(reads));
+    assert.ok(reads.some((e: unknown[]) => JSON.stringify(e) === JSON.stringify(['draft', null, 'colleague', false])), JSON.stringify(reads));
   });
 
   it('who may ask: the officer who has the case, where the switch is on, for a document of that case', async () => {

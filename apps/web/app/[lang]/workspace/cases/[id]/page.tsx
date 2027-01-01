@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { AssistantDrafts } from '@/components/AssistantDrafts';
 import { Notice } from '@/components/Notice';
-import { fileSize, historyLine, intakeLines, localised, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
+import { RequestReads } from '@/components/RequestReads';
+import { fileSize, historyLine, intakeLines, localised, readsOf, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
 import { draftsOf } from '@/lib/drafts';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
@@ -26,9 +27,10 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
   const { notice } = await searchParams;
   const here = `/${lang}/workspace/cases/${id}`;
   const session = await workspaceSession(lang, here);
-  const [r, me, types, offices, p, dr] = await Promise.all([
+  const [r, me, types, offices, p, dr, rd] = await Promise.all([
     core(session, `/v1/cases/${id}`, here), core<{ id?: string }>(session, '/v1/me', here), caseTypes(session, here), officeNames(session, here),
     core(session, `/v1/cases/${id}/payments`, here), core(session, `/v1/workspace/cases/${id}/drafts`, here).catch(() => null),
+    core(session, `/v1/cases/${id}/reads`, here).catch(() => null),
   ]);
   const c = r.status === 200 ? staffCaseOf(r.body) : null;
   if (!c) {
@@ -184,6 +186,9 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
           })}
         </tbody>
       </table>
+
+      {/* S11-3: a supervisor of the office sees who read it; the core refuses the others (403). */}
+      {rd && rd.status !== 403 ? <RequestReads t={t} lang={lang} log={rd.status === 200 ? readsOf(rd.body) : null} documents={c.checklist.items} me={myId} /> : null}
 
       {pay && (pay.fees.length || pay.history.length) ? (
         <div data-testid="ws-payments">

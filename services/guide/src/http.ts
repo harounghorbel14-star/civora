@@ -807,7 +807,11 @@ export function createGuideServer(d: Deps): Server {
         if (e instanceof DraftsRefused) return problem(res, 403, 'Phase 5 drafts are refused in this environment');
         if (e instanceof ContentError) return problem(res, 422, 'the source\'s content was refused');
         if (e instanceof CatalogueUnavailable) return problem(res, 503, 'the directory is not available');
-        log({ level: 'error', msg: 'unhandled', requestId, error: e instanceof Error ? e.name : 'unknown' });
+        // PostgreSQL's answer to text it cannot hold (a zero byte, or not UTF-8): only a request brings one, so it is the
+        // sender's error (found by the dynamic scan, doc phase-11/05).
+        const state = (e as { code?: unknown } | null)?.code;
+        if (state === '22021' || state === '22P05') return problem(res, 400, 'the text holds a character that cannot be stored');
+        log({ level: 'error', msg: 'unhandled', requestId, error: e instanceof Error ? e.name : 'unknown', ...(typeof state === 'string' && /^[0-9A-Z]{5}$/.test(state) ? { sqlstate: state } : {}) });
         return problem(res, 500, 'internal error');
       })
       .finally(() => {

@@ -412,6 +412,78 @@ describe('cases schema (Phase 6, P6-DB1..DB4)', { skip: !adminUrl && 'TEST_DATAB
     assert.equal(await code(refuse(citizen, c.id)), '55000');
   });
 
+  it('the record of reads (S11-3): staff of the office only, the purpose worked out here, append-only, chained, for the applicant and a supervisor', async () => {
+    const citizen: Who = { person: randomUUID() }; // at most 20 open cases each
+    const c = await open(citizen);
+    const elsewhere = await open(citizen);
+    const doc = randomUUID();
+    await as(citizen, (cl) => cl.query("select * from cases.add_document($1, $2, 'applicant-id', $3, 'image/png', 1234, $4, 'ClamAV 1.4.3/27000/synthetic', 'id.png')",
+      [c.id, doc, `cases/${tenantA}/${c.id}/${doc}`, Buffer.alloc(32, 7)]));
+    const read = (who: Who, what = 'request', document: string | null = null, id = c.id) => as(who, (cl) => cl.query('select cases.record_read($1, $2, $3)', [id, what, document]));
+    const reads = (who: Who) => as(who, async (cl) => (await cl.query('select * from cases.reads_of($1, 100)', [c.id])).rows as Record<string, unknown>[]);
+    const intact = (who: Who) => as(who, async (cl) => (await cl.query('select cases.verify_reads($1) as ok', [c.id])).rows[0].ok as boolean);
+
+    assert.deepEqual([await reads(citizen), await intact(citizen)], [[], true], 'nobody has read it yet');
+    await read(officerA);
+    await read(supervisorA2);
+    await assign(officerA, c.id, 1);
+    await read(officerA, 'document', doc);
+    await read(officerA3);
+    await read(officerA, 'draft');
+    // Who cannot be given it cannot record it, so the service stops before giving anything.
+    for (const who of [citizen, other, adminA, officerA2, officerB]) assert.equal(await code(read(who)), '42704', JSON.stringify(who.actors ?? who.admin ?? 'citizen'));
+    assert.equal(await code(read(officerA, 'document', doc, elsewhere.id)), '42704', 'a document of another case');
+    assert.equal(await code(read(officerA, 'document')), '23514', 'a document read names the document');
+    assert.equal(await code(read(officerA, 'everything')), '23514');
+
+    const line = (r: Record<string, unknown>) => [r.reader, r.what, r.document_code, r.purpose];
+    const expected = [[1, 'draft', null, 'handling'], [3, 'request', null, 'colleague'], [1, 'document', 'applicant-id', 'handling'], [2, 'request', null, 'supervision'], [1, 'request', null, 'queue']];
+    const mine = await reads(citizen);
+    assert.deepEqual(mine.map(line), expected);
+    assert.ok(mine.every((r) => r.reader_id === null), 'the applicant sees how many people, not who');
+    const theirs = await reads(supervisorA2);
+    assert.deepEqual(theirs.map(line), expected);
+    assert.deepEqual(theirs.map((r) => r.reader_id), [officerA, officerA3, officerA, supervisorA2, officerA].map((w) => w.person));
+    for (const who of [other, officerA, officerA2, officerB, adminA]) assert.deepEqual([await code(reads(who)), await code(intact(who))], ['42704', '42704']);
+
+    // Nothing but the functions, and no change afterwards.
+    assert.equal(await code(as(supervisorA2, (cl) => cl.query('select * from cases.case_read'))), '42501');
+    assert.equal(await code(as(officerA, (cl) => cl.query("insert into cases.case_read select * from cases.case_read"))), '42501');
+    for (const q of ['update cases.case_read set purpose = purpose', 'delete from cases.case_read', 'truncate cases.case_read']) assert.equal(await code(owner.query(q)), '55000', q);
+    assert.equal(await intact(citizen), true);
+    // Somebody who can switch the trigger off: the chain shows a changed entry and one taken out of the middle.
+    await owner.query('alter table cases.case_read disable trigger case_read_append_only');
+    try {
+      await owner.query("update cases.case_read set purpose = 'handling' where case_id = $1 and seq = 4", [c.id]);
+      assert.deepEqual([await intact(citizen), await intact(supervisorA2)], [false, false]);
+      await owner.query("update cases.case_read set purpose = 'colleague' where case_id = $1 and seq = 4", [c.id]);
+      assert.equal(await intact(citizen), true);
+      await owner.query('delete from cases.case_read where case_id = $1 and seq = 2', [c.id]);
+      assert.equal(await intact(citizen), false);
+    } finally {
+      await owner.query('alter table cases.case_read enable trigger case_read_append_only');
+    }
+  });
+
+  it('reads at the same moment are all recorded, in one intact chain, and do not wait for a step on the case', async () => {
+    const citizen: Who = { person: randomUUID() };
+    const c = await open(citizen);
+    const clients = await Promise.all(Array.from({ length: 6 }, async () => { const x = new Client({ connectionString: appUrl }); await x.connect(); return x; }));
+    try {
+      await owner.query('begin');
+      await owner.query('select 1 from cases.case where id = $1 for update', [c.id]); // a step in progress holds the case
+      await Promise.all(clients.flatMap((x, i) => [as(i % 2 ? officerA : officerA3, async (cl) => {
+        await cl.query("set local lock_timeout = '5s'");
+        for (let k = 0; k < 5; k += 1) await cl.query("select cases.record_read($1, 'request', null)", [c.id]);
+      }, x)]));
+    } finally {
+      await owner.query('rollback');
+      await Promise.all(clients.map((x) => x.end()));
+    }
+    const r = await as(citizen, async (cl) => (await cl.query('select (select count(*)::int from cases.reads_of($1, 100)) as n, cases.verify_reads($1) as ok', [c.id])).rows[0]);
+    assert.deepEqual(r, { n: 30, ok: true });
+  });
+
   it('four-eyes looks past document events to the step that led to the current state', async () => {
     const c = await open(citizen);
     let v = (await assign(supervisorA, c.id, 1)).version;

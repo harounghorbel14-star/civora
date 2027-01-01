@@ -36,6 +36,16 @@ function setup(lines: ScriptLine[] | null, over: { enabled?: boolean; stopped?: 
   });
   return { reader: new DocumentReader(gateway, 'test'), model, logged, gateway };
 }
+/**
+ * A log line without its random values: the request number and the keyed hashes. Four digits of a document turn up in
+ * them by chance, about once in 400 runs. Each must have exactly its form, so a document's value cannot hide there.
+ */
+function withoutRandomValues(line: string): string {
+  const { requestId, inputHash, outputHash, ...rest } = JSON.parse(line) as Record<string, unknown>;
+  assert.match(String(requestId), /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  for (const hash of [inputHash, outputHash]) assert.match(String(hash), /^[0-9a-f]{32}$/);
+  return JSON.stringify(rest);
+}
 const field = (d: DocumentDraft, name: string) => d.fields.find((f) => f.name === name)!;
 
 describe('the values of a document (P10-WAI)', () => {
@@ -93,7 +103,7 @@ describe('the reader (P10-WAI, ADR-026): it proposes, and says what a person mus
     assert.deepEqual(d.model, { sha256: 'a'.repeat(64), templates: ['workspace.classify@1', 'workspace.extract@1'] });
     assert.equal(model.calls.length, 2);
     for (const c of model.calls) assert.match(c.user, /\[\[DOCUMENT\]\]\nCARTE[\s\S]+\n\[\[END DOCUMENT\]\]/);
-    const all = logged.join('\n');
+    const all = logged.map(withoutRandomValues).join('\n');
     assert.match(all, /"agent":"workspace-assistant"/);
     for (const v of ['99123456', '99 123 456', 'Salah', 'Leïla', '1985']) assert.ok(!all.includes(v), `the log holds ${v}`);
   });
