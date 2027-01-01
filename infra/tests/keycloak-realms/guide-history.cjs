@@ -152,7 +152,13 @@ const NOTICE = `الشركة الوطنية لاستغلال وتوزيع الم
 الهاتف: ${PHONE}
 وبعد، نعلمكم أن مطلب الاشتراك في الماء الصالح للشرب الذي تقدمتم به غير مكتمل. يرجى الحضور بمقر الإقليم في أجل أقصاه 30 يوما مصحوبين بنسخة من بطاقة التعريف الوطنية.`;
 
+/**
+ * After a form is sent, Next takes the old page's title away a moment before it adds the new one (about 2 ms, more on a
+ * busy machine), so the audit waits up to 5 s for a title first, as in workspace.cjs. A page that never gets one still
+ * fails: axe then reports document-title.
+ */
 async function axe(page, label) {
+  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
   await page.addScriptTag({ content: AXE });
   const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
   const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`);
