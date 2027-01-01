@@ -1,0 +1,588 @@
+{
+ "description": "Phase 10 work package 12 (P10-WAI, ADR-026): what an AI agent may do, and who asks for and reviews its drafts. Synthetic identifiers.",
+ "offices": {
+  "tunisNord": {
+   "id": "office-tn-nord",
+   "tenant": "inst-a",
+   "jurisdictions": [
+    "J-NORD"
+   ]
+  },
+  "tunisSud": {
+   "id": "office-tn-sud",
+   "tenant": "inst-a",
+   "jurisdictions": [
+    "J-SUD"
+   ]
+  },
+  "otherInst": {
+   "id": "office-b",
+   "tenant": "inst-b",
+   "jurisdictions": [
+    "J-NORD"
+   ]
+  }
+ },
+ "agents": {
+  "agent:workspace-assistant": {
+   "id": "agent:workspace-assistant@inst-a",
+   "name": "workspace-assistant",
+   "tenant": "inst-a"
+  },
+  "agent:other": {
+   "id": "agent:other@inst-a",
+   "name": "other",
+   "tenant": "inst-a"
+  },
+  "agent:foreign": {
+   "id": "agent:workspace-assistant@inst-b",
+   "name": "workspace-assistant",
+   "tenant": "inst-b"
+  }
+ },
+ "staff": {
+  "asker": {
+   "id": "s-asker",
+   "tenant": "inst-a",
+   "memberOf": [
+    "office-tn-nord"
+   ],
+   "supervises": [],
+   "actors": [
+    "officer"
+   ]
+  },
+  "colleague": {
+   "id": "s-colleague",
+   "tenant": "inst-a",
+   "memberOf": [
+    "office-tn-nord"
+   ],
+   "supervises": [],
+   "actors": [
+    "officer"
+   ]
+  },
+  "moved": {
+   "id": "s-asker",
+   "tenant": "inst-a",
+   "memberOf": [
+    "office-tn-sud"
+   ],
+   "supervises": [],
+   "actors": [
+    "officer"
+   ]
+  },
+  "noRole": {
+   "id": "s-asker",
+   "tenant": "inst-a",
+   "memberOf": [
+    "office-tn-nord"
+   ],
+   "supervises": [],
+   "actors": []
+  },
+  "supervisor": {
+   "id": "s-sup",
+   "tenant": "inst-a",
+   "memberOf": [
+    "office-tn-nord"
+   ],
+   "supervises": [
+    "office-tn-nord"
+   ],
+   "actors": [
+    "supervisor"
+   ]
+  },
+  "otherInst": {
+   "id": "s-other",
+   "tenant": "inst-b",
+   "memberOf": [
+    "office-b"
+   ],
+   "supervises": [
+    "office-b"
+   ],
+   "actors": [
+    "officer",
+    "supervisor"
+   ]
+  }
+ },
+ "requests": {
+  "open": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-asker",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-nord"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": true
+  },
+  "closed": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-asker",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-nord"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": false,
+   "enabled": true
+  },
+  "switchOff": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-asker",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-nord"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": false
+  },
+  "reassigned": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-colleague",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-nord"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": true
+  },
+  "unassigned": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": null,
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-nord"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": true
+  },
+  "askerMoved": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-tn-nord",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-asker",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-tn-sud"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": true
+  },
+  "foreignOffice": {
+   "id": "draft-1",
+   "caseId": "case-1",
+   "tenant": "inst-a",
+   "office": "office-b",
+   "jurisdiction": "J-NORD",
+   "assignee": "s-asker",
+   "agent": {
+    "id": "agent:workspace-assistant@inst-a",
+    "name": "workspace-assistant",
+    "tenant": "inst-a"
+   },
+   "requestedBy": {
+    "id": "s-asker",
+    "tenant": "inst-a",
+    "memberOf": [
+     "office-b"
+    ],
+    "supervises": [],
+    "actors": [
+     "officer"
+    ]
+   },
+   "open": true,
+   "enabled": true
+  }
+ },
+ "decisions": [
+  {
+   "id": "A01",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "open",
+   "expect": "allow",
+   "why": "the agent asked, on an open request"
+  },
+  {
+   "id": "A02",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "closed",
+   "expect": "deny",
+   "why": "the request is closed"
+  },
+  {
+   "id": "A03",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "switchOff",
+   "expect": "deny",
+   "why": "the kill switch"
+  },
+  {
+   "id": "A04",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "reassigned",
+   "expect": "deny",
+   "why": "the case is now a colleague's"
+  },
+  {
+   "id": "A05",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "unassigned",
+   "expect": "deny",
+   "why": "nobody has the case"
+  },
+  {
+   "id": "A06",
+   "by": "agent:workspace-assistant",
+   "action": "draft:read-document",
+   "request": "askerMoved",
+   "expect": "deny",
+   "why": "who asked left the office"
+  },
+  {
+   "id": "A07",
+   "by": "agent:other",
+   "action": "draft:read-document",
+   "request": "open",
+   "expect": "deny",
+   "why": "another agent of the institution"
+  },
+  {
+   "id": "A08",
+   "by": "agent:foreign",
+   "action": "draft:read-document",
+   "request": "open",
+   "expect": "deny",
+   "why": "the same agent of another institution"
+  },
+  {
+   "id": "A09",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "open",
+   "expect": "allow",
+   "why": "the agent asked, on an open request"
+  },
+  {
+   "id": "A10",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "closed",
+   "expect": "deny",
+   "why": "the request is closed"
+  },
+  {
+   "id": "A11",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "switchOff",
+   "expect": "deny",
+   "why": "the kill switch"
+  },
+  {
+   "id": "A12",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "reassigned",
+   "expect": "deny",
+   "why": "the case is now a colleague's"
+  },
+  {
+   "id": "A13",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "unassigned",
+   "expect": "deny",
+   "why": "nobody has the case"
+  },
+  {
+   "id": "A14",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "askerMoved",
+   "expect": "deny",
+   "why": "who asked left the office"
+  },
+  {
+   "id": "A15",
+   "by": "agent:other",
+   "action": "draft:propose",
+   "request": "open",
+   "expect": "deny",
+   "why": "another agent of the institution"
+  },
+  {
+   "id": "A16",
+   "by": "agent:foreign",
+   "action": "draft:propose",
+   "request": "open",
+   "expect": "deny",
+   "why": "the same agent of another institution"
+  },
+  {
+   "id": "A17",
+   "by": "agent:workspace-assistant",
+   "action": "draft:propose",
+   "request": "foreignOffice",
+   "expect": "deny",
+   "why": "an office of another institution"
+  },
+  {
+   "id": "A18",
+   "by": "agent:workspace-assistant",
+   "action": "servicecase:view",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A19",
+   "by": "agent:workspace-assistant",
+   "action": "servicecase:act",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A20",
+   "by": "agent:workspace-assistant",
+   "action": "servicecase:validate",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A21",
+   "by": "agent:workspace-assistant",
+   "action": "servicecase:claim",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A22",
+   "by": "agent:workspace-assistant",
+   "action": "servicecase:assign",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A23",
+   "by": "agent:workspace-assistant",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A24",
+   "by": "agent:workspace-assistant",
+   "action": "draft:review",
+   "request": "open",
+   "expect": "deny",
+   "why": "an agent never decides, reads a case file, asks or reviews"
+  },
+  {
+   "id": "A25",
+   "by": "asker",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "allow",
+   "why": "the officer who has the case"
+  },
+  {
+   "id": "A26",
+   "by": "colleague",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "not assigned"
+  },
+  {
+   "id": "A27",
+   "by": "supervisor",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "not an officer"
+  },
+  {
+   "id": "A28",
+   "by": "noRole",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "no case role"
+  },
+  {
+   "id": "A29",
+   "by": "moved",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "left the office"
+  },
+  {
+   "id": "A30",
+   "by": "otherInst",
+   "action": "draft:request",
+   "request": "open",
+   "expect": "deny",
+   "why": "another institution"
+  },
+  {
+   "id": "A31",
+   "by": "asker",
+   "action": "draft:review",
+   "request": "open",
+   "expect": "allow",
+   "why": "the officer who has the case"
+  },
+  {
+   "id": "A32",
+   "by": "colleague",
+   "action": "draft:review",
+   "request": "open",
+   "expect": "deny",
+   "why": "not assigned"
+  },
+  {
+   "id": "A33",
+   "by": "colleague",
+   "action": "draft:review",
+   "request": "reassigned",
+   "expect": "allow",
+   "why": "the case is theirs now"
+  },
+  {
+   "id": "A34",
+   "by": "asker",
+   "action": "draft:review",
+   "request": "reassigned",
+   "expect": "deny",
+   "why": "the case is no longer theirs"
+  },
+  {
+   "id": "A35",
+   "by": "supervisor",
+   "action": "draft:review",
+   "request": "open",
+   "expect": "deny",
+   "why": "not assigned"
+  },
+  {
+   "id": "A36",
+   "by": "otherInst",
+   "action": "draft:review",
+   "request": "open",
+   "expect": "deny",
+   "why": "another institution"
+  }
+ ]
+}

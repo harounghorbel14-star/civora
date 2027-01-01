@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, type PaymentAction, PolicyEngine, type ReconciliationAction, type ServiceCaseAction } from './index';
+import { type AppointmentAction, type EntityJson, type FiguresAction, HealthPolicyEngine, type HealthReadAction, MANDATE_ACTIONS, type MandateFacts, type OfficeFacts, type PaymentAction, PolicyEngine, type ReconciliationAction, type DraftAction, type ServiceCaseAction } from './index';
 
 const dir = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(dir, p), 'utf8');
@@ -52,7 +52,44 @@ function workspaceCases(e: PolicyEngine) {
   });
 }
 
+/** Phase 10 work package 12 (ADR-026): agents, and the officers who ask for and review their drafts. */
+function agentCases(e: PolicyEngine) {
+  const t = json('cases/agents.json');
+  const offices = Object.values(t.offices) as OfficeFacts[];
+  return (t.decisions as { id: string; by: string; action: DraftAction; request: string; expect: string; why: string }[]).map((x) => {
+    const d = e.draftDecision({ action: x.action, by: x.by.startsWith('agent:') ? { agent: t.agents[x.by] } : { staff: t.staff[x.by] }, request: t.requests[x.request], offices });
+    return { id: x.id, action: x.action, by: x.by, expect: x.expect, got: d.allowed ? 'allow' : 'deny', why: x.why, d };
+  });
+}
+
 describe('Cedar policies (ADR-006)', () => {
+  it('AI agents (ADR-026, P10-WAI): every decision as expected, without evaluation errors; an agent never decides, asks or reviews', () => {
+    const rows = agentCases(engine);
+    assert.equal(rows.length, 36);
+    for (const r of rows) {
+      assert.equal(r.got, r.expect, `${r.id} (${r.why}): ${JSON.stringify(r.d)}`);
+      assert.deepEqual(r.d.errors, [], r.id);
+    }
+  });
+
+  it('AI agents, negative controls: each rule weakened flips a case; the forbids hold against a mistaken broad permit', () => {
+    const files = ['platform.cedar', 'mandates.cedar', 'workspace.cedar', 'education.cedar', 'agents.cedar'].map((f) => read(`policies/${f}`)).join('\n');
+    const without = (id: string) => (s: string) => { const out = s.replace(new RegExp(`@id\\("${id}"\\)[\\s\\S]*?;\\n`), ''); assert.notEqual(out, s, id); return out; };
+    const drop = (text: string) => (s: string) => { assert.ok(s.includes(text), text); return s.replace(text, ''); };
+    const mistake = '\npermit (principal is Agent, action, resource);';
+    const flipped = (s: string) => agentCases(PolicyEngine.load(undefined, { policies: s })).filter((r) => r.got !== r.expect).map((r) => `${r.by} ${r.action} ${r.why}`);
+    for (const [change, expected] of [
+      [drop(' && context.open'), /request is closed/], [drop('resource.agent == principal &&'), /another agent/], [drop('resource has assignee && resource.assignee == resource.requestedBy &&'), /colleague's/],
+      [drop('&&\n  resource.requestedBy.memberOf.contains(resource.office)'), /left the office/], [without('FAG3-agent-tenant-and-switch'), /kill switch/],
+    ] as const) assert.match(flipped(change(files)).join('\n'), expected);
+    // With a mistaken permit for everything, an agent still cannot touch a case, ask, review, cross an institution or
+    // work with the switch off; without the forbid, it can.
+    const held = flipped(files + mistake).join('\n');
+    assert.doesNotMatch(held, /servicecase:|draft:request|draft:review|kill switch|another institution/);
+    assert.match(flipped(without('FAG1-agents-never-decide')(files) + mistake).join('\n'), /servicecase:act/);
+    assert.match(flipped(without('FAG2-agents-never-review')(files) + mistake).join('\n'), /draft:review/);
+  });
+
   it('Workspace rules (P6-SEC2, P6-SEC3): 24 decisions on offices, jurisdictions and assignment, without evaluation errors', () => {
     const rows = workspaceCases(engine);
     assert.equal(rows.length, 24);
