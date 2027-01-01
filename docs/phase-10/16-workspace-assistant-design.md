@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Date | 1 January 2027 |
-| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in four parts. **Part a: the reader** (§1–§6). **Part b: the agent's identity, its policies and its access through the core's API** (§8). **Part c: the worker in guide-ai that joins them, and the agent's account in Keycloak** (§9). Part d: the officer's review screen and the whole journey |
+| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in four parts. **Part a: the reader** (§1–§6). **Part b: the agent's identity, its policies and its access through the core's API** (§8). **Part c: the worker in guide-ai that joins them, and the agent's account in Keycloak** (§9). **Part d: the officer's review screen and the whole journey** (§10) |
 | Specification items | P10-WAI (P1-D14, decided by P10-DEC3); ADR-026; Phase 2 doc 12 §12.4 and §12.5 |
-| Status | Parts a, b and c built and tested. Part d (the officer's screen) is next: until then a draft can be asked for through the API only. The assistant's switch is off in the pack, and its worker runs in dev and test only, where an operator gives it an account. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
+| Status | All four parts are built and tested on synthetic documents, and not for real ones (Q10-7). The assistant's switch is off in the pack, and its worker runs in dev and test only, where an operator gives it an account. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
 
 ## 1. What the reader does
 
@@ -127,7 +127,7 @@ Weakest fields in recall: the certificate's number (10 of 14), the member number
 
 - Q10-7: which documents and institutions come first, and who reviews the sets.
 - Q10-10: OCR, without which photos and scans cannot be read.
-- Part c: the worker and the agent's account (§9). Part d: the officer's screen.
+- Part c: the worker and the agent's account (§9). Part d: the officer's screen (§10).
 - What an institution does with an accepted value (today: nothing; the officer has read and checked it), with Q10-7.
 
 ## 8. Part b: the agent in the core
@@ -221,8 +221,39 @@ The chart does not set them, and its network policy does not let guide-ai reach 
 
 ### 9.5 Limits
 
-- **Text a person cannot see is read like any other.** A PDF can hold text that is white, tiny or behind a picture. An applicant could hide a value there, and it could be marked `agreed`. The officer must compare each value with the document itself; the screen (part d) must say so.
+- **Text a person cannot see is read like any other.** A PDF can hold text that is white, tiny or behind a picture. An applicant could hide a value there, and it could be marked `agreed`. The officer must compare each value with the document itself; the screen says so beside every reading (§10).
 - Values typed into a PDF's form fields, and text that is not written straight across the page, are not read.
 - The reader was measured on plain text (§4), not on PDFs. The fixtures are three synthetic PDFs printed by Chromium; other programs' PDFs may be laid out in ways not seen here.
 - The token is a bearer token: whoever takes it from guide-ai's memory can use it for 5 minutes, for open requests of one institution.
 - The process is a limit on damage, not a proof: a fault in Node's permission model would be one in this barrier.
+
+## 10. Part d: the officer's screen
+
+On the page of a request, under its documents (`components/AssistantDrafts.tsx`, `lib/drafts.ts`), in Arabic, French and English. It works without scripts.
+
+### 10.1 What the officer sees
+
+- **Who it is:** the assistant is called a program, never a colleague, here and in the history. The page says that it decides nothing and can be wrong.
+- **Asking:** a button beside each PDF, for the officer who handles the request only. A photo has no button, and the page says why.
+- **Reading:** each detail, the value read, and what to look at in words (two values, one method only, not found). If the document seems to give orders to the assistant, a warning comes first.
+- **Comparing:** above every reading, the page asks the officer to open the document and compare, because a file can hold text hidden from view (§9.5).
+
+### 10.2 What the officer does
+
+- **Nothing is ticked beforehand**, even for a value two methods agreed on. Each detail needs a verdict: right, wrong or missing (the officer read it themselves), or not used. A check that leaves one out is refused by the server too.
+- A detail that was not found cannot be "right".
+- One button sets the whole reading aside.
+- **No value is copied into the request.** The officer uses the reading to check what the applicant wrote. The core has no route by which a reading changes a request.
+
+An institution without the assistant sees none of this. If the readings cannot be fetched, the page says so and the rest of it works.
+
+### 10.3 The journey
+
+`infra/tests/keycloak-realms/assistant.cjs` (`PARTS=assistant`, every night and on pull requests that touch it): a citizen's PDF, the officer's request, guide-ai's own worker with its own account, and the officer's check, in the three languages. Afterwards the values are in none of the full database dumps (the core's and guide-ai's) and in no log.
+
+### 10.4 Limits
+
+- The journey runs without a model, so every detail is "to check". Readings on which both methods agree are covered by the unit tests and by the evaluation (§4), not by the journey.
+- The officer reloads the page to see whether a reading is ready.
+- Whether officers really compare, or click through, has to be observed with officers in the pilot. The history keeps each verdict, which makes it measurable.
+- The Arabic and French wording is the developer's: PROPOSED, for review by the institutions.
