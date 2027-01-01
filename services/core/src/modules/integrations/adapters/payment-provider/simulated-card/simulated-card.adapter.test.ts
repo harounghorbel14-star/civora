@@ -85,11 +85,14 @@ describe('PaymentProvider contract: SIMULATED card gateway (register F-01, class
     h.timeoutNextCreateAfterRecord();
     await assert.rejects(h.provider.createPayment(o));
     const created = await h.provider.createPayment(o);
-    await h.provider.paymentStatus(o.intentId, randomUUID());
-    await h.provider.cancelPayment(o.intentId, randomUUID());
+    const [statusCall, cancelCall] = [randomUUID(), randomUUID()];
+    await h.provider.paymentStatus(o.intentId, statusCall);
+    await h.provider.cancelPayment(o.intentId, cancelCall);
     assert.deepEqual(log.map((c) => `${c.operation}:${c.outcome}`),
       ['createPayment:unavailable', 'createPayment:ok', 'paymentStatus:ok', 'cancelPayment:ok']);
-    const text = JSON.stringify(log);
+    // The correlation ids are exactly the caller's. They are random, so they can hold "2500" by chance: read the rest.
+    assert.deepEqual(log.map((c) => c.correlationId), [o.correlationId, o.correlationId, statusCall, cancelCall]);
+    const text = JSON.stringify(log.map(({ correlationId: _, ...rest }) => rest));
     for (const secretish of [created.providerRef, o.intentId, '2500']) assert.ok(!text.includes(secretish), `the log holds no ${secretish}`);
     assert.ok(log.every((c) => c.mode === 'simulated' && /SIMULATED/.test(c.legalBasisRef)));
   });
