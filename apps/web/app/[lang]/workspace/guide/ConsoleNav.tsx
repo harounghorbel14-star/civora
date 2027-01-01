@@ -1,10 +1,15 @@
 import type { Translator } from '@civora/i18n';
 import { guideLoginUrl, type GuideMe } from '@/lib/guide-admin';
 
-/** The console's sections and the officer's Guide roles (Phase 10 work package 8b). */
-export function ConsoleNav({ t, lang, here, me }: { t: Translator; lang: string; here: 'corpus' | 'runs' | 'feedback'; me: GuideMe | null }) {
+/** The console's sections and the officer's Guide roles (Phase 10 work package 8b; hand-offs, 11a). */
+export function ConsoleNav({ t, lang, here, me }: { t: Translator; lang: string; here: 'corpus' | 'runs' | 'feedback' | 'handoffs'; me: GuideMe | null }) {
   const base = `/${lang}/workspace/guide`;
-  const links: [typeof here, string, string][] = [['corpus', base, 'gc.nav.corpus'], ['runs', `${base}/runs`, 'gc.nav.runs'], ['feedback', `${base}/feedback`, 'gc.nav.feedback']];
+  // The sections the officer's Guide roles open (all of them while guide-ai has not named the roles): an agent has the
+  // hand-offs only; an editor or an evaluator has the rest.
+  const review = !me || me.roles.some((r) => r !== 'guide-agent');
+  const agent = !me || me.roles.includes('guide-agent');
+  const links = ([['corpus', base, 'gc.nav.corpus', review], ['runs', `${base}/runs`, 'gc.nav.runs', review], ['feedback', `${base}/feedback`, 'gc.nav.feedback', review],
+    ['handoffs', `${base}/handoffs`, 'gc.nav.handoffs', agent]] as [typeof here, string, string, boolean][]).filter((l) => l[3]);
   return (
     <>
       <nav aria-label={t.t('gc.sections')}>

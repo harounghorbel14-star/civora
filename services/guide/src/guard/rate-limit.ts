@@ -14,6 +14,8 @@ export const PUBLIC_LIMITS = {
   historyPerPersonPer10Minutes: 60,
   /** Work package 10b: notices explained per client (PROPOSED, P10-PV10): each is a longer retrieval and model call. */
   noticesPerClientPer10Minutes: 10,
+  /** Work package 11a: the hand-off routes per client, all three together (PROPOSED, P10-PV20). */
+  handoffsPerClientPer10Minutes: 20,
 } as const;
 
 export class Limiter {

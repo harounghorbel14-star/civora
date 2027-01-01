@@ -318,6 +318,72 @@ async function main() {
       await context.close();
     }
 
+    // 4c. Talk to a person (11a, P10-D11): the request from the Guide's page, in each language; the agent's answer comes
+    // back on the same page. The agent's side is the Workspace console's, tested with Keycloak (keycloak-realms
+    // guide-history.cjs); here the store is given the answer as the console would leave it.
+    {
+      const answerAs = async (lang, text) => {
+        const c = new Client({ connectionString: dbUrl(store) });
+        await c.connect();
+        try {
+          const r = await c.query(`update guide_store.handoff set state = 'claimed', claimed_by = 'staff:journey-agent', claimed_at = now() - interval '1 minute'
+                                    where state = 'waiting' and ui_language = $1 returning id`, [lang]);
+          await c.query(`update guide_store.handoff set state = 'answered', answer = $2, answered_by = 'staff:journey-agent', answered_at = now() where id = $1`, [r.rows[0]?.id, text]);
+          return r.rowCount;
+        } finally { await c.end(); }
+      };
+      const ANSWERS = { ar: 'يمكنك تقديم المطلب إلى كتابة المحكمة الابتدائية التابعة لمقر سكناك.', fr: 'Déposez la demande au greffe du tribunal de première instance de votre domicile.',
+        en: 'File the request at the registry of the court of first instance where you live.' };
+      for (const lang of ['ar', 'fr', 'en']) {
+        const context = await browser.newContext({ locale: lang === 'ar' ? 'ar-TN' : lang === 'fr' ? 'fr-TN' : 'en' });
+        const page = await context.newPage();
+        page.on('request', (r) => { if (new URL(r.url()).port === String(GUIDE_PORT)) guideCalls.push(r.url()); });
+        await page.goto(`${WEB_URL}/${lang}/guide/handoff`);
+        check(`${lang}: with no conversation yet, the hand-off page asks to ask the Guide first`, await page.locator('[data-testid=ho-none]').count() === 1
+          && await page.locator('[data-testid=ho-form]').count() === 0);
+        await page.goto(`${WEB_URL}/${lang}/guide`);
+        await ask(page, PAGES[lang].docs);
+        await page.click('[data-testid=guide-handoff-link]');
+        await page.waitForSelector('[data-testid=ho-page]');
+        check(`${lang}: the Guide page links to "talk to a person", in its language, with what the agent sees`, new URL(page.url()).pathname === `/${lang}/guide/handoff`
+          && await page.evaluate(() => document.documentElement.dir) === PAGES[lang].dir && (await page.textContent('[data-testid=ho-privacy]'))?.length > 60
+          && await page.locator('[data-testid=ho-form] [data-testid=ho-consent][required]').count() === 1);
+        a11y.push(...await axe(page, `${lang} hand-off form`));
+        await page.fill('[data-testid=ho-note]', `Ma CIN est ${SYNTHETIC_CIN}, merci.`);
+        await page.check('[data-testid=ho-consent]');
+        await Promise.all([page.waitForURL(/notice=handoffRequested/, { timeout: 15_000 }).catch(() => undefined), page.click('[data-testid=ho-submit]')]);
+        check(`${lang}: the request is sent and waits for an agent; the page says to come back`, await page.locator('[data-testid=ho-status][data-state=waiting]').count() === 1
+          && await page.locator('[data-notice=handoffRequested]').count() === 1 && await page.locator('[data-testid=ho-come-back]').count() === 1);
+        a11y.push(...await axe(page, `${lang} hand-off waiting`));
+        check(`${lang}: an agent answers (the store, as the console leaves it)`, await answerAs(lang, ANSWERS[lang]) === 1);
+        await page.goto(`${WEB_URL}/${lang}/guide/handoff`);
+        check(`${lang}: the agent's answer is on the page, said to be information and not a decision`, (await page.textContent('[data-testid=ho-answer-text]')) === ANSWERS[lang]
+          && await page.locator('[data-testid=ho-answer-note]').count() === 1 && await page.locator('[data-testid=ho-withdraw]').count() === 0);
+        a11y.push(...await axe(page, `${lang} hand-off answered`));
+        await context.close();
+      }
+      const c = new Client({ connectionString: dbUrl(store) });
+      await c.connect();
+      const notes = await (async () => { try { return (await c.query('select note from guide_store.handoff')).rows.map((r) => r.note); } finally { await c.end(); } })();
+      check('guide-ai stored each note without the identity number', notes.length === 3 && notes.every((n) => n && !n.includes(SYNTHETIC_CIN)), JSON.stringify(notes));
+      // Without scripts: ask, ask for a person, withdraw.
+      const context = await browser.newContext({ javaScriptEnabled: false, locale: 'fr-TN' });
+      const page = await context.newPage();
+      await page.goto(`${WEB_URL}/fr/guide`);
+      await page.fill('[data-testid=guide-question]', PAGES.fr.docs);
+      await Promise.all([page.waitForLoadState('load'), page.click('[data-testid=guide-submit]')]);
+      await page.waitForSelector('[data-testid=guide-exchange]', { timeout: 90_000 }).catch(() => undefined);
+      await page.goto(`${WEB_URL}/fr/guide/handoff`);
+      await page.check('[data-testid=ho-consent]');
+      await Promise.all([page.waitForLoadState('load'), page.click('[data-testid=ho-submit]')]);
+      check('fr, without scripts: the request is sent from the form and waits', await page.locator('[data-testid=ho-status][data-state=waiting]').count() === 1);
+      a11y.push(...await axeHtml(browser, `${WEB_URL}/fr/guide/handoff`, await page.content(), 'fr no-script hand-off'));
+      await Promise.all([page.waitForLoadState('load'), page.click('[data-testid=ho-withdraw]')]);
+      check('fr, without scripts: the person withdraws it, and the page offers a new conversation', await page.locator('[data-testid=ho-status][data-state=withdrawn]').count() === 1
+        && await page.locator('[data-notice=handoffWithdrawn]').count() === 1 && await page.locator('[data-testid=ho-new]').count() === 1);
+      await context.close();
+    }
+
     // 5. Without scripts: the form posts, and the page shows the answer and takes feedback.
     {
       const context = await browser.newContext({ javaScriptEnabled: false, locale: 'ar-TN' });

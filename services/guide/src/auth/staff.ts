@@ -7,7 +7,7 @@ import { createLocalJWKSet, createRemoteJWKSet, decodeJwt, jwtVerify, type JSONW
  * the guide shares no code or credentials with them (ADR-001).
  */
 export const AUDIENCE = 'civora-guide';
-export const ROLES = { editor: 'guide-editor', evaluator: 'guide-evaluator' } as const;
+export const ROLES = { editor: 'guide-editor', evaluator: 'guide-evaluator', agent: 'guide-agent' } as const;
 
 export interface Staff {
   subject: string;

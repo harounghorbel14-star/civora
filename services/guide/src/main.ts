@@ -19,6 +19,7 @@ import { createGuideServer } from './http';
 import { Retriever } from './retrieval/retriever';
 import { AgentStops } from './store/agent-stops';
 import { GuideStore } from './store/guide-store';
+import { Handoffs } from './store/handoffs';
 import { createMetricsServer, Metrics } from './metrics';
 import { CitizenVerifier } from './auth/citizen';
 
@@ -68,12 +69,14 @@ async function main(): Promise<void> {
   const guide = new Guide(guideOptions);
   // 10b (P10-D9): pasted notices, redacted in the cell; nothing of them is stored unless a signed-in person keeps one.
   const notices = new NoticeExplainer(guideOptions, guide);
+  // 11a (P10-D11): hand-offs to a person of the operator's call centre (Keycloak role guide-agent).
+  const handoffs = new Handoffs(storePool);
   // The sets are read when a run starts, so a run always records the files it used.
   const evals = new EvalRunner({ pool, guide, gateway, environment: cfg.environment, sets: () => loadSets() });
   // Abuse monitoring (P10-SEC4): counters on a port of their own, read by Prometheus only (the chart's network policy).
   const metrics = new Metrics();
   const metricsServer = createMetricsServer(metrics);
-  const server = createGuideServer({ metrics, notices,
+  const server = createGuideServer({ metrics, notices, handoffs,
     store, pipeline, operatorTenant: cfg.operatorTenant, retriever, gateway, guideStore, stops, trustProxy: cfg.trustProxy, guide, evals,
     verifier: new StaffVerifier(cfg.staffIssuer, cfg.staffJwksUrl, cfg.localJwksFile),
     publicUrls: cfg.publicUrls, dpopRequiredClients: cfg.dpopRequiredClients,
@@ -87,9 +90,11 @@ async function main(): Promise<void> {
     },
   });
   // Retention (P10-PV3): expired conversations, answers and feedback go, leaving daily counts. Hourly; safe on replicas.
-  const purge = () => void Promise.all([guideStore.purge(), stops.purge()])
-    .then(([n, stopEvents]) => {
-      if (n.messages || n.conversations || n.feedback || stopEvents) process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide store purged', ...n, stop_events: stopEvents })}\n`);
+  const purge = () => void Promise.all([guideStore.purge(), stops.purge(), handoffs.purgeEvents()])
+    .then(([n, stopEvents, handoffEvents]) => {
+      if (n.messages || n.conversations || n.feedback || stopEvents || handoffEvents) {
+        process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'guide store purged', ...n, stop_events: stopEvents, handoff_events: handoffEvents })}\n`);
+      }
     })
     .catch(() => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'guide store purge failed' })}\n`));
   stops.watch();

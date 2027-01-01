@@ -24,6 +24,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['services/search', 'services.search.title'],
   // Phase 10 work package 10b: a notice explained (docs/phase-10/14), before the Guide (docs/phase-10/08).
   ['guide/notice', 'gn.title'],
+  ['guide/handoff', 'ho.title'],
   // Phase 10 work package 8: the Guide (docs/phase-10/08).
   ['guide', 'guide.title'],
   ['services/report', 'services.report.title'],
@@ -45,6 +46,7 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/reconciliation', 'recon.title'],
   ['workspace/payment-alerts', 'payAlerts.title'],
   // Phase 10 work package 8b: the Guide console (docs/phase-10/09).
+  ['workspace/guide/handoffs', 'gc.ho.title'],
   ['workspace/guide/runs', 'gc.runs.title'],
   ['workspace/guide/feedback', 'gc.fb.title'],
   ['workspace/guide', 'gc.title'],

@@ -186,6 +186,8 @@ The secret is shown once, when the conversation is created. Only its SHA-256 is 
 | `POST /v1/guide/feedback` | `{conversation_id, message_id, rating, reason?, comment?}`; the conversation's token | 201 `{feedback_id}`; 409 if the answer already has feedback |
 | `POST /v1/guide/notices:explain` | `{text, keep?}`, 1 to 6,000 characters; with `keep`, a signed-in person's Guide token and its proof | 200, the explanation of a pasted notice, redacted in the cell; nothing stored unless kept ([14](14-notice-explanation-design.md) §7) |
 
+10b (work package 11, part a): a person may ask for a person in a conversation that has a question, with `POST /v1/guide/conversations/{id}/handoff` `{ui_language, note?}`, read it with `GET` on the same path, and withdraw it with `POST …/handoff:withdraw` `{}`, each with the conversation's token. A call-centre agent answers it in the Workspace through `/v1/admin/handoffs` ([15](15-handoff-design.md) §6).
+
 10b (work package 10, part a): a signed-in person who has turned their history on starts a conversation with their own Guide token instead, and the answer adds `in_history`. Their history has routes of its own under `/v1/guide/me`, each needing that token and a proof ([13](13-opt-in-history-design.md) §5). Without a token, nothing here changes.
 
 The routes are anonymous: no account, and no personal data is asked for. Errors are problem documents:
@@ -207,6 +209,7 @@ The routes are anonymous: no account, and no personal data is asked for. Errors 
 | Messages per conversation | 15 in 10 minutes; 50 in all |
 | Feedback per client | 30 in 10 minutes |
 | Notices explained per client (10b, [14](14-notice-explanation-design.md) §7) | 10 in 10 minutes |
+| Hand-off requests, readings and withdrawals per client (10b, [15](15-handoff-design.md) §6; P10-PV20) | 20 in 10 minutes |
 
 These limits sit in addition to the gateway's limits per tenant ([04](04-model-gateway-design.md) §5).
 
@@ -236,11 +239,12 @@ Since finding S10-2 ([12](12-security-self-review-and-10a-checklist.md)), the sa
 | Counter | Labels |
 |---|---|
 | `civora_guide_http_requests_total` | `route` (the route's name, or `unknown`), `code` |
-| `civora_guide_rate_limited_total` | `limit`: `conversations`, `messages`, `per-conversation`, `feedback` |
+| `civora_guide_rate_limited_total` | `limit`: `conversations`, `messages`, `per-conversation`, `feedback`, `history`, `notices`, `handoffs` |
 | `civora_guide_answers_total` | `result`: `answered`, or the refusal |
 | `civora_guide_injection_suspected_total` | none |
 | `civora_guide_redactions_total` | `kind`: the redactor's kinds, or `other` |
 | `civora_guide_gateway_refusals_total` | `reason`: the gateway's refusals |
+| `civora_guide_handoffs_total` | `action`: `requested`, `claimed`, `released`, `answered`, `withdrawn` (10b, [15](15-handoff-design.md) §5) |
 
 Every label comes from a fixed list in `src/metrics.ts`; anything else is counted as `unknown` or `other`. So no text, id, address or token can become a label, and the number of series is fixed. Every counter starts at 0, so the first rise after a start is seen (Phase 8 finding S8-1). The alerts are the group `civora-guide` in `infra/k8s/monitoring/civora-infrastructure-alerts.yaml`, with PROPOSED thresholds (P10-PV16):
 

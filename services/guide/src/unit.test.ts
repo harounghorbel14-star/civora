@@ -236,6 +236,11 @@ describe('abuse monitoring: names and labels from fixed lists only (P10-SEC4, S1
       ['GET', '/v1/guide/me', 'me'], ['POST', '/v1/guide/me/history:on', 'history-on'], ['POST', '/v1/guide/me/history:off', 'history-off'],
       ['GET', '/v1/guide/me/conversations', 'history-list'], ['GET', `/v1/guide/me/conversations/${U}`, 'history-read'],
       ['DELETE', `/v1/guide/me/conversations/${U}`, 'history-delete'], ['POST', '/v1/guide/me/history:maybe', 'unknown'],
+      ['POST', `/v1/guide/conversations/${U}/handoff`, 'handoff-request'], ['GET', `/v1/guide/conversations/${U}/handoff`, 'handoff-read'],
+      ['POST', `/v1/guide/conversations/${U}/handoff:withdraw`, 'handoff-withdraw'], ['GET', '/v1/admin/handoffs', 'handoff-queue'],
+      ['GET', `/v1/admin/handoffs/${U}`, 'handoff-open'], ['POST', `/v1/admin/handoffs/${U}:claim`, 'handoff-claim'],
+      ['POST', `/v1/admin/handoffs/${U}:release`, 'handoff-release'], ['POST', `/v1/admin/handoffs/${U}:answer`, 'handoff-answer'],
+      ['POST', `/v1/admin/handoffs/${U}:reopen`, 'unknown'], ['POST', '/v1/guide/conversations/not-an-id/handoff', 'unknown'],
       ['POST', '/v1/guide/conversations/not-an-id/messages', 'unknown'], ['POST', '/v1/admin/agents/other:stop', 'unknown'], ['GET', '/metrics', 'unknown'],
     ];
     for (const [m, p, name] of cases) assert.equal(routeName(m, p), name, `${m} ${p}`);
