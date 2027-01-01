@@ -156,6 +156,7 @@ describe('the Guide on PostgreSQL (P10-D4, P10-F1–F5, P10-API1–2, P10-DB5)',
     assert.equal((await post(url, { text: '' }, c.token)).status, 400);
     assert.equal((await post(url, { text: 'x'.repeat(1001) }, c.token)).status, 400);
     assert.equal((await post(url, { text: 'x', more: 1 }, c.token)).status, 400);
+    assert.equal((await post(url, { text: 'birth\u0000certificate' }, c.token)).status, 400, 'a zero byte, which PostgreSQL cannot hold, is the sender\'s error');
   });
 
   it('a model answer that passes the check: cited, from the best procedure, with the institution and official pages (P10-F1, F3)', async () => {

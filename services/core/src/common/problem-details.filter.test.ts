@@ -28,3 +28,8 @@ test('a problem never carries the exception message; a fixed code passes, anythi
   assert.equal(render(new HttpException({ code: 'internal-detail' }, 500)).body.code, undefined);
   assert.equal(render(new Error('boom')).status, 500);
 });
+
+test('text PostgreSQL cannot hold (a zero byte) is the sender\'s error; any other database error stays ours', () => {
+  for (const code of ['22021', '22P05']) assert.equal(render(Object.assign(new Error('invalid byte sequence'), { code })).status, 400, code);
+  for (const code of ['23505', '22003', '55P03', 'ECONNREFUSED']) assert.equal(render(Object.assign(new Error('x'), { code })).status, 500, code);
+});

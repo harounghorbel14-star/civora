@@ -56,4 +56,4 @@ Control: a migration that breaks the last three rules was added and then removed
 
 - The person who wrote the code judged its threats. That is what the external review is for.
 - L and I of the new threats are judgements, not measurements.
-- "Partly" was decided by reading the code and the deployment files. No attack was tried; the dynamic scan is work package 4, and the penetration test needs a firm (Q11-2).
+- "Partly" was decided by reading the code and the deployment files. No attack was tried then. The [dynamic scan](05-dynamic-scan.md) has run since, and the penetration test needs a firm (Q11-2).

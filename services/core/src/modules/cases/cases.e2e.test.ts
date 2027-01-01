@@ -192,6 +192,8 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ jurisdiction: undefined }) })).status, 400, 'where the applicant applies is required');
     assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ jurisdiction: 'TN-99' }) })).status, 404, 'no office serves it');
     assert.equal((await call('/v1/cases', t.handlerA, { method: 'POST', body: body() })).status, 403);
+    // A zero byte, which PostgreSQL cannot hold, is the sender's error (doc phase-11/05).
+    assert.equal((await call('/v1/cases', t.citizen, { method: 'POST', body: body({ jurisdiction: 'TN\u0000' }) })).status, 400);
     assert.equal((await call('/v1/cases', undefined, { method: 'POST', body: body() })).status, 401);
     const ok = await call('/v1/cases', t.citizen, { method: 'POST', body: body() });
     assert.equal(ok.status, 201);

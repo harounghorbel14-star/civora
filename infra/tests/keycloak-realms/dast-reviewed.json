@@ -1,0 +1,8 @@
+[
+  {"rule": "10098", "targets": ["core-public"], "where": "^GET /v1/(contexts/civora-claims-v1\\.jsonld|issuers(/\\{id\\})?|trust-list)$", "why": "Any site may read these on purpose: the public list of issuers and keys that a third party needs to check a document. No cookie or token is accepted there and nothing about a person is in them."},
+  {"rule": "10096", "targets": ["core-public", "citizen-app"], "where": "^GET (/v1)?/trust-list$", "why": "The trust list's own signing times (iat, exp), which a checker needs."},
+  {"rule": "10055-3", "targets": ["citizen-app", "workspace", "guide-console"], "why": "Advice, not a weakness: report-uri is the older word for report-to. The policy sends both, so that older browsers report too.", "says": "^Warnings:\\s+The report-uri directive has been deprecated in favor of the new report-to directive$"},
+  {"rule": "10202", "targets": ["citizen-app", "workspace", "guide-console"], "why": "No token in forms on purpose: the session cookie is SameSite=Strict, the proxy refuses what a browser marks as cross-site, and an action checks where the form came from. The run proves it with a real session before the scan (crossSite)."},
+  {"rule": "2", "targets": ["citizen-app"], "where": "^GET /en/security$", "why": "The person's own list of sign-ins shows the address each came from. In this test it is the container network's."},
+  {"rule": "10044-1", "targets": ["workspace"], "where": "^GET /en/workspace/guide(/(feedback|handoffs|runs))?$", "why": "Sent to the console's own sign-in, before the page asks for any data. The run reads the whole answer first, scripts included: no person, institution, request or part of the console is in it."}
+]

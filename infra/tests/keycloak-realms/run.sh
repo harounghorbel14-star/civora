@@ -23,6 +23,9 @@
 #      realm, a pairwise subject, the same Keycloak session): on, read, delete, off; another person's refused; axe-core.
 #   9. (part assistant, Phase 10 work package 12d; not in the default set) the Workspace assistant on a request: documents
 #      as in part workspace, guide-ai as in part guide, its worker with its own account, and the officer's check.
+#  10. (part dast, Phase 11 work package 4; not in the default set; run alone) a dynamic scan with OWASP ZAP of the core, the
+#      citizen web app, the Workspace and guide-ai, signed in, with documents, simulated payments and the wallet on; and
+#      every route of the contract without a token and with the wrong one (doc phase-11/05).
 # Needs docker, python3, node 22 with the core built (pnpm build) and Playwright with Chromium (NODE_PATH may point
 # to it). Synthetic users only, random passwords per run.
 set -euo pipefail
@@ -38,11 +41,11 @@ guide_db_image="pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91
 net=civora-realms-test
 work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""; guide_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
-remove() { docker rm -fv kr-keycloak kr-db kr-mail kr-s3 kr-clamd kr-guide-db >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
+remove() { docker rm -fv kr-zap kr-keycloak kr-db kr-mail kr-s3 kr-clamd kr-guide-db >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 # The health cluster (part health) is a compose project of its own; taken down with its volumes (synthetic data only).
 health_down() { docker compose -p civora-health -f "$repo/infra/compose/health.compose.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
 cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid" "$guide_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
-  [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work"; }
+  [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work" ${dast_dir:+"$dast_dir"}; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
@@ -66,14 +69,14 @@ docker network create "$net" >/dev/null
 db_pw=$(rnd 24); app_pw=$(rnd 24); kc_pw=$(rnd 24)
 docker run -d --name kr-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$db_pw" -e POSTGRES_USER=civora_core -e POSTGRES_DB=civora_core postgres:16-alpine >/dev/null
 docker run -d --name kr-mail --network "$net" -p 127.0.0.1::8025 -p 127.0.0.1::1025 "$mail_image" >/dev/null
-if part guide || part assistant; then
+if part guide || part assistant || part dast; then
   guide_db_pw=$(rnd 24); guide_app_pw=$(rnd 24); guide_store_pw=$(rnd 24)
   docker run -d --name kr-guide-db -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$guide_db_pw" -e POSTGRES_USER=civora_guide -e POSTGRES_DB=civora_guide "$guide_db_image" >/dev/null
 fi
 # Phase 6 (doc phase-6/03): case documents need an object store, a key-encryption key and a malware scanner. Started
 # early so that ClamAV loads its signatures (those in its image; no update from the network) while Keycloak starts.
 docs_env=()
-if part workspace || part assistant; then
+if part workspace || part assistant || part dast; then
   s3_key=$(rnd 20); s3_secret=$(rnd 32)
   mkdir -p "$work/s3" && chmod 755 "$work/s3"
   printf '{"identities":[{"name":"civora-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$s3_key" "$s3_secret" > "$work/s3/s3.json"
@@ -134,7 +137,7 @@ stamp "PostgreSQL migrated; application role civora_core_app (NOBYPASSRLS) ready
 # Phase 4 (doc phase-4/09): the wallet on, for the citizen web app's digital documents page. The demo issuer's key is
 # made on a SoftHSM token by the ceremony script, as in production with an HSM; synthetic credential type only.
 wallet_env=(); catalogue_env=()
-if part wallet || part editor || part workspace || part diplomas; then
+if part wallet || part editor || part workspace || part diplomas || part dast; then
   hsm_module=$(ls /usr/lib/softhsm/libsofthsm2.so /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so 2>/dev/null | head -1 || true)
   [ -n "$hsm_module" ] || { echo "  FAIL SoftHSM 2 is not installed (apt-get install softhsm2 opensc)"; exit 1; }
   mkdir -p "$work/hsm" && printf 'directories.tokendir = %s\nobjectstore.backend = file\nlog.level = ERROR\n' "$work/hsm" > "$work/softhsm2.conf"
@@ -143,7 +146,7 @@ fi
 # Phase 8 week 4 (P8-F2): the wallet is also on for the Workspace part, where fees are paid, so that a receipt can be
 # taken into the wallet; the receipt credential has its own demo issuer and key (on the same token), and its claims come
 # from the payments module (wallet.set_claim_source). Phase 9 week 8: also for the diplomas part (the token is made here).
-if part wallet || part workspace || part diplomas; then
+if part wallet || part workspace || part diplomas || part dast; then
   SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
     --module "$hsm_module" --token-label civora-wallet --key-label demo-civil-registry-1 --key-id 01 --kid demo-civil-registry-1 \
     --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
@@ -192,7 +195,7 @@ fi
 # Phase 5 (doc phase-5/07): the services directory for the editors' journey. Its own database with its own migrations
 # (pg-public in a cell), the application role reading it; the cell's content key made on SoftHSM by the same ceremony
 # script; the editors' institution is the test tenant (only its staff edit).
-if part editor; then
+if part editor || part dast; then
   SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
     --module "$hsm_module" --token-label civora-content --key-label catalogue-content-1 --key-id 0c --kid catalogue-content-1 \
     --out "$work/ceremony" --operator "Test operator" --witness "Test witness" --init-token >/dev/null
@@ -287,7 +290,7 @@ eid_env=(EID_SIM_ISSUER="$kc/realms/sim-national-eid" EID_SIM_CLIENT_SECRET_FILE
   # Week 6: SMS through the simulated channel (register M-01; synthetic numbers only); the relying parties' pairwise
   # sectors and salts written by the policy, for the core's mirror (P3-DB6). Recovery R4 links open the web app (doc 16).
   MESSAGING_SMS=simulated PAIRWISE_SECTORS_FILE="$work/pairwise.json" RECOVERY_LINK_ORIGIN="$web")
-if part workspace || part assistant; then
+if part workspace || part assistant || part dast; then
   s3="http://127.0.0.1:$(docker port kr-s3 8333/tcp | head -1 | sed 's/.*://')"
   clamd_port=$(docker port kr-clamd 3310/tcp | head -1 | sed 's/.*://')
   waited=0; for _ in $(seq 1 90); do [ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$s3/" || true)" != 000 ] && { waited=1; break; }; sleep 2; done
@@ -303,7 +306,7 @@ core_port=$(free_port)
 # Phase 8 week 3 (part workspace): card payments on the SIMULATED provider only (P8-DEC1 (a); no money, no card data).
 # Its pages are served by the core (/sim-psp); its webhook comes back to the core; the citizen comes back to the web app.
 pay_env=()
-if part workspace; then
+if part workspace || part dast; then
   pay_env=(PAYMENTS_MODE=simulated PAYMENTS_SIM_WEBHOOK_SECRET="$(rnd 48)" PAYMENTS_SIM_PAGE_URL="http://127.0.0.1:$core_port/sim-psp"
     PAYMENTS_SIM_WEBHOOK_URL="http://127.0.0.1:$core_port/v1/webhooks/payments/simulated-card" PAYMENTS_RETURN_URL="$web/payments"
     # Week 6 (P8-SEC4): the fraud check every 60 s, and the institution's attempts threshold at 1, so that this run's own
@@ -313,7 +316,7 @@ fi
 # Phase 9 week 3 (part j3): claims at the SIMULATED fund only (P9-DEC1 (a); no fund connected, synthetic claims). The
 # journey signs the fund's callbacks with the same secret, as the fund would.
 feed_env=()
-if part j3; then
+if part j3 || part dast; then
   feed_secret=$(rnd 48)
   feed_env=(STATUS_FEED_MODE=simulated STATUS_FEED_SIM_SECRET="$feed_secret")
 fi
@@ -321,16 +324,16 @@ fi
 # in guide-ai for that institution alone (dev and test only). Part assistant: the institution of the journey. Part guide:
 # another one than the operator, whose switches the console journey looks at.
 agent_tenant=0a9e1d77-0000-4000-8000-000000000012
-part assistant && agent_tenant=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
+{ part assistant || part dast; } && agent_tenant=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
 agent_env=()
-if part guide || part assistant; then
+if part guide || part assistant || part dast; then
   printf '{"%s":{"ai.workspace-assistant.enabled":true}}' "$agent_tenant" > "$work/agent-flags.json"
   agent_env=(CORE_FLAG_OVERRIDES_FILE="$work/agent-flags.json")
 fi
 (cd "$repo/services/core" && CIVORA_ENV=test PORT="$core_port" DATABASE_URL="postgres://civora_core_app:$app_pw@127.0.0.1:$db_port/civora_core" \
   OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" OIDC_ISSUER_STAFF="$kc/realms/civora-staff" \
   KEYCLOAK_PROVISIONER_SECRET_FILE="$work/provisioner.secret" KEYCLOAK_STAFF_PROVISIONER_SECRET_FILE="$work/staff-provisioner.secret" \
-  STEP_UP_MAX_AGE_SECONDS=30 exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" "${feed_env[@]}" "${agent_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
+  STEP_UP_MAX_AGE_SECONDS="$(part dast && echo 300 || echo 30)" exec env "${eid_env[@]}" "${wallet_env[@]}" "${catalogue_env[@]}" "${docs_env[@]}" "${pay_env[@]}" "${feed_env[@]}" "${agent_env[@]}" node dist/src/main.js) >"$work/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 60); do curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null && break; sleep 1; done
 curl -sf --noproxy '*' "http://127.0.0.1:$core_port/health/ready" >/dev/null || { echo "  FAIL core did not start"; tail -20 "$work/core.log"; exit 1; }
@@ -368,7 +371,7 @@ fi
 # only, P10-DEC2); no model, so every answer is quoted. It trusts this run's staff realm (the Workspace's console) and,
 # 10b (P10-D8), its citizens realm (a person's history, through the citizen web app). Started before both apps.
 guide_env=()
-if part guide || part assistant; then
+if part guide || part assistant || part dast; then
   guide_db_port=$(docker port kr-guide-db 5432/tcp | head -1 | sed 's/.*://')
   waited=0; for _ in $(seq 1 120); do docker exec kr-guide-db pg_isready -h 127.0.0.1 -U civora_guide >/dev/null 2>&1 && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL timed out after 120 s waiting for the guide database"; exit 1; }  # bounded wait
@@ -401,7 +404,7 @@ fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[4],clien
     echo "  ok   the live staff realm conforms with the Workspace assistant's account in it (made twice, the same)"
   else echo "$out"; echo "  FAIL the staff realm with the assistant's account"; fail=1; fi
   unset kc_tok
-  guide_run=(env CIVORA_ENV=test GUIDE_CORE_URL="http://127.0.0.1:$core_port" GUIDE_WORKSPACE_AGENTS_FILE="$work/agents.json" GUIDE_FLAG_OVERRIDES_FILE="$work/agent-flags.json" PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+  guide_run=(env CIVORA_ENV=test GUIDE_TRUST_PROXY="$(part dast && echo true || echo false)" GUIDE_CORE_URL="http://127.0.0.1:$core_port" GUIDE_WORKSPACE_AGENTS_FILE="$work/agents.json" GUIDE_FLAG_OVERRIDES_FILE="$work/agent-flags.json" PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
@@ -414,7 +417,7 @@ fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[4],clien
   stamp "guide-ai up at $guide (pgvector 0.8.7; the 26 drafts; no model: every answer quoted); it trusts the staff and citizens realms"
 fi
 # 10b (part guide, P10-D8): the citizen web app with guide-ai, for a signed-in person's history.
-if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas || part guide || part assistant; then
+if part web || part negative || part wallet || part workspace || part j3 || part health || part diplomas || part guide || part assistant || part dast; then
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_ORIGIN="$web" WALLET_ISSUERS="$(part wallet && echo demo-civil-registry || true)" OIDC_ISSUER="$kc/realms/civora-citizens" CORE_URL="http://127.0.0.1:$core_port" \
     PAYMENT_PAGE_ORIGINS="$(part workspace && echo "http://127.0.0.1:$core_port" || true)" \
     WALLET_RECEIPT_ISSUER="$(part workspace && echo demo-payments || true)" \
@@ -440,7 +443,7 @@ fi
 # The same web app deployed for an institution's officers and supervisors (APP_MODE=workspace; doc phase-6/07): the staff
 # realm, the same staff client (private_key_jwt, PAR, DPoP) and key. Also for J3 (the counter, Phase 9), the
 # university's issuer portal (Phase 9 week 8) and the Guide console (Phase 10, its own client civora-guide-web).
-if part workspace || part j3 || part diplomas || part guide || part assistant; then
+if part workspace || part j3 || part diplomas || part guide || part assistant || part dast; then
   workspace_port=$(free_port); workspace="http://localhost:$workspace_port"
   (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=workspace APP_ORIGIN="$workspace" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
     OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
@@ -626,6 +629,10 @@ if part health; then
   elif [ "$clinical_rows" != 0 ]; then echo "  FAIL Medplum holds clinical resources ($clinical_rows)"; fail=1
   else echo "  ok   P7-AC3: no clinical text in the core database (full dump), the core, web app, clinic app or bridge logs, or the bridge's database (full dump); Medplum holds $consents Consent(s) and no clinical resource; no synthetic national identifier in the core"; fi
 fi
+part dast && echo "Dynamic security scan (Phase 11 work package 4, P11-T2): OWASP ZAP on the core, both web apps and guide-ai, signed in; every route without a token and with the wrong one:"
+part dast && { dast_dir=$(mktemp -d); chmod 755 "$dast_dir"; KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" WORKSPACE_URL="$workspace" \
+  GUIDE_URL="$guide" REPO_DIR="$repo" DAST_DIR="$dast_dir" CORE_LOG="$work/core.log" WEB_LOG="$work/web.log" WORKSPACE_LOG="$work/workspace.log" GUIDE_LOG="$work/guide.log" \
+  ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/dast.cjs" || fail=1; }
 part negative && echo "Negative tests (P3-T3): fixation, code and token replay, PKCE, redirects, CSRF, framing, CORS:"
 part negative && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" \
   WEB_CLIENT_KEY_FILE="$work/web-client.pem" \
