@@ -3,12 +3,14 @@ import {
   type Actor, availableTransitions, type CaseType, decide, intakeValidator, type LoadedPack, nextQueue, stateOf, WorkflowError,
 } from '@civora/country-packs';
 import { randomUUID } from 'node:crypto';
-import type { PolicyEngine, ServiceCaseAction } from '@civora/policies';
+import type { DraftAction, PolicyEngine, ServiceCaseAction } from '@civora/policies';
 import { EnvelopeError, type EnvelopeCipher } from '../../common/envelope';
 import { type MalwareScanner, ScannerUnavailable } from '../../common/malware-scanner';
 import type { ObjectStore } from '../../common/object-store';
 import { type Caller, type CaseRow, CasesError, type CasesRepository, type DocumentRow, type EventRow, type OfficeRow } from './cases.repository';
+import type { AgentIdentity } from '../identity-access/public-api';
 import { cleanFileName, EXTENSION, MAX_DOCUMENT_BYTES, sha256, sniffMediaType, type DocumentMediaType } from './documents';
+import { agentFlag, AGENTS, readFailure, readProposal, readReview } from './drafts';
 import { dueAt, extendedDue } from './sla';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,7 +21,12 @@ const JURISDICTION = /^[A-Z]{2}-[A-Z0-9]{1,6}(-[A-Z0-9]{1,6}){0,2}$/;
 export interface OfficeMembership {
   isMember(caller: Caller, personId: string, unitId: string): Promise<boolean>;
   unitExists(caller: Caller, unitId: string): Promise<boolean>;
+  /** The units a member of staff works in now, by their own memberships (for an agent that acts for them). */
+  unitsOf(tenantId: string, personId: string): Promise<string[]>;
 }
+
+/** Whether an institution's switch is on (an AI agent's: off in the pack). */
+export type Switch = (flag: string, tenantId: string) => Promise<boolean>;
 
 function labels(v: unknown, field: string): Record<'ar' | 'fr' | 'en', string> {
   const o = v as Record<string, unknown> | undefined;
@@ -63,6 +70,7 @@ export class Cases {
     private readonly membership: OfficeMembership,
     private readonly docs: DocumentServices | null = null,
     private readonly now: () => Date = () => new Date(),
+    private readonly enabled: Switch = async () => false,
   ) {}
 
   /**
@@ -508,6 +516,21 @@ export class Cases {
     }
   }
 
+  /** The stored object, decrypted and checked against the digest recorded at upload. */
+  private async openDocument(d: DocumentServices, doc: { objectKey: string; sha256: Buffer }): Promise<Buffer> {
+    const sealed = await d.store.get(doc.objectKey);
+    if (!sealed) throw new CasesError('unavailable', 'the stored document is missing');
+    let content: Buffer;
+    try {
+      content = d.cipher.open(doc.objectKey, sealed);
+    } catch (e) {
+      if (e instanceof EnvelopeError) throw new CasesError('unavailable', 'the stored document does not authenticate');
+      throw e;
+    }
+    if (!sha256(content).equals(doc.sha256)) throw new CasesError('unavailable', 'the stored document does not match its recorded digest');
+    return content;
+  }
+
   /**
    * A document, decrypted, for the applicant or for staff who may see the case (Cedar W1). Its digest is checked
    * against the one recorded at upload: a stored object that was altered or swapped is not served.
@@ -520,18 +543,103 @@ export class Cases {
     if (caller.tenantId && !(await this.rules(caller, found.row))('servicecase:view')) throw new CasesError('not-found', 'document not found');
     const doc: DocumentRow | undefined = found.documents.find((x) => x.id === documentId.toLowerCase());
     if (!doc) throw new CasesError('not-found', 'document not found');
-    const sealed = await d.store.get(doc.objectKey);
-    if (!sealed) throw new CasesError('unavailable', 'the stored document is missing');
-    let content: Buffer;
-    try {
-      content = d.cipher.open(doc.objectKey, sealed);
-    } catch (e) {
-      if (e instanceof EnvelopeError) throw new CasesError('unavailable', 'the stored document does not authenticate');
-      throw e;
-    }
-    if (!sha256(content).equals(doc.sha256)) throw new CasesError('unavailable', 'the stored document does not match its recorded digest');
+    const content = await this.openDocument(d, doc);
     const mediaType = doc.mediaType as DocumentMediaType;
     return { content, mediaType, fileName: `${doc.documentCode}.${EXTENSION[mediaType]}` };
+  }
+
+  // ---- Drafts by an AI agent (Phase 10 work package 12, P10-WAI, ADR-026). Cedar: agents.cedar. ----
+
+  /** May this agent or this officer do this to this request now? The facts are read again for every act. */
+  private async mayDraft(action: DraftAction, by: { agent: AgentIdentity } | { caller: Caller }, r: { id: string; caseId: string; tenantId: string; officeId: string; jurisdiction: string;
+    assignee: string | null; requestedBy: string; open: boolean; agent: string }): Promise<boolean> {
+    const office = await this.repo.office(r.officeId);
+    const person = (c: Caller) => ({ id: c.personId, tenant: c.tenantId!, memberOf: c.units, supervises: c.supervised, actors: c.actors as string[] });
+    const requester = 'caller' in by && by.caller.personId === r.requestedBy ? person(by.caller)
+      : { id: r.requestedBy, tenant: r.tenantId, memberOf: await this.membership.unitsOf(r.tenantId, r.requestedBy), supervises: [], actors: [] };
+    return this.policy.draftDecision({
+      action, by: 'agent' in by ? { agent: { id: by.agent.id, name: by.agent.name, tenant: by.agent.tenantId } } : { staff: person(by.caller) },
+      request: { id: r.id, caseId: r.caseId, tenant: r.tenantId, office: r.officeId, jurisdiction: r.jurisdiction, assignee: r.assignee, requestedBy: requester, open: r.open,
+        agent: { id: `agent:${r.agent}@${r.tenantId}`, name: r.agent, tenant: r.tenantId }, enabled: await this.enabled(agentFlag(r.agent), r.tenantId) },
+      offices: office ? [{ id: office.unitId, tenant: office.tenantId, jurisdictions: office.jurisdictions }] : [],
+    }).allowed;
+  }
+
+  private async staffDraftCase(caller: Caller, id: string): Promise<CaseRow> {
+    if (!UUID.test(id)) throw new CasesError('not-found', 'case not found');
+    const found = await this.repo.getCase(caller, id);
+    if (!found || !caller.tenantId || !found.row.officeId || !(await this.rules(caller, found.row))('servicecase:view')) throw new CasesError('not-found', 'case not found');
+    return found.row;
+  }
+
+  /** The officer the case is assigned to asks the assistant for a draft on one of its documents. */
+  async requestDraft(caller: Caller, id: string, documentId: string): Promise<unknown> {
+    const row = await this.staffDraftCase(caller, id);
+    if (!UUID.test(documentId)) throw new CasesError('not-found', 'document not found');
+    const agent = AGENTS[0];
+    if (!(await this.enabled(agentFlag(agent), row.tenantId))) throw new CasesError('unavailable', 'the assistant is not in service in this institution');
+    const ok = await this.mayDraft('draft:request', { caller }, { id: '-', caseId: row.id, tenantId: row.tenantId, officeId: row.officeId!, jurisdiction: row.jurisdiction!,
+      assignee: row.assignee, requestedBy: caller.personId, open: true, agent });
+    if (!ok) throw new CasesError('forbidden', 'only the officer the case is assigned to can ask for a draft');
+    const r = await this.repo.requestDraft(caller, row.id, documentId.toLowerCase(), agent);
+    return { id: r.id, state: 'requested', agent, expiresAt: r.expiresAt };
+  }
+
+  /** The drafts of a case, for staff who may see it, and whether the caller may ask for one or review one. */
+  async drafts(caller: Caller, id: string): Promise<unknown> {
+    const row = await this.staffDraftCase(caller, id);
+    const mine = !row.closedAt && row.assignee === caller.personId && caller.actors.includes('officer');
+    return { available: await this.enabled(agentFlag(AGENTS[0]), row.tenantId), canRequest: mine, canReview: mine, drafts: await this.repo.drafts(caller, row.id) };
+  }
+
+  /** The officer's verdict on a draft, field by field. What was read from the document is deleted with it. */
+  async reviewDraft(caller: Caller, id: string, draftId: string, body: unknown): Promise<unknown> {
+    const row = await this.staffDraftCase(caller, id);
+    const draft = (await this.repo.drafts(caller, row.id)).find((d) => d.id === draftId.toLowerCase());
+    if (!draft) throw new CasesError('not-found', 'draft not found');
+    const ok = await this.mayDraft('draft:review', { caller }, { id: draft.id, caseId: row.id, tenantId: row.tenantId, officeId: row.officeId!, jurisdiction: row.jurisdiction!,
+      assignee: row.assignee, requestedBy: draft.requestedBy, open: false, agent: draft.agent });
+    if (!ok) throw new CasesError('forbidden', 'only the officer the case is assigned to can review a draft');
+    if (draft.state !== 'proposed' || !draft.proposal) throw new CasesError('conflict', 'there is no draft to review');
+    const review = readReview(body, draft.proposal.fields.map((f) => f.name));
+    await this.repo.reviewDraft(caller, row.id, draft.id, review.outcome, review.fields);
+    return { id: draft.id, state: review.outcome };
+  }
+
+  /** What an agent was asked and has not answered. Nothing when its switch is off. */
+  async agentDrafts(agent: AgentIdentity): Promise<unknown[]> {
+    return (await this.enabled(agentFlag(agent.name), agent.tenantId)) ? this.repo.agentOpenDrafts(agent.tenantId, agent.name) : [];
+  }
+
+  /** The request, if this agent may act on it now. "Not found" in every other case: an agent learns nothing of why. */
+  private async agentRequest(agent: AgentIdentity, id: string, action: 'draft:read-document' | 'draft:propose') {
+    const r = UUID.test(id) ? await this.repo.agentDraft(agent.tenantId, agent.name, id.toLowerCase()) : null;
+    if (!r || !(await this.mayDraft(action, { agent }, { ...r, agent: agent.name }))) throw new CasesError('not-found', 'draft request not found');
+    return r;
+  }
+
+  /** The one document a request is about. Recorded in the case's history before a byte of it leaves. */
+  async agentDocument(agent: AgentIdentity, id: string): Promise<{ content: Buffer; mediaType: DocumentMediaType; documentCode: string }> {
+    const d = this.documentServices();
+    const r = await this.agentRequest(agent, id, 'draft:read-document');
+    await this.repo.agentAct(agent.tenantId, agent.name, r.id, 'read');
+    return { content: await this.openDocument(d, r), mediaType: r.mediaType as DocumentMediaType, documentCode: r.documentCode };
+  }
+
+  async agentPropose(agent: AgentIdentity, id: string, body: unknown): Promise<void> {
+    const proposal = readProposal(body);
+    const r = await this.agentRequest(agent, id, 'draft:propose');
+    await this.repo.agentAct(agent.tenantId, agent.name, r.id, 'proposed', { proposal });
+  }
+
+  async agentFail(agent: AgentIdentity, id: string, body: unknown): Promise<void> {
+    const failure = readFailure(body);
+    const r = await this.agentRequest(agent, id, 'draft:propose');
+    await this.repo.agentAct(agent.tenantId, agent.name, r.id, 'failed', { failure });
+  }
+
+  lapseDrafts(): Promise<number> {
+    return this.repo.lapseDrafts();
   }
 
   close(): Promise<void> {

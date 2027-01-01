@@ -4,6 +4,7 @@ import { PolicyEngine } from '@civora/policies';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { CASE_STATUS_DIRECTORY, CasesModule, type CaseStatusDirectory } from '../cases/public-api';
 import { IntegrationsModule, MESSAGING, type MessagingChannel, NATIONAL_EID, type NationalEid } from '../integrations/public-api';
+import { AgentGuard } from './agent.guard';
 import { IdentityGuard } from './identity.guard';
 import { IamRepository } from './iam.repository';
 import { MandatesController } from './mandates.controller';
@@ -47,6 +48,7 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
     MyMembershipsController, InvitationsController, IdentityLinksController, StatusAccessController, RecoveryController, ContactDetailsController,
     ContactRecoveryController, CounterRecoveryController, CounterMandateController, MinorMandateController, CounterRevocationController],
   providers: [
+    AgentGuard,
     { provide: TOKEN_VERIFIER, useFactory: (): TokenVerifier => new TokenVerifier(loadOidcConfig()) },
     {
       provide: IAM_REPOSITORY,
@@ -305,7 +307,7 @@ import { ACCOUNT_RECOVERY, ACCOUNT_SECURITY, CONTACT_DETAILS, CONTACT_RECOVERY, 
   // Other modules (the wallet) put the guard on their routes (public-api.ts). Nest builds a guard in the module of the
   // controller that uses it, so the guard's own dependencies are exported with it; nothing else may use them there.
   // StepUpGuard and STEP_UP_MAX_AGE: other modules' controllers use RequireStepUp (guards are built in the controller's module).
-  exports: [IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS, STAFF_DIRECTORY, POLICY_ENGINE, MANDATE_AUTHORITY],
+  exports: [AgentGuard, IdentityGuard, StepUpGuard, STEP_UP_MAX_AGE, TOKEN_VERIFIER, IAM_REPOSITORY, ADAPTIVE_CONTROLS, PERSON_CONTACTS, STAFF_DIRECTORY, POLICY_ENGINE, MANDATE_AUTHORITY],
 })
 export class IdentityAccessModule implements OnApplicationShutdown {
   constructor(@Inject(IAM_REPOSITORY) private readonly repo: IamRepository | null) {}

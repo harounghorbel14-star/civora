@@ -37,6 +37,8 @@ export class SlaSweeper implements OnApplicationBootstrap, OnApplicationShutdown
     try {
       const n = await cases.escalateDue();
       if (n > 0) this.log.log(`escalated ${n} overdue case(s)`);
+      const lapsed = await cases.lapseDrafts(); // P10-WAI: values nobody reviewed in time are deleted
+      if (lapsed > 0) this.log.log(`${lapsed} draft(s) lapsed`);
     } catch (e) {
       this.log.error(`deadline sweep failed: ${(e as Error).message}`);
     }
