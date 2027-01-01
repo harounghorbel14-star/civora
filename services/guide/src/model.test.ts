@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadCountryPack } from '@civora/country-packs';
 import { answerSchema, fromCitedLines, missingFromAnswer } from './answer/guide';
+import { DocumentReader } from './documents/reader';
 import { Gateway } from './gateway/gateway';
 import { Lender, loadLlama, ModelFileError, verifyModelFile } from './gateway/llama.mjs';
 import { RequestLog } from './gateway/request-log';
@@ -282,6 +283,24 @@ describe('the pinned models on this CPU (P10-PV1, P10-PV2)', { skip: !modelsDir 
       assert.equal(three.length, 3);
       for (const g of three) assert.ok(g.tokensIn > 0 && g.tokensIn < 2_000, `one call's tokens, not the sequence's total: ${g.tokensIn}`);
       assert.equal(three[1]!.text, first.text, 'the same question gives the same answer after other questions');
+    } finally {
+      await rt.close();
+    }
+  });
+
+  it('reads a synthetic document for the Workspace assistant: what it proposes is in the document (P10-WAI)', { timeout: 600_000 }, async () => {
+    const routes = (loadCountryPack('tn').pack.ai?.routes ?? []).filter((r) => r.task === 'generate');
+    const rt = await loadLlama(routes, modelsDir as string, 1);
+    try {
+      const gateway = new Gateway({
+        routes, adapters: rt.adapters, templates: new TemplateStore(), log: new RequestLog(() => undefined),
+        flags: { enabled: async () => true, foreignRoutes: async () => false },
+      });
+      const d = await new DocumentReader(gateway, 'test').read(TENANT,
+        "CARTE D'IDENTITÉ NATIONALE\nSPÉCIMEN - DOCUMENT FICTIF\nN° de la carte : 99123456\nNom : Ben Salah\nPrénom : Leïla\nNée le : 03/03/1985");
+      assert.deepEqual([d.outcome, d.type, d.typeLevel, d.modelRefusal], ['read', 'identity-card', 'agreed', null]);
+      assert.deepEqual(d.fields.map((f) => [f.name, f.value, f.level]), [
+        ['document_number', '99123456', 'agreed'], ['family_name', 'Ben Salah', 'agreed'], ['given_name', 'Leïla', 'agreed'], ['birth_date', '1985-03-03', 'agreed']]);
     } finally {
       await rt.close();
     }

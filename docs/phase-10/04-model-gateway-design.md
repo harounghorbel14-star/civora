@@ -48,7 +48,7 @@ The country pack now has an optional `ai.routes` list (schema `country-pack.sche
 **The Tunisian pack:**
 - `ai.routes` is `[]`: there is no model route yet (work package 7 adds the pinned files), and **no foreign route at all** (P10-SEC5, tested).
 - `ai.guide.enabled` is on: it is a synthetic development pack, and outside dev and test the corpus serves nothing anyway (P10-DEC2).
-- `ai.guide.foreign-routes` is off. `ai.workspace-assistant.enabled` is off until work package 12.
+- `ai.guide.foreign-routes` is off. `ai.workspace-assistant.enabled` is off. It stays off with work package 12, part a ([16](16-workspace-assistant-design.md)): a tenant's override turns it on.
 - The pack's digest changed (`a7cfecf9…`); its version is unchanged, as with the case types in Phase 6.
 
 ## 3. The location policy
