@@ -92,6 +92,11 @@ and the question redactor's own):
 
 Digits are made ASCII first (Arabic-Indic digits included), so "٩٩٠٠٠٤١٨" is removed like "99000418".
 
+**Time (S10-12).** A rule for street addresses could share a run of spaces among three places, so its time grew with the
+cube of the run's length: one digit followed by spaces, 3,000 characters in all, took 3.7 s, and a full notice would
+have held the whole service for about 30 s. Runs of three or more spaces are now made two before any rule, and the rule
+no longer has the choice. Every token the rules know, followed by every filler, at 6,000 characters: 45 ms at worst.
+
 **Its limits.** The redactor works from patterns, not from a list of people. Here is what it misses:
 
 - a name written without a form of address or a label;
