@@ -92,7 +92,7 @@ const ARABIC_ENDS = new Set([
 const LATIN_TITLES = new Set(['le', 'la', 'les', "l'", 'l’', 'directeur', 'directrice', 'président', 'présidente', 'ministre', 'maire', 'gouverneur', 'délégué', 'chef', 'receveur', 'receveuse', 'the']);
 
 /** A street address with or without its number ("12, rue de Marseille", "5 avenue Habib Bourguiba"), to the end of the name. */
-const STREET = /(?<![\p{L}\p{N}])(?:\d{1,4}[ \t]*(?:bis|ter)?[ \t]*,?[ \t]*)?(?:rue|avenue|av\.|boulevard|bd\.?|impasse|street|road|cité|résidence|residence|lotissement|immeuble|imm\.|appartement|appt\.?)(?:[ \t]+(?:de|du|des|la|le|el|ibn|bin|[dl]['’]\p{L}+|[\p{Lu}\d][\p{L}\d'’.-]*)){1,6}(?:[ \t]*,?[ \t]*[1-9]\d{3}[ \t]+\p{Lu}[\p{L}'’-]+)?/gu;
+const STREET = /(?<![\p{L}\p{N}])(?:\d{1,4}(?:[ \t]*(?:bis|ter))?(?:[ \t]*,)?[ \t]*)?(?:rue|avenue|av\.|boulevard|bd\.?|impasse|street|road|cité|résidence|residence|lotissement|immeuble|imm\.|appartement|appt\.?)(?:[ \t]+(?:de|du|des|la|le|el|ibn|bin|[dl]['’]\p{L}+|[\p{Lu}\d][\p{L}\d'’.-]*)){1,6}(?:[ \t]*,?[ \t]*[1-9]\d{3}[ \t]+\p{Lu}[\p{L}'’-]+)?/gu;
 const STREET_AR_STOP = '(?:في|من|قبل|ابتداء|بداية|وذلك|يوم|على|إلى|الى|لاستكمال|قصد|بغاية|أو|او)';
 const STREET_AR = new RegExp(`(?<![\\p{L}])(?:نهج|شارع|زنقة|مسلك|عمارة|شقة|حي)(?:[ \\t]+(?!${STREET_AR_STOP}(?:[ \\t]|$))[^\\s،,;.:\\uE000]+){1,6}`, 'gu');
 /** A line that is a postal code and a town ("2080 Ariana", "3000 صفاقس"): the end of an address. */
@@ -116,7 +116,9 @@ export function redactNotice(input: string): Redaction {
   const found: Record<string, number> = {};
   const note = (kind: string) => { found[kind] = (found[kind] ?? 0) + 1; };
   // The person's own private-use characters are spaces here: only the redactor writes markers.
-  let text = asciiDigits(input.normalize('NFC')).replace(/\r\n?/g, '\n').replace(/[\uE000-\uEFFF]/g, ' ');
+  let text = asciiDigits(input.normalize('NFC')).replace(/\r\n?/g, '\n').replace(/[\uE000-\uEFFF]/g, ' ')
+    // A long run of spaces says nothing, and made the rules below try every way to share it out: seconds for one notice.
+    .replace(/[ \t]{3,}/g, '  ');
 
   // 1. Fields. One pass over every label, so a line "Nom : X Prénom : Y" loses both values and keeps both labels.
   text = text.replace(FIELD, (m: string, label: string, colon: string, value: string) => {

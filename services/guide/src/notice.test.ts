@@ -52,6 +52,22 @@ describe('the notice redactor, in the cell (P10-D9)', () => {
     assert.ok(!/SYNTHETIQUE|Amel|Sousse|سامي|123456789|1985/.test(r.text));
   });
 
+  it('a text made to be slow is not: long runs of spaces after a number, a label or a street word', () => {
+    // Before the fix, the first of these held the whole service for about 30 seconds (the time grew with the length cubed).
+    for (const start of ['1', '12', '1 bis', '1,', 'rue', 'نهج', 'nom: x', 'الاسم: ا']) {
+      for (const gap of [' ', '\t', '\u00a0', ' \t']) {
+        const text = `${start}${gap.repeat(Math.floor(5990 / gap.length))}y`;
+        const from = performance.now();
+        redactNotice(text);
+        const ms = performance.now() - from;
+        assert.ok(ms < 2000, `${JSON.stringify(start)} then ${JSON.stringify(gap)}: ${Math.round(ms)} ms`);
+      }
+    }
+    // What the run stood between is still read as before.
+    assert.equal(redactNotice('12      bis  ,      rue de Marseille').text, '[address]');
+    assert.match(redactNotice('Nom :        SYNTHETIQUE').text, /^Nom : +\[name\]$/);
+  });
+
   it('legal references and dates are kept even where the number rules would take them for a phone or an account', () => {
     const r = redactNotice('Vu le décret gouvernemental n° 2017-157 et la loi organique n° 2016-22, et le الأمر الحكومي عدد 157 لسنة 2017 (الفصل 5), la séance du 31.01.2027 est maintenue.');
     for (const kept of ['décret gouvernemental n° 2017-157', 'loi organique n° 2016-22', 'الأمر الحكومي عدد 157 لسنة 2017', 'الفصل 5', '31.01.2027']) assert.ok(r.text.includes(kept), kept);
