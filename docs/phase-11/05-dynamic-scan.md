@@ -24,7 +24,7 @@ The real services are started as in the other journeys (Keycloak, PostgreSQL, th
 
 It fails on: an alert of Low risk or more that is not on the reviewed list; any answer 500 or 502; an error line in a service's log; a scan that lost its sign-in.
 
-**A scanner that finds nothing may be broken**, so each run first scans a page with a known hole. If ZAP does not find it, the run fails.
+**A scanner that finds nothing may be broken**, so each run first scans a small page that answers as if its files could be read (it reads none). If ZAP does not report it, the run fails.
 
 ## 2. What it found on 1 January 2027
 

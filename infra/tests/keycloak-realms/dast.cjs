@@ -5,7 +5,7 @@
  *   1. The harness's own checks on every route of the core's contract: without a token every route outside a short
  *      public list answers 401; a citizen's token never succeeds on a staff route; a second citizen never reaches the
  *      first one's request, document or record of reads.
- *   2. A control: a small page with a known hole is scanned first. If ZAP does not find it, the run fails, because a
+ *   2. A control: a small page that answers as if it had a hole is scanned first. If ZAP does not report it, the run fails, because a
  *      scanner that finds nothing there proves nothing elsewhere.
  *   3. ZAP's passive and active rules on the core (without a token, as a citizen, as a supervisor, as the institution's
  *      administrator), the citizen web app and the Workspace (with real sessions) and guide-ai.
@@ -266,9 +266,11 @@ async function startZap() {
 }
 /** One request header on every request to `origin` from now on. Two rules overlap for a moment when a token is renewed. */
 let rules = 0;
+/** A text as a pattern that matches it and nothing else. */
+const literal = (x) => x.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 async function header(origin, name, value) {
   const description = `h${++rules}`;
-  await api('replacer/action/addRule', { description, enabled: 'true', matchType: 'REQ_HEADER', matchRegex: 'false', matchString: name, replacement: value, url: `${origin.replace(/[.]/g, '\\.')}.*` });
+  await api('replacer/action/addRule', { description, enabled: 'true', matchType: 'REQ_HEADER', matchRegex: 'false', matchString: name, replacement: value, url: `${literal(origin)}.*` });
   return () => api('replacer/action/removeRule', { description });
 }
 /** A request through ZAP, so that it becomes a page it scans. */
@@ -290,7 +292,7 @@ async function scan(name, origin, { who, headers = {}, seed, spider, exclude = [
   await api('core/action/newSession', { name: '', overwrite: 'true' });
   await api('stats/action/clearStats', { keyPrefix: 'stats' });
   const contextId = (await api('context/action/newContext', { contextName: name })).contextId;
-  const re = origin.replace(/[.]/g, '\\.');
+  const re = literal(origin);
   await api('context/action/includeInContext', { contextName: name, regex: `${re}.*` });
   for (const x of exclude) await api('context/action/excludeFromContext', { contextName: name, regex: `${re}${x}` });
   const off = [];
@@ -353,14 +355,20 @@ function judge(r) {
   check(`${r.name}: answered (${r.codes['200'] ?? 0} times 200) and never with an internal error`, (r.codes['200'] ?? 0) + (r.codes['201'] ?? 0) > 0 && fails === 0, JSON.stringify(r.codes));
 }
 
-/** The control: a page that puts what it is given in its answer. ZAP must call it cross-site scripting. */
+/**
+ * The control: a page that answers as a server would that lets its files be read. It reads none: the answer is a fixed text,
+ * given to whoever asks for the password file. ZAP must call it path traversal (rule 6).
+ */
 async function control() {
-  const s = http.createServer((q, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<html><body><p>${new URLSearchParams(q.url.split('?')[1] ?? '').get('q') ?? ''}</p></body></html>`); });
+  const s = http.createServer((q, res) => {
+    const asked = q.url.replace(/%2f/gi, '/').includes('etc/passwd');
+    res.writeHead(200, { 'content-type': 'text/plain' }); res.end(asked ? 'root:x:0:0:synthetic:/root:/bin/false\n' : 'a page\n');
+  });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   const origin = `http://127.0.0.1:${s.address().port}`;
   try {
-    const r = await scan('control', origin, { seed: () => through('GET', `${origin}/?q=word`) });
-    check('the control page\'s known hole is found (reflected cross-site scripting, rule 40012)', r.alerts.some((a) => a.pluginId === '40012'), JSON.stringify(r.codes));
+    const r = await scan('control', origin, { seed: () => through('GET', `${origin}/?file=word`) });
+    check('the control page is found (it answers as if its files could be read, rule 6)', r.alerts.some((a) => a.pluginId === '6'), JSON.stringify(r.codes));
   } finally { s.close(); }
 }
 
