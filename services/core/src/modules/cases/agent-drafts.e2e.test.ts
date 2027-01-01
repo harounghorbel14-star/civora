@@ -173,6 +173,11 @@ describe('drafts by an AI agent, end to end (P10-WAI, ADR-026)', { skip: !adminU
     assert.equal((await call(`/v1/agent/drafts/${draft}/document`, t.agent)).status, 404, 'answered: the document is closed to the agent again');
     assert.deepEqual((await call('/v1/agent/drafts', t.agent)).body.drafts, []);
 
+    // S10-13: the digest the history keeps for good holds random bytes, so the values cannot be found again by trying them all.
+    const digest = async () => (await owner.query(`select encode(proposal_sha256, 'hex') as kept, encode(sha256(convert_to(proposal::text, 'UTF8')), 'hex') as plain,
+      encode(sha256(proposal_salt || convert_to(proposal::text, 'UTF8')), 'hex') as salted, proposal_salt as salt from cases.draft_request where id = $1`, [draft])).rows[0];
+    const waiting = await digest();
+    assert.ok(waiting.kept === waiting.salted && waiting.kept !== waiting.plain, 'while it waits, the digest proves what was proposed');
     const seen = (await call(`/v1/workspace/cases/${c.id}/drafts`, t.colleague)).body;
     assert.deepEqual([seen.available, seen.canRequest, seen.canReview, seen.drafts[0].state, seen.drafts[0].proposal], [true, false, false, 'proposed', PROPOSAL]);
     const verdict = { outcome: 'accepted', fields: { document_number: 'accepted', family_name: 'corrected', given_name: 'rejected' } };
@@ -184,6 +189,8 @@ describe('drafts by an AI agent, end to end (P10-WAI, ADR-026)', { skip: !adminU
     assert.equal((await review('officer')).status, 200);
     assert.equal((await review('officer')).status, 409, 'once');
 
+    const after = await digest();
+    assert.deepEqual([after.kept, after.salt], [waiting.kept, null], 'the random bytes go with the values');
     const h = await history(c.id);
     assert.equal(h.chainIntact, true);
     assert.equal(h.version, 2, 'a draft is not a step: only the claim moved the version');

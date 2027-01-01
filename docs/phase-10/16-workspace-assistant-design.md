@@ -159,7 +159,7 @@ A closed form (`drafts.ts`): the kind of document, and values of at most 200 cha
 
 ### 8.4 The record, and what is kept
 
-- **In the case's hash-chained history:** asked (the officer); document read, proposed or failed (`system`, naming the agent and for whom); reviewed (the officer, with the verdict on each field and the proposal's SHA-256). **Never a value.**
+- **In the case's hash-chained history:** asked (the officer); document read, proposed or failed (`system`, naming the agent and for whom); reviewed (the officer, with the verdict on each field and the proposal's digest). **Never a value.** The digest is the SHA-256 of 32 random bytes and the proposal. The random bytes are deleted with the values, so the digest cannot be used to find them again (S10-13, [17](17-phase-10-review-and-acceptance-checklist.md) §1).
 - **Values are deleted** when the officer reviews the draft, or after 7 days. An expired draft is not shown even before the sweep deletes it.
 - The applicant's view says nothing about drafts.
 - PROPOSED (P10-PV24): 30 minutes for a request, 7 days for a proposal, 10 requests a document.
