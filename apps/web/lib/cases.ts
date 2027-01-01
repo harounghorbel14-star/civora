@@ -189,8 +189,9 @@ export const PUBLIC_STATUSES = ['received', 'in-analysis', 'information-requeste
 export const statusKey = (s: string | null): string => `req.status.${(PUBLIC_STATUSES as readonly string[]).includes(s ?? '') ? s : 'received'}`;
 
 /** Who did a step and what it was, as message keys and values, for the staff history (labels from the pack). */
-export function historyLine(e: HistoryEvent, ct: CaseTypeDef | undefined, me: string | null, lang: Lang): { who: [string, Record<string, string>]; what: [string, Record<string, string>] } {
-  const who: [string, Record<string, string>] = e.actorKind === 'system' ? ['ws.actor.system', {}]
+export function historyLine(e: HistoryEvent, ct: CaseTypeDef | undefined, me: string | null, lang: Lang, documents: CaseDocument[] = []): { who: [string, Record<string, string>]; what: [string, Record<string, string>] } {
+  // What the Workspace assistant did is recorded as the system's act, naming the agent (P10-WAI): it is not "automatic".
+  const who: [string, Record<string, string>] = e.actorKind === 'system' ? [e.transition.startsWith('draft-') ? 'ws.actor.assistant' : 'ws.actor.system', {}]
     : e.actorKind === 'applicant' ? ['ws.actor.applicant', {}]
       : e.actorId && e.actorId === me ? ['ws.actor.you', {}]
         : [`ws.actor.${e.actorKind}`, { id: shortId(e.actorId ?? '') }];
@@ -208,6 +209,8 @@ export function historyLine(e: HistoryEvent, ct: CaseTypeDef | undefined, me: st
     case 'assign': return { who, what: ['ws.event.assign', { id: shortId(String(e.data?.assignee ?? '')) }] };
     case 'document-added': return { who, what: ['ws.event.document-added', { document: doc(e.data?.documentCode) }] };
     case 'document-refused': return { who, what: ['ws.event.document-refused', { document: doc(e.data?.documentCode) }] };
+    case 'draft-requested': case 'draft-document-read': case 'draft-proposed': case 'draft-failed': case 'draft-reviewed':
+      return { who, what: [`ws.event.${e.transition}`, { document: doc(documents.find((d) => d.id === e.data?.documentId)?.documentCode) }] };
     case 'sla-escalated': return { who, what: ['ws.event.sla-escalated', {}] };
     case 'sla-extended': return { who, what: ['ws.event.sla-extended', {}] };
     default: {

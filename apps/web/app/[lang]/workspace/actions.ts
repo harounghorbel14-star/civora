@@ -6,6 +6,7 @@ import { CODE, stepNotice, UUID } from '@/lib/cases';
 import { StepUpRequired } from '@/lib/core';
 import { counterScopesOf } from '@/lib/counter-mandate';
 import { codesOf, decisionNotice, REJECT_REASONS, REVOKE_REASONS, UUID as DIPLOMA_UUID } from '@/lib/diplomas';
+import { draftNotice, reviewFrom } from '@/lib/drafts';
 import { isLang, type Lang } from '@/lib/locales';
 import { casePaymentsOf, parseAmount, REFUND_REASONS, refundNotice, refundOf } from '@/lib/payments';
 import { dayOf, runNotice, runOf } from '@/lib/reconciliation';
@@ -49,6 +50,26 @@ async function call(f: Awaited<ReturnType<typeof caseForm>>, path: string, body:
 export async function claimCase(form: FormData): Promise<void> {
   const f = await caseForm(form);
   await call(f, `/v1/workspace/cases/${f.id}:assign`, { expectedVersion: f.version }, 'wsClaimed');
+}
+
+/** The officer who handles the request asks the assistant to read one of its documents (P10-WAI; Cedar AG1 in the core). */
+export async function askAssistant(form: FormData): Promise<void> {
+  const f = await caseForm(form);
+  const documentId = str(form, 'documentId');
+  if (!UUID.test(documentId)) f.back('wsInvalid');
+  const r = await core(f.s, `/v1/workspace/cases/${f.id}/documents/${documentId}/drafts`, f.page, { method: 'POST', body: {} });
+  f.back(draftNotice(r.status, 'wsDraftAsked'));
+}
+
+/** The officer's own check of a reading, field by field, or the whole reading set aside (Cedar AG3). Never a value. */
+export async function reviewAssistant(form: FormData): Promise<void> {
+  const f = await caseForm(form);
+  const draftId = str(form, 'draftId'), aside = str(form, 'do') === 'aside';
+  if (!UUID.test(draftId)) f.back('wsInvalid');
+  const review = reviewFrom(form.getAll('field').map(String), (k) => str(form, k) || null, aside);
+  if (!review) return f.back('wsDraftIncomplete');
+  const r = await core(f.s, `/v1/workspace/cases/${f.id}/drafts/${draftId}:review`, f.page, { method: 'POST', body: review });
+  f.back(draftNotice(r.status, aside ? 'wsDraftAside' : 'wsDraftReviewed'));
 }
 
 /** A supervisor of the office gives the request to one of its members. */
