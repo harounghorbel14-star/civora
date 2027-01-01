@@ -11,6 +11,7 @@
 | Work package | Branch | What | Evidence | State |
 |---|---|---|---|---|
 | 1 | `claude/phase-11-start` | Start record, specification audit, registers | Documents only; no code. Facts checked on 1 January 2027: protection of `main` (GitHub's answer), two newer Medplum images scanned (§5) | Not acceptance |
+| 2 | `claude/phase-11-findings` | One register of 46 findings with dates, checked in CI against the records; the remediation workflow ([02](02-findings-register-and-remediation.md)) | 9 tests; the gate mode fails today, as it must: 4 high findings are open | Not acceptance |
 
 ## 2. Dependency register
 
