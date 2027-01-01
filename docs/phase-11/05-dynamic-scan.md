@@ -39,7 +39,7 @@ The identity checks found nothing: without a token each of the other 123 operati
 
 ## 3. The reviewed list
 
-Six kinds of alert are expected. Each entry names the scans and, where it can, the addresses it covers; the same alert elsewhere fails the run.
+Seven kinds of alert are expected. Each entry names the scans and, where it can, the addresses it covers; the same alert elsewhere fails the run.
 
 | Alert | Why it is not a weakness here |
 |---|---|
@@ -49,6 +49,7 @@ Six kinds of alert are expected. Each entry names the scans and, where it can, t
 | `report-uri` is an old word | The policy sends the new one too |
 | An internal address on the security page | The person's own list of sign-ins; here it is the container network's |
 | A redirect with a large body | The Guide console before its own sign-in. **Each run reads the whole answer**: no person, institution, request or part of the console is in it |
+| The site has no HTTPS | The test apps speak plain HTTP. HTTPS belongs to the public edge: the check that HTTP is sent to HTTPS there is built and waits for the production domain ([gap G5](../phase-3/18-hsts-preload-readiness.md)). ZAP raises it on GitHub's runners and not on the development machine; why was not found |
 
 An entry says that an alert is wrong, or points to an open finding. **A real weakness is never put there to make the run pass**: it goes in the register.
 

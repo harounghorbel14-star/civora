@@ -345,7 +345,7 @@ function judge(r) {
     const entry = reviewed.find((x) => x.rule === e.rule && x.targets.includes(r.name) && where.every((w) => new RegExp(x.where ?? '').test(w)) && [...e.says].every((w) => new RegExp(x.says ?? '').test(w)));
     findings.push({ target: r.name, rule: e.rule, name: e.name, risk: e.risk, confidence: e.confidence, count: e.count, where: where.slice(0, 12), reviewed: entry?.why ?? null, finding: entry?.finding ?? null,
       evidence: String(e.sample.evidence ?? '').slice(0, 120), other: String(e.sample.other ?? '').slice(0, 400), attack: String(e.sample.attack ?? '').slice(0, 120) });
-    if (RISK.indexOf(e.risk) >= 1 && !entry) open.push(`${e.rule} ${e.name} (${e.risk}/${e.confidence}) ×${e.count}: ${where.slice(0, 4).join(', ')}`);
+    if (RISK.indexOf(e.risk) >= 1 && !entry) open.push(`${e.rule} ${e.name} (${e.risk}/${e.confidence}) ×${e.count}: ${where.slice(0, 4).join(', ')}${[...e.says].filter(Boolean).slice(0, 2).map((w) => ` | it says: ${w.replace(/\s+/g, ' ').slice(0, 200)}`).join('')}`);
   }
   report(`${r.name}: no alert of Low risk or more outside the reviewed list (${by.size} kinds of alert)`, open);
   // Signed in, but mostly refused: the scan would have looked at the door only.
