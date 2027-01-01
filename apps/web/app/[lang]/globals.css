@@ -103,6 +103,11 @@ pre[data-testid="draft-read"] { overflow-x: auto; padding: .75rem; border: 1px s
 .summary dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 40rem) { .summary { grid-template-columns: 1fr; } .summary dd { margin-block-end: .5rem; } }
 label.choice { display: block; margin-block: .35rem; }
+/* The Workspace assistant's reading (Phase 10 work package 12d): the choices of a detail and what to look at, in a table cell. */
+.draft-verdict { border: 0; padding: 0; margin: 0; }
+.draft-verdict label.check { margin-block: 0 .35rem; align-items: center; }
+.draft-verdict input { flex: none; margin: 0; }
+.draft-list { margin: 0; padding-inline-start: 1.1rem; }
 [data-deadline="late"] { color: var(--bad-t); font-weight: 600; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .figures table { inline-size: 100%; }

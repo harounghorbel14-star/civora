@@ -187,6 +187,9 @@ jobs:
           # Phase 10 work package 8b (doc phase-10/09): guide-ai (pgvector, the 26 drafts, no model) and the Guide console in
           # the Workspace: its own client, guide-ai's roles and tenant, corpus, runs, the review queue. Synthetic data only.
           - { half: "Guide console (Workspace)", parts: "guide" }
+          # Phase 10 work package 12d (doc phase-10/16 §10): the Workspace assistant on a request, from the citizen's PDF to
+          # the officer's check, with guide-ai's own worker (no model). Synthetic documents only.
+          - { half: "Workspace assistant", parts: "assistant" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

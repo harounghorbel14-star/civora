@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { notFound } from 'next/navigation';
+import { AssistantDrafts } from '@/components/AssistantDrafts';
 import { Notice } from '@/components/Notice';
 import { fileSize, historyLine, intakeLines, localised, shortId, staffCaseOf, statusKey, UUID } from '@/lib/cases';
+import { draftsOf } from '@/lib/drafts';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { casePaymentsOf, eventKey, feeStatusKey, formatMoney, intentStateKey, REFUND_REASONS, refundReasonKey, refundStateKey, sourceKey } from '@/lib/payments';
@@ -24,9 +26,9 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
   const { notice } = await searchParams;
   const here = `/${lang}/workspace/cases/${id}`;
   const session = await workspaceSession(lang, here);
-  const [r, me, types, offices, p] = await Promise.all([
+  const [r, me, types, offices, p, dr] = await Promise.all([
     core(session, `/v1/cases/${id}`, here), core<{ id?: string }>(session, '/v1/me', here), caseTypes(session, here), officeNames(session, here),
-    core(session, `/v1/cases/${id}/payments`, here),
+    core(session, `/v1/cases/${id}/payments`, here), core(session, `/v1/workspace/cases/${id}/drafts`, here).catch(() => null),
   ]);
   const c = r.status === 200 ? staffCaseOf(r.body) : null;
   if (!c) {
@@ -161,13 +163,15 @@ export default async function StaffCasePage({ params, searchParams }: { params: 
         <p data-testid="ws-missing">{t.t('ws.docs.missing', { list: c.checklist.missingRequired.map((code) => localised(c.checklist.items.find((i) => i.code === code)?.label, lang) || code).join(sep) })}</p>
       ) : null}
 
+      <AssistantDrafts t={t} lang={lang} c={c} ct={ct} drafts={dr?.status === 200 ? draftsOf(dr.body) : null} here={here} />
+
       <h2>{t.t('ws.case.history')}</h2>
       <table className="worklist" data-testid="ws-history">
         <caption className="visually-hidden">{t.t('ws.case.history')}</caption>
         <thead><tr><th scope="col">{t.t('ws.col.when')}</th><th scope="col">{t.t('ws.col.who')}</th><th scope="col">{t.t('ws.col.what')}</th><th scope="col">{t.t('ws.col.reason')}</th><th scope="col">{t.t('ws.col.note')}</th></tr></thead>
         <tbody>
           {c.history.map((e) => {
-            const l = historyLine(e, ct, myId, lang);
+            const l = historyLine(e, ct, myId, lang, c.documents);
             return (
               <tr key={e.seq} data-testid={`ws-event-${e.seq}`} data-transition={e.transition}>
                 <td><time dateTime={e.at}>{dateOf(e.at, lang, true)}</time></td>
