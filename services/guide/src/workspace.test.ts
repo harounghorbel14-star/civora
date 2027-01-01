@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,7 +123,9 @@ describe('the worker (P10-WAI, doc phase-10/16 §9)', () => {
     { when: 'Copy its fields', reply: JSON.stringify({ document_number: '99123456', family_name: 'Ben Salah', given_name: 'Leïla', birth_date: '03/03/1985' }) },
   ];
   interface Open { id: string; mediaType: string; content: Buffer }
-  let server: Server;
+  // Two servers, as in a cell: the staff realm's token endpoint and the core.
+  const servers: Server[] = [];
+  let realm = '';
   let base = '';
   let agent: WorkspaceAgent;
   let keys: ReturnType<typeof createLocalJWKSet>;
@@ -140,34 +142,39 @@ describe('the worker (P10-WAI, doc phase-10/16 §9)', () => {
     agent = { tenantId: TENANT, clientId: 'civora-agent-workspace-synthetic', key: { ...jwk, kid: 'k1', alg: 'ES256' } };
     keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'ES256' }] });
     const read = async (req: IncomingMessage): Promise<string> => { let b = ''; for await (const c of req) b += String(c); return b; };
-    server = createServer((req, res) => void (async () => {
-      const body = await read(req);
-      const route = `${req.method} ${req.url}`;
-      calls.push({ route, auth: req.headers.authorization ?? '', body });
-      const json = (code: number, o: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o)); };
-      const forced = Object.entries(status).find(([k]) => route.includes(k))?.[1];
-      if (forced === 302) { res.writeHead(302, { location: `${base}/elsewhere` }).end(); return; }
-      if (forced) { json(forced, { message: 'no' }); return; }
-      // What the fake Keycloak and the fake core answer, by route. Each checks what it is sent, as the real one does.
-      const draft = drafts.find((d) => req.url?.startsWith(`/v1/agent/drafts/${d.id}/`));
-      const answers = new Map<string, () => Promise<void> | void>([
-        ['POST /token', async () => {
-          const f = new URLSearchParams(body);
-          const { payload } = await jwtVerify(f.get('client_assertion')!, keys, { issuer: agent.clientId, subject: agent.clientId, audience: `${base}/realms/civora-staff` });
-          assert.equal(f.get('grant_type'), 'client_credentials');
-          assert.ok(payload.jti && payload.exp! - payload.iat! === 60);
-          json(200, { access_token: `token-${++issued}-${'x'.repeat(20)}`, expires_in: expires, token_type: 'Bearer' });
-        }],
-        ['GET /v1/agent/drafts', () => json(200, { drafts: drafts.map((d) => ({ id: d.id, documentCode: 'id-copy', mediaType: d.mediaType, sizeBytes: d.content.length, requestedAt: new Date() })) })],
-        [`GET /v1/agent/drafts/${draft?.id}/document`, () => { res.writeHead(200, { 'content-type': draft!.mediaType }).end(draft!.content); }],
-        ...['proposal', 'failure'].map((x): [string, () => void] => [`POST /v1/agent/drafts/${draft?.id}/${x}`, () => { drafts = drafts.filter((d) => d !== draft); res.writeHead(204).end(); }]),
-      ]);
-      await (answers.get(route) ?? (() => json(404, { message: 'not found' })))();
-    })().catch((e: unknown) => { res.writeHead(500).end(String(e)); }));
-    await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const json = (res: ServerResponse, code: number, o: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o)); };
+    /** A server that records what it is asked, and answers what a test forces, or else as `answer` says. */
+    const serve = async (answer: (route: string, body: string, res: ServerResponse) => Promise<void> | void): Promise<string> => {
+      const server = createServer((req, res) => void (async () => {
+        const body = await read(req);
+        const route = `${req.method} ${req.url}`;
+        calls.push({ route, auth: req.headers.authorization ?? '', body });
+        const forced = Object.entries(status).find(([k]) => route.includes(k))?.[1];
+        if (forced === 302) { res.writeHead(302, { location: `${base}/elsewhere` }).end(); return; }
+        if (forced) { json(res, forced, { message: 'no' }); return; }
+        await answer(route, body, res);
+      })().catch((e: unknown) => { res.writeHead(500).end(String(e)); }));
+      servers.push(server);
+      await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+      return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    };
+    // The token endpoint checks the assertion of everything it is sent, as Keycloak does.
+    realm = await serve(async (_route, body, res) => {
+      const f = new URLSearchParams(body);
+      const { payload } = await jwtVerify(f.get('client_assertion')!, keys, { issuer: agent.clientId, subject: agent.clientId, audience: `${realm}/realms/civora-staff` });
+      assert.equal(f.get('grant_type'), 'client_credentials');
+      assert.ok(payload.jti && payload.exp! - payload.iat! === 60);
+      json(res, 200, { access_token: `token-${++issued}-${'x'.repeat(20)}`, expires_in: expires, token_type: 'Bearer' });
+    });
+    base = await serve((route, _body, res) => {
+      const draft = drafts.find((d) => route.includes(` /v1/agent/drafts/${d.id}/`));
+      if (route === 'GET /v1/agent/drafts') json(res, 200, { drafts: drafts.map((d) => ({ id: d.id, documentCode: 'id-copy', mediaType: d.mediaType, sizeBytes: d.content.length, requestedAt: new Date() })) });
+      else if (!draft) json(res, 404, { message: 'not found' });
+      else if (route.endsWith('/document')) res.writeHead(200, { 'content-type': draft.mediaType }).end(draft.content);
+      else { drafts = drafts.filter((d) => d !== draft); res.writeHead(204).end(); }
+    });
   });
-  after(() => { server.closeAllConnections(); server.close(); });
+  after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
   beforeEach(() => { drafts = []; calls = []; status = {}; expires = 300; issued = 0; });
 
   const open = (n: number, name: string | Buffer, mediaType = 'application/pdf'): Open => ({ id: `${DRAFT}${n}`, mediaType, content: typeof name === 'string' ? fixture(name) : name });
@@ -181,7 +188,7 @@ describe('the worker (P10-WAI, doc phase-10/16 §9)', () => {
     });
     const reports: WorkerLog[] = [];
     const warnings: string[] = [];
-    const client = new CoreClient(agent, { coreUrl: base, issuer: `${base}/realms/civora-staff`, tokenUrl: `${base}/token` }, fetch, over.now);
+    const client = new CoreClient(agent, { coreUrl: base, issuer: `${realm}/realms/civora-staff`, tokenUrl: `${realm}/token` }, fetch, over.now);
     const worker = new WorkspaceWorker({
       agents: [{ tenantId: TENANT, core: client }], reader: over.reader ?? new DocumentReader(gateway, 'test'), gateway, text: documentText,
       report: (l) => reports.push(l), warn: (m) => warnings.push(m),
