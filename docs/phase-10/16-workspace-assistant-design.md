@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Date | 1 January 2027 |
-| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in three parts. **Part a: the reader** (§1–§6). **Part b: the agent's identity, its policies and its access through the core's API** (§8). Part c: the worker in guide-ai that joins them, the agent's account in Keycloak, and the officer's review screen |
+| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in four parts. **Part a: the reader** (§1–§6). **Part b: the agent's identity, its policies and its access through the core's API** (§8). **Part c: the worker in guide-ai that joins them, and the agent's account in Keycloak** (§9). Part d: the officer's review screen and the whole journey |
 | Specification items | P10-WAI (P1-D14, decided by P10-DEC3); ADR-026; Phase 2 doc 12 §12.4 and §12.5 |
-| Status | Parts a and b built and tested. Part c (the worker in guide-ai, its account in Keycloak, the officer's screen) is next. Part a: **Nothing calls the reader in the service**: it has no route, reads no case and stores nothing, and the assistant's switch is off in the pack. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
+| Status | Parts a, b and c built and tested. Part d (the officer's screen) is next: until then a draft can be asked for through the API only. The assistant's switch is off in the pack, and its worker runs in dev and test only, where an operator gives it an account. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
 
 ## 1. What the reader does
 
@@ -127,7 +127,7 @@ Weakest fields in recall: the certificate's number (10 of 14), the member number
 
 - Q10-7: which documents and institutions come first, and who reviews the sets.
 - Q10-10: OCR, without which photos and scans cannot be read.
-- Part c: the worker, the agent's account and the officer's screen. Until then no agent token exists outside tests.
+- Part c: the worker and the agent's account (§9). Part d: the officer's screen.
 - What an institution does with an accepted value (today: nothing; the officer has read and checked it), with Q10-7.
 
 ## 8. Part b: the agent in the core
@@ -174,6 +174,55 @@ The database refuses a supervisor who confirms their own step by looking at the 
 
 ### 8.7 Limits
 
-- The agent's token is a bearer token of 5 minutes, not bound to a key. Binding it (DPoP) is for part c or the security review.
+- The agent's token is a bearer token of 5 minutes, not bound to a key. Binding it (DPoP) is for the security review (§9.5).
 - The core trusts the realm to give `ai-agent-*` roles only to agents' accounts.
 - A second reading within the 30 minutes of a request is not a second event.
+
+## 9. Part c: the worker, and the agent's account
+
+### 9.1 What it does
+
+`services/guide/src/workspace/`. Every 5 seconds, for each institution it has an account in, guide-ai asks the core which drafts officers are waiting for, reads each one's document, and answers with a proposal (§8.3) or a code: `image`, `no-text`, `too-many-pages`, `too-long`, `unreadable`, `timeout`, `health`, `disabled`, `internal`.
+
+- **One document at a time**, because the public Guide shares the model.
+- **It keeps nothing.** A document is in memory while it is read. The log and the metric (`civora_guide_workspace_drafts_total`) hold the outcome, a code and the time taken: no value, request, case, person or institution.
+- **Switched off or stopped, it does not even ask.** The switch and the operator's stop are read again before each document.
+- **When the core or Keycloak does not answer** it asks less often, up to once a minute. A document is tried twice, then its request lapses in the core. A shutdown answers nothing: the request stays open for another replica.
+
+### 9.2 The text of a PDF
+
+The core accepts PDF, JPEG and PNG. A photo or a scan has no text: the officer is told so (OCR is Q10-10).
+
+- **The library:** `pdfjs-dist` 6.5.438 (Mozilla's pdf.js; Apache-2.0; exact version). It has no dependency but an optional native drawing add-on, which is not installed (`ignoredOptionalDependencies`): guide-ai never draws a page.
+- **Lines are rebuilt from positions** (`pdf-lines.ts`). A PDF holds drawn glyphs: an Arabic line arrives as single letters from left to right. Such a line is read from the right, its numbers and Latin words from the left. A wide gap becomes the border between two cells.
+- **A PDF is untrusted input to a large parser, so it is read in a process of its own** (`pdf-child.mts`), killed after 20 seconds: no environment (so no secret in it), a heap of 256 MB, and Node's permission model, which lets it read its own code and pdf.js, write nothing and start nothing. On the image's Node 26 it has no network either. **On Node 22 (CI, a developer's machine) the permission model does not cover the network.**
+- PROPOSED (P10-PV25): 5 pages, 20,000 characters, 20 seconds.
+
+### 9.3 The account
+
+`infra/keycloak/configure-workspace-agent.py`, run by the platform operator for each institution. Its client, `civora-agent-workspace-<institution>`:
+
+- signs in with its own key (private_key_jwt, ES256). It has no secret, password or browser sign-in;
+- gets tokens of 5 minutes, for the core alone, with the institution hardcoded and one role, `ai-agent-workspace-assistant`.
+
+The script stops if anyone else holds that role. `check-realm-security.py` holds every agent's client and account to these rules, with 15 negative controls.
+
+### 9.4 Settings
+
+Dev and test only: guide-ai does not start with them elsewhere. Without them it has no worker.
+
+| Variable | What |
+|---|---|
+| `GUIDE_CORE_URL` | The core's address |
+| `GUIDE_WORKSPACE_AGENTS_FILE` | `[{ "tenantId", "clientId", "keyFile" }]`, one per institution; each key in a file of its own |
+| `OIDC_TOKEN_URL_STAFF` | Only when the staff realm's token address differs from the issuer's |
+
+The chart does not set them, and its network policy does not let guide-ai reach the core: a cell gets the assistant only after Q10-7 and the independent review.
+
+### 9.5 Limits
+
+- **Text a person cannot see is read like any other.** A PDF can hold text that is white, tiny or behind a picture. An applicant could hide a value there, and it could be marked `agreed`. The officer must compare each value with the document itself; the screen (part d) must say so.
+- Values typed into a PDF's form fields, and text that is not written straight across the page, are not read.
+- The reader was measured on plain text (§4), not on PDFs. The fixtures are three synthetic PDFs printed by Chromium; other programs' PDFs may be laid out in ways not seen here.
+- The token is a bearer token: whoever takes it from guide-ai's memory can use it for 5 minutes, for open requests of one institution.
+- The process is a limit on damage, not a proof: a fault in Node's permission model would be one in this barrier.

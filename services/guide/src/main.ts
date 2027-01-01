@@ -22,6 +22,10 @@ import { GuideStore } from './store/guide-store';
 import { Handoffs } from './store/handoffs';
 import { createMetricsServer, Metrics } from './metrics';
 import { CitizenVerifier } from './auth/citizen';
+import { documentText } from './documents/pdf-text';
+import { DocumentReader } from './documents/reader';
+import { CoreClient, readAgents, type WorkspaceAgent } from './workspace/core-client';
+import { WorkspaceWorker } from './workspace/worker';
 
 /** guide-ai (Phase 10). Fails closed: a configuration error stops the start with one line on stderr and exit 1. */
 async function main(): Promise<void> {
@@ -29,8 +33,10 @@ async function main(): Promise<void> {
   let gateway;
   let storePool;
   let stops;
+  let workspaceAgents: WorkspaceAgent[] = [];
   try {
     cfg = loadConfig(process.env);
+    if (cfg.workspace) workspaceAgents = readAgents(cfg.workspace.agentsFile);
     // The operator's stops are read from the guide store by every replica (work package 9b): a stop holds across replicas
     // and restarts; while they cannot be read, every agent counts as stopped.
     storePool = new Pool({ connectionString: cfg.storeDatabaseUrl, max: 5, statement_timeout: 10_000 });
@@ -97,6 +103,19 @@ async function main(): Promise<void> {
       }
     })
     .catch(() => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'guide store purge failed' })}\n`));
+  // 12 (P10-WAI): the Workspace assistant answers officers' requests in the core, signed in as itself, for each institution.
+  let worker: WorkspaceWorker | null = null;
+  if (cfg.workspace) {
+    const { coreUrl, tokenUrl } = cfg.workspace;
+    const issuer = cfg.staffIssuer;
+    worker = new WorkspaceWorker({
+      agents: workspaceAgents.map((a) => ({ tenantId: a.tenantId, core: new CoreClient(a, { coreUrl, tokenUrl, issuer }) })),
+      reader: new DocumentReader(gateway, cfg.environment), gateway, text: documentText,
+      report: (l) => { metrics.draft(l.outcome); process.stdout.write(`${JSON.stringify({ level: 'info', msg: 'workspace draft', ...l })}\n`); },
+      warn: (error) => process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'workspace assistant', error })}\n`),
+    });
+    worker.start();
+  }
   stops.watch();
   purge();
   const purgeTimer = setInterval(purge, 3_600_000);
@@ -107,7 +126,8 @@ async function main(): Promise<void> {
     clearInterval(purgeTimer);
     stops.close();
     metricsServer.close();
-    server.close(() => void Promise.all([pool.end(), storePool.end()]).then(() => process.exit(0)));
+    const idle = worker?.stop();
+    server.close(() => void Promise.resolve(idle).then(() => Promise.all([pool.end(), storePool.end()])).then(() => process.exit(0)));
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

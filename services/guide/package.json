@@ -20,6 +20,7 @@
     "jose": "6.2.15",
     "node-llama-cpp": "3.22.5",
     "node-pg-migrate": "8.0.4",
+    "pdfjs-dist": "6.5.438",
     "pg": "8.23.1"
   },
   "devDependencies": {
