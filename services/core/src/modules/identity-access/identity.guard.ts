@@ -6,6 +6,7 @@ import { packLocale } from './locale';
 import { ADAPTIVE_CONTROLS, IAM_REPOSITORY, TOKEN_VERIFIER } from './tokens';
 import type { AdaptiveControls } from './adaptive-context';
 import type { IamRepository } from './iam.repository';
+import { isAgentToken } from './agent.guard';
 import { TokenError, type TokenVerifier, type VerifiedToken } from './token-verifier';
 import { type DpopConfig, DpopError, loadDpopConfig, verifyDpopProof } from './dpop';
 
@@ -48,6 +49,8 @@ export class IdentityGuard implements CanActivate {
       if (e instanceof TokenError) return this.deny(res, 'invalid_token');
       throw new HttpException('Token verification unavailable', HttpStatus.SERVICE_UNAVAILABLE);
     }
+    // An AI agent is not a person and has routes of its own (agent.guard.ts): refused here before anything is recorded.
+    if (isAgentToken(token)) return this.deny(res, 'invalid_token');
     if (token.jkt) {
       const proof = req.headers.dpop;
       if (scheme !== 'DPoP' || typeof proof !== 'string') return this.deny(res, 'invalid_token', 'DPoP');

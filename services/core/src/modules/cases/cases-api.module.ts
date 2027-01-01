@@ -7,8 +7,10 @@ import { loadMalwareScanner } from '../../common/malware-scanner';
 import { loadObjectStore, S3ObjectStore } from '../../common/object-store';
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { COUNTRY_PACK } from '../../country-config/country-config.module';
+import { FLAGS } from '../../flags/flags.module';
+import type { FlagClient } from '@civora/feature-flags';
 import { IdentityAccessModule, POLICY_ENGINE, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
-import { CasesController, CaseTypesController, OfferingsController, WorkspaceCasesController } from './cases.controller';
+import { AgentDraftsController, CasesController, CaseTypesController, OfferingsController, WorkspaceCasesController } from './cases.controller';
 import { type Caller, CasesRepository } from './cases.repository';
 import { Cases, type DocumentServices } from './cases.service';
 import { SlaSweeper } from './sla-sweeper';
@@ -45,7 +47,7 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
 
 @Module({
   imports: [IdentityAccessModule],
-  controllers: [CaseTypesController, CasesController, WorkspaceCasesController, OfferingsController],
+  controllers: [AgentDraftsController, CaseTypesController, CasesController, WorkspaceCasesController, OfferingsController],
   providers: [
     SlaSweeper,
     {
@@ -65,14 +67,15 @@ async function documentServices(env: NodeJS.ProcessEnv = process.env): Promise<D
     },
     {
       provide: CASES,
-      inject: [APP_CONFIG, COUNTRY_PACK, POLICY_ENGINE, STAFF_DIRECTORY],
-      useFactory: async (cfg: AppConfig, pack: LoadedPack, policy: PolicyEngine, staff: StaffDirectory | null): Promise<Cases | null> => {
+      inject: [APP_CONFIG, COUNTRY_PACK, POLICY_ENGINE, STAFF_DIRECTORY, FLAGS],
+      useFactory: async (cfg: AppConfig, pack: LoadedPack, policy: PolicyEngine, staff: StaffDirectory | null, flags: FlagClient): Promise<Cases | null> => {
         if (!cfg.databaseUrl || !staff) return null;
         const ctx = (c: Caller) => ({ personId: c.personId, tenantId: c.tenantId!, tenantAdmin: c.tenantAdmin });
         return new Cases(new CasesRepository(resilientPool({ connectionString: cfg.databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10_000 }, 'cases')), pack, policy, {
           isMember: async (c, personId, unitId) => !!c.tenantId && (await staff.roleIn(ctx(c), personId, unitId)) !== null,
           unitExists: async (c, unitId) => !!c.tenantId && staff.unitExists(ctx(c), unitId),
-        }, await documentServices());
+          unitsOf: async (tenantId, personId) => (await staff.memberships({ personId, tenantId, tenantAdmin: false })).map((m) => m.unitId),
+        }, await documentServices(), undefined, (flag, tenantId) => flags.getBooleanValue(flag, false, { tenantId }));
       },
     },
   ],

@@ -3603,6 +3603,113 @@
         ]
       }
     },
+    "/v1/agent/drafts": {
+      "get": {
+        "operationId": "AgentDraftsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The drafts officers asked this agent for and are waiting for (at most 20). No personal data",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agent/drafts/{draftId}/document": {
+      "get": {
+        "operationId": "AgentDraftsController_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The document of an open request; the reading is recorded in the case's history with the officer it is for",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agent/drafts/{draftId}/failure": {
+      "post": {
+        "operationId": "AgentDraftsController_fail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The agent could not read the document: a code, no text",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/v1/agent/drafts/{draftId}/proposal": {
+      "post": {
+        "operationId": "AgentDraftsController_propose",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The agent's proposal, in a closed form: the kind of document and values copied from it. An officer reviews it",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/v1/appointment-offices": {
       "get": {
         "operationId": "AppointmentOfficesController_offices",
@@ -7325,6 +7432,109 @@
         "summary": "A fund's callback: a claim's state changed (the fund only; no user token; P9-F2). Verified against the fund's signature and a five-minute window before it is read; an event already received is not applied twice; an answer older than the one CIVORA has changes nothing. 200 for every verified event, whether or not CIVORA follows the claim",
         "tags": [
           "benefits"
+        ]
+      }
+    },
+    "/v1/workspace/cases/{id}/documents/{documentId}/drafts": {
+      "post": {
+        "operationId": "WorkspaceCasesController_requestDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask the Workspace assistant for a draft on one document: the officer the case is assigned to (P10-WAI, Cedar AG1). 503 where its switch is off",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/cases/{id}/drafts": {
+      "get": {
+        "operationId": "WorkspaceCasesController_drafts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The assistant's drafts on a case, for staff who may see it. A draft is a proposal to check, never a decision",
+        "tags": [
+          "cases"
+        ]
+      }
+    },
+    "/v1/workspace/cases/{id}/drafts/{draftId}:review": {
+      "post": {
+        "operationId": "WorkspaceCasesController_reviewDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "draftId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Accept or reject a draft, with a verdict on each field (Cedar AG3); recorded in the case's history, and the values read from the document are deleted",
+        "tags": [
+          "cases"
         ]
       }
     },

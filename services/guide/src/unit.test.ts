@@ -30,6 +30,20 @@ describe('environment and configuration (fail closed)', () => {
     for (const e of ENVIRONMENTS) assert.equal(civoraEnvironment({ CIVORA_ENV: e }), e);
   });
 
+  it('the Workspace assistant: off without its two settings, which go together, and refused outside dev and test', () => {
+    assert.equal(loadConfig(BASE).workspace, null);
+    const on = { ...BASE, GUIDE_CORE_URL: 'http://civora-core:3000/', GUIDE_WORKSPACE_AGENTS_FILE: '/run/secrets/agents.json' };
+    const issuer = loadConfig(BASE).staffIssuer;
+    assert.deepEqual(loadConfig(on).workspace, { coreUrl: 'http://civora-core:3000', tokenUrl: `${issuer}/protocol/openid-connect/token`, agentsFile: '/run/secrets/agents.json' });
+    assert.equal(loadConfig({ ...on, OIDC_TOKEN_URL_STAFF: 'http://keycloak:8080/t' }).workspace?.tokenUrl, 'http://keycloak:8080/t');
+    assert.throws(() => loadConfig({ ...on, GUIDE_CORE_URL: undefined }), /go together/);
+    assert.throws(() => loadConfig({ ...on, GUIDE_WORKSPACE_AGENTS_FILE: undefined }), /go together/);
+    assert.throws(() => loadConfig({ ...on, GUIDE_WORKSPACE_AGENTS_FILE: 'agents.json' }), /an absolute path/);
+    assert.throws(() => loadConfig({ ...on, GUIDE_CORE_URL: 'http://civora-core:3000/v1' }), /without a path/);
+    assert.throws(() => loadConfig({ ...on, OIDC_TOKEN_URL_STAFF: 'keycloak' }), /not a URL/);
+    assert.throws(() => loadConfig({ ...on, CIVORA_ENV: 'staging', CATALOGUE_URL: 'https://directory.example' }), /dev and test only|refused in staging|must be https/);
+  });
+
   it('refuses drafts, a local key set and a missing directory URL outside dev and test', () => {
     assert.equal(loadConfig(BASE).draftsDir, null);
     assert.equal(loadConfig({ ...BASE, GUIDE_DRAFTS_DIR: DRAFTS }).draftsDir, DRAFTS);

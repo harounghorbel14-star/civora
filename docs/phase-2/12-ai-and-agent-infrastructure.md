@@ -73,7 +73,7 @@ Other gateway responsibilities:
 | GPU capacity in Tunisia | Node role `gpu` in the cell module's vocabulary; Kubernetes node labels and taints pattern | Phase 10, after hosting selection (E-07) [U — TN GPU availability] |
 | Vector search | pgvector on `pg-public` (T3 only) | Phase 10 |
 | Corpus provenance | The data inventory rows DI-37 to DI-39 define the fields | Phase 5 (Directory) / 10 |
-| Policies | Cedar entity type `Agent` planned; the conformance table will get agent cases | Phase 10 |
+| Policies | Cedar entity type `Agent` built in Phase 10 (work package 12: `agents.cedar`, 36 conformance cases) | Phase 10 |
 
 ## 12.7 Not in scope
 

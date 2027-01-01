@@ -51,7 +51,7 @@ type WorkspaceContext = {
 };
 
 action "servicecase:view", "servicecase:act", "servicecase:validate", "servicecase:claim", "servicecase:assign"
-  appliesTo { principal: [Officer], resource: [ServiceCase], context: WorkspaceContext };
+  appliesTo { principal: [Officer, Agent], resource: [ServiceCase], context: WorkspaceContext };
 
 // ---- Appointments (Phase 6 week 5, P6-F7, P6-D4): the appointments at an office, and the office's calendar. ----
 entity Appointment = { tenant: Tenant, office: Office };
@@ -113,3 +113,20 @@ action "diploma:approve"
   appliesTo { principal: [Officer], resource: [DiplomaBatch], context: WorkspaceContext };
 action "diploma:revoke"
   appliesTo { principal: [Officer], resource: [IssuedDiploma], context: WorkspaceContext };
+
+// ---- AI agents (Phase 10 work package 12, P10-WAI, ADR-026). Agents may be asked about servicecase actions so that the
+// policies can refuse them by name (FAG1). A DraftRequest is one draft an officer asked for, on one document of a case.
+entity Agent = { tenant: Tenant, name: String };
+entity DraftRequest = { tenant: Tenant, office: Office, agent: Agent, requestedBy: Officer, assignee?: Officer };
+
+type DraftContext = {
+  open: Bool,
+  enabled: Bool,
+};
+
+action "draft:request"
+  appliesTo { principal: [Officer, Agent], resource: [ServiceCase], context: WorkspaceContext };
+action "draft:read-document", "draft:propose"
+  appliesTo { principal: [Agent], resource: [DraftRequest], context: DraftContext };
+action "draft:review"
+  appliesTo { principal: [Officer, Agent], resource: [DraftRequest], context: DraftContext };
