@@ -50,6 +50,7 @@
         "services/health-bridge/src/http.ts",
         "services/health-bridge/src/keys/key-service.ts",
         "services/health-bridge/src/tools/provision-medplum.ts",
+        "services/guide/src/eval/documents.ts",
         "services/guide/src/eval/sets.ts",
         "services/guide/src/tools/draft-golden.ts",
         "services/guide/src/eval/runs.ts",
