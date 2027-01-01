@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import type { ApplicantCase } from './case-references';
+import type { DraftProposal } from './drafts';
 
 /** The caller as the verified token describes it (ADR-016): never from the request body or path. */
 export interface Caller {
@@ -98,6 +99,17 @@ export interface DashboardRows {
   reasons: { officeId: string; caseType: string; reasonCode: string; n: number }[];
   workload: { officeId: string; assignee: string; open: number; overdue: number; closed: number }[];
   mine: { open: number; overdue: number };
+}
+
+/** One draft asked of an AI agent (Phase 10 work package 12), as staff who may see the case see it. */
+export interface DraftRow {
+  id: string; documentId: string; agent: string; requestedBy: string; requestedAt: Date; expiresAt: Date; state: 'requested' | 'proposed' | 'failed' | 'accepted' | 'rejected';
+  proposedAt: Date | null; proposal: DraftProposal | null; failure: string | null; reviewedBy: string | null; reviewedAt: Date | null; review: Record<string, string> | null;
+}
+/** What the API decides with when an agent acts on a request, as the database holds it now. */
+export interface AgentDraftRow {
+  id: string; caseId: string; tenantId: string; officeId: string; jurisdiction: string; assignee: string | null; requestedBy: string; open: boolean;
+  documentId: string; documentCode: string; objectKey: string; mediaType: string; sha256: Buffer;
 }
 
 export interface StatusRow { reference: string; tenantId: string; applicantId: string; publicStatus: string; since: Date; institution: Record<string, string> }
@@ -333,6 +345,46 @@ export class CasesRepository {
     const r = await this.pool.query<StatusRow>(
       'select reference, tenant_id as "tenantId", applicant_id as "applicantId", public_status as "publicStatus", since, institution from cases.status_by_reference($1)', [reference]);
     return r.rows[0] ?? null;
+  }
+
+  async requestDraft(caller: Caller, caseId: string, documentId: string, agent: string): Promise<{ id: string; expiresAt: Date }> {
+    return this.as(caller, async (c) => (await c.query('select id, expires_at as "expiresAt" from cases.request_draft($1, $2, $3)', [caseId, documentId, agent])).rows[0]);
+  }
+
+  /** The drafts of a case, the newest first. A lapsed one reads as failed (expired) even before the sweep clears it. */
+  async drafts(caller: Caller, caseId: string): Promise<DraftRow[]> {
+    return this.as(caller, async (c) => (await c.query<DraftRow>(
+      `select id, document_id as "documentId", agent, requested_by as "requestedBy", requested_at as "requestedAt", expires_at as "expiresAt", proposed_at as "proposedAt",
+              case when lapsed then 'failed' else state end as state, case when lapsed then 'expired' else failure end as failure, case when lapsed then null else proposal end as proposal,
+              reviewed_by as "reviewedBy", reviewed_at as "reviewedAt", review
+         from (select r.*, r.state in ('requested', 'proposed') and r.expires_at <= now() as lapsed from cases.draft_request r where r.case_id = $1) d order by requested_at desc limit 100`, [caseId])).rows);
+  }
+
+  async reviewDraft(caller: Caller, caseId: string, id: string, outcome: string, review: Record<string, string>): Promise<void> {
+    await this.as(caller, async (c) => { await c.query('select cases.review_draft($1, $2, $3, $4)', [caseId, id, outcome, review]); });
+  }
+
+  /** The agents' side: no person, no office. Each function takes the institution and the agent from the verified token. */
+  private async asAgent<T>(fn: () => Promise<T>): Promise<T> {
+    try { return await fn(); } catch (e) { return mapError(e); }
+  }
+
+  async agentOpenDrafts(tenantId: string, agent: string): Promise<{ id: string; documentCode: string; mediaType: string; sizeBytes: number; requestedAt: Date }[]> {
+    return (await this.pool.query(`select id, document_code as "documentCode", media_type as "mediaType", size_bytes as "sizeBytes", requested_at as "requestedAt"
+      from cases.agent_open_drafts($1, $2, 20)`, [tenantId, agent])).rows;
+  }
+
+  async agentDraft(tenantId: string, agent: string, id: string): Promise<AgentDraftRow | null> {
+    return (await this.pool.query<AgentDraftRow>(`select id, case_id as "caseId", tenant_id as "tenantId", office_id as "officeId", jurisdiction, assignee, requested_by as "requestedBy", open,
+      document_id as "documentId", document_code as "documentCode", object_key as "objectKey", media_type as "mediaType", sha256 from cases.agent_draft($1, $2, $3)`, [tenantId, agent, id])).rows[0] ?? null;
+  }
+
+  async agentAct(tenantId: string, agent: string, id: string, act: 'read' | 'proposed' | 'failed', x: { proposal?: DraftProposal; failure?: string } = {}): Promise<void> {
+    await this.asAgent(() => this.pool.query('select cases.agent_act($1, $2, $3, $4, $5, $6)', [tenantId, agent, id, act, x.proposal ?? null, x.failure ?? null]));
+  }
+
+  async lapseDrafts(): Promise<number> {
+    return (await this.pool.query<{ n: number }>('select cases.lapse_drafts(500) as n')).rows[0]!.n;
   }
 
   async close(): Promise<void> {

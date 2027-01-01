@@ -43,6 +43,11 @@ export interface GuideConfig {
    * this cell; the /v1/guide/me routes answer 404 and every conversation is anonymous, as in 10a.
    */
   citizens: { issuer: string; jwksUrl: string; clients: Set<string> } | null;
+  /**
+   * The Workspace assistant (work package 12, P10-WAI): the core it works for, and its account for each institution.
+   * Null: it does no work here. Dev and test only: it reads synthetic documents (Q10-7).
+   */
+  workspace: { coreUrl: string; tokenUrl: string; agentsFile: string } | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -123,10 +128,22 @@ export function loadConfig(env: NodeJS.ProcessEnv): GuideConfig {
   } else if (env.OIDC_JWKS_URL_CITIZENS || env.GUIDE_CITIZEN_CLIENTS) {
     throw new Error('OIDC_JWKS_URL_CITIZENS and GUIDE_CITIZEN_CLIENTS need OIDC_ISSUER_CITIZENS');
   }
+  const agentsFile = env.GUIDE_WORKSPACE_AGENTS_FILE || null;
+  const coreUrl = env.GUIDE_CORE_URL?.replace(/\/+$/, '') || null;
+  let workspace: GuideConfig['workspace'] = null;
+  if (agentsFile || coreUrl) {
+    if (!devOrTest) throw new Error(`GUIDE_WORKSPACE_AGENTS_FILE and GUIDE_CORE_URL: the Workspace assistant reads synthetic documents in dev and test only (here ${environment})`);
+    if (!agentsFile || !coreUrl) throw new Error('GUIDE_WORKSPACE_AGENTS_FILE and GUIDE_CORE_URL go together');
+    if (!agentsFile.startsWith('/')) throw new Error('GUIDE_WORKSPACE_AGENTS_FILE: an absolute path');
+    if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(coreUrl)) throw new Error('GUIDE_CORE_URL is an origin, without a path');
+    const tokenUrl = env.OIDC_TOKEN_URL_STAFF || `${staffIssuer}/protocol/openid-connect/token`;
+    if (!/^https?:\/\//.test(tokenUrl)) throw new Error('OIDC_TOKEN_URL_STAFF is not a URL');
+    workspace = { coreUrl, tokenUrl, agentsFile };
+  }
   return {
     environment, port, metricsPort, publicDatabaseUrl, catalogueUrl, draftsDir,
     staffIssuer, staffJwksUrl, localJwksFile, operatorTenant,
     countryPack, countryPacksDir, flagOverridesFile: env.GUIDE_FLAG_OVERRIDES_FILE || null, storeDatabaseUrl, directorySite, trustProxy: trust === 'true',
-    modelsDir, publicUrls, dpopRequiredClients, citizens,
+    modelsDir, publicUrls, dpopRequiredClients, citizens, workspace,
   };
 }

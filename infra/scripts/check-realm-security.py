@@ -271,6 +271,36 @@ PRACTITIONER_PATTERN = "^PR-[0-9]{8}$"
 GUIDE_CLIENTS = {("civora-guide-web", "staff"), ("civora-guide-web", "citizens")}
 
 
+# Phase 10 work package 12 (P10-WAI, ADR-026, doc phase-10/16 §9): an AI agent's account in one institution. Staff realm
+# only, never in Git (configure-workspace-agent.py), a service account with its own key, tokens of at most 5 minutes for
+# the core alone, one hardcoded institution, and a scope that is not everything the account might be given.
+AGENT_CLIENT = re.compile(r"^civora-agent-[a-z]+-[0-9a-f]{8}$")
+
+
+def agent_violations(c, profile):
+    cid, a, v = c.get("clientId"), c.get("attributes", {}), []
+    if profile != "staff" or not AGENT_CLIENT.match(cid or ""):
+        v.append(f"{cid}: an agent's client is civora-agent-<name>-<institution>, in the staff realm only")
+    if c.get("publicClient") or not c.get("serviceAccountsEnabled") or c.get("standardFlowEnabled", True) or c.get("implicitFlowEnabled") \
+            or c.get("directAccessGrantsEnabled", True):
+        v.append(f"{cid}: agent client must be confidential, service account only (no browser or password flows)")
+    if c.get("clientAuthenticatorType") != "client-jwt" or a.get("token.endpoint.auth.signing.alg") != "ES256" or a.get("use.jwks.url") == "true" \
+            or not a.get("jwks.string"):
+        v.append(f"{cid}: agent client signs with its own key, pinned here (private_key_jwt, ES256)")
+    if not 0 < int(a.get("access.token.lifespan") or 0) <= 300:
+        v.append(f"{cid}: agent tokens last at most 5 minutes")
+    if c.get("fullScopeAllowed", True):
+        v.append(f"{cid}: agent client must not carry every role of its account (fullScopeAllowed)")
+    if sorted(m.get("config", {}).get("included.client.audience") or "" for m in c.get("protocolMappers", []) if m.get("protocolMapper") == "oidc-audience-mapper") != ["civora-core"]:
+        v.append(f"{cid}: agent tokens are for the core alone")
+    tenant = [m for m in c.get("protocolMappers", []) if m.get("config", {}).get("claim.name") == "tenant_id"]
+    if len(tenant) != 1 or tenant[0].get("protocolMapper") != "oidc-hardcoded-claim-mapper" or not re.match(UUID_PATTERN, tenant[0]["config"].get("claim.value") or ""):
+        v.append(f"{cid}: agent tokens name one institution, hardcoded")
+    elif not (cid or "").endswith("-" + tenant[0]["config"]["claim.value"][:8]):
+        v.append(f"{cid}: the client's name and its institution differ")
+    return v
+
+
 # The web app's clients (backend-for-frontend), per realm profile: held to the same rules (private_key_jwt, PAR, DPoP).
 WEB_CLIENTS = {("civora-web", "citizens"), ("civora-staff-web", "staff")}
 
@@ -435,8 +465,10 @@ def _violations(r, profile, require_approved_keys=False):
             if c.get("bearerOnly") or cid in BUILT_IN_CLIENTS:
                 continue
             kind = c.get("attributes", {}).get("civora.client-kind")
-            if kind not in ("first-party", "relying-party", "service", "health", "guide"):
-                v.append(f"{cid}: attribute civora.client-kind must be first-party, relying-party, service, health or guide")
+            if kind not in ("first-party", "relying-party", "service", "health", "guide", "agent"):
+                v.append(f"{cid}: attribute civora.client-kind must be first-party, relying-party, service, health, guide or agent")
+            if kind == "agent" or (cid or "").startswith("civora-agent-"):
+                v += agent_violations(c, profile)
             if kind == "first-party" and not audience_core(c):
                 v.append(f"{cid}: first-party client needs the civora-core audience")
             if kind != "health" and audience(c, "civora-health"):
@@ -505,7 +537,14 @@ def _violations(r, profile, require_approved_keys=False):
             if u.get("serviceAccountClientId"):
                 extra = {f"{k}/{n}" for k, names in (u.get("clientRoles") or {}).items() for n in names if n not in SERVICE_ROLES.get(k, set())}
                 extra |= {f"realm/{n}" for n in u.get("realmRoles") or [] if not n.startswith("default-roles-")}
-                if extra:
+                agent = AGENT_CLIENT.match(u["serviceAccountClientId"])
+                if agent:
+                    # An agent's account holds the one role of its name (P10-WAI): not another agent's, not user management.
+                    name = u["serviceAccountClientId"].split("-")[2]
+                    held = {f"{k}/{n}" for k, names in (u.get("clientRoles") or {}).items() for n in names} | {x for x in extra if x.startswith("realm/")}
+                    if len(held) != 1 or not next(iter(held)).startswith(f"realm/ai-agent-{name}"):
+                        v.append(f"account of {u['serviceAccountClientId']} must hold its agent role and nothing else: {', '.join(sorted(held)) or 'no role'}")
+                elif extra:
                     v.append(f"service account of {u['serviceAccountClientId']} has roles beyond user management: {', '.join(sorted(extra))}")
 
     if profile == "dev" and r.get("registrationAllowed"):
@@ -631,6 +670,22 @@ def idp_violations(r):
     return v
 
 
+def add_agent(r):
+    """A good agent's client, as configure-workspace-agent.py makes it, added to a realm for the negative controls."""
+    tenant = "0e1d2c3a-0000-4000-8000-000000000001"
+    c = {"clientId": f"civora-agent-workspace-{tenant[:8]}", "publicClient": False, "serviceAccountsEnabled": True, "standardFlowEnabled": False,
+         "implicitFlowEnabled": False, "directAccessGrantsEnabled": False, "fullScopeAllowed": False, "clientAuthenticatorType": "client-jwt",
+         "attributes": {"civora.client-kind": "agent", "access.token.lifespan": "300", "token.endpoint.auth.signing.alg": "ES256",
+                        "use.jwks.url": "false", "use.jwks.string": "true", "jwks.string": "{\"keys\":[]}"},
+         "protocolMappers": [
+             {"name": "audience civora-core", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-core"}},
+             {"name": "tenant", "protocolMapper": "oidc-hardcoded-claim-mapper", "config": {"claim.name": "tenant_id", "claim.value": tenant}}]}
+    r["clients"].append(c)
+    r.setdefault("users", []).append({"username": f"service-account-{c['clientId']}", "enabled": True, "serviceAccountClientId": c["clientId"],
+                                      "realmRoles": ["default-roles-civora-staff", "ai-agent-workspace-assistant"]})
+    return c
+
+
 def first(r, pred):
     return next(c for c in r["clients"] if pred(c))
 
@@ -672,6 +727,26 @@ def mutations(profile, live=False, approved=False):
             m["staff web app with a client secret"] = lambda r: sweb(r).update(clientAuthenticatorType="client-secret")
             m["staff web app without PAR"] = lambda r: sweb(r)["attributes"].pop("require.pushed.authorization.requests")
             m["staff web app without DPoP"] = lambda r: sweb(r)["attributes"].update({"dpop.bound.access.tokens": "false"})
+            # An agent is not in the realm file: each control adds a good one, then spoils it. The good one alone must pass
+            # (checked below, and live by the realm test).
+            agent = lambda change: lambda r: change(add_agent(r))
+            m["agent with a client secret"] = agent(lambda c: c.update(clientAuthenticatorType="client-secret"))
+            m["agent that can sign in through a browser"] = agent(lambda c: c.update(standardFlowEnabled=True))
+            m["agent with the password grant"] = agent(lambda c: c.update(directAccessGrantsEnabled=True))
+            m["agent with every role of its account"] = agent(lambda c: c.update(fullScopeAllowed=True))
+            m["agent with tokens of an hour"] = agent(lambda c: c["attributes"].update({"access.token.lifespan": "3600"}))
+            m["agent with the health audience"] = agent(lambda c: c["protocolMappers"].append(
+                {"name": "aud-health", "protocolMapper": "oidc-audience-mapper", "config": {"included.client.audience": "civora-health"}}))
+            m["agent whose institution is its account's attribute"] = agent(lambda c: c["protocolMappers"][1].update(protocolMapper="oidc-usermodel-attribute-mapper"))
+            m["agent of another institution than its name says"] = agent(lambda c: c["protocolMappers"][1]["config"].update({"claim.value": "0e1d2c3b-0000-4000-8000-000000000002"}))
+            m["agent without its key"] = agent(lambda c: c["attributes"].pop("jwks.string"))
+            m["agent's client marked as something else"] = agent(lambda c: c["attributes"].update({"civora.client-kind": "service"}) or c.update(fullScopeAllowed=True))
+            account = lambda change: lambda r: change(add_agent(r) and r["users"][-1])
+            m["agent's account with a role of the staff"] = account(lambda u: u["realmRoles"].append("supervisor"))
+            m["agent's account with user management"] = account(lambda u: u.update(clientRoles={"realm-management": ["manage-users"]}))
+            m["agent's account with another agent's role"] = account(lambda u: u.update(realmRoles=["ai-agent-guide"]))
+            m["agent's account without its role"] = account(lambda u: u.update(realmRoles=[]))
+            m["an agent's role for another service"] = lambda r: next(u for u in r["users"] if u.get("serviceAccountClientId")).update(realmRoles=["ai-agent-workspace-assistant"])
             m["staff web app without the tenant claim"] = lambda r: sweb(r).update(protocolMappers=[x for x in sweb(r)["protocolMappers"] if x["name"] != "tenant"])
         m["sign-in events not stored"] = lambda r: r.update(eventsEnabled=False)
         m["sign-in events kept forever"] = lambda r: r.pop("eventsExpiration", None)
@@ -887,6 +962,13 @@ def main():
     if not found:
         print(f"  ok   realm {realm.get('realm')} ({profile} profile): {len(realm.get('clients', []))} clients, flows and roles conform")
     if "--self-test" in args:
+        if profile == "staff":
+            # The controls on agents mean something only if a good agent passes.
+            good = copy.deepcopy(realm)
+            add_agent(good)
+            extra = [x for x in violations(good, profile, live, approved) if x not in found]
+            print(f"  FAIL a good agent's client is refused: {extra}" if extra else "  ok   a good agent's client passes")
+            found += extra
         for name, mutate in mutations(profile, live, approved).items():
             weak = copy.deepcopy(realm)
             mutate(weak)

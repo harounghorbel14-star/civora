@@ -371,7 +371,27 @@ if part guide; then
       --migrations-table schema_migrations_guide_store --check-order >/dev/null)
   guide_port=$(free_port); guide="http://127.0.0.1:$guide_port"
   guide_metrics_port=$(free_port)
-  guide_run=(env CIVORA_ENV=test PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
+  # 12c (P10-WAI): one institution's account for the Workspace assistant, as the platform operator makes it, with a key
+  # made for this run. The institution is not the operator, whose switches the console journey looks at.
+  agent_tenant=0a9e1d77-0000-4000-8000-000000000012
+  node -e 'const c=require("node:crypto"),fs=require("node:fs");const k=c.generateKeyPairSync("ec",{namedCurve:"P-256"}),x={kid:"agent-1",use:"sig",alg:"ES256"};
+fs.writeFileSync(process.argv[1],JSON.stringify({...k.privateKey.export({format:"jwk"}),...x}),{mode:0o600});
+fs.writeFileSync(process.argv[2],JSON.stringify({keys:[{...k.publicKey.export({format:"jwk"}),...x}]}));
+fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[5],clientId:"civora-agent-workspace-"+process.argv[5].slice(0,8),keyFile:process.argv[1]}]));
+fs.writeFileSync(process.argv[4],JSON.stringify({[process.argv[5]]:{"ai.workspace-assistant.enabled":true}}));' \
+    "$work/agent.key.json" "$work/agent.jwks.json" "$work/agents.json" "$work/guide-flags.json" "$agent_tenant"
+  # A fresh admin token: the first one may have expired by now.
+  kc_tok=$(curl -sf --noproxy '*' "$kc/realms/master/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli \
+    -d username=admin --data-urlencode "password=$kc_pw" | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
+  # Twice: the second run must change nothing that matters.
+  for _ in 1 2; do KC_ADMIN_TOKEN="$kc_tok" python3 "$repo/infra/keycloak/configure-workspace-agent.py" --server "$kc" --tenant-id "$agent_tenant" --jwks "$work/agent.jwks.json" \
+    >"$work/agent-account.log" 2>&1 || { echo "  FAIL the Workspace assistant's account could not be made"; cat "$work/agent-account.log"; exit 1; }; done
+  curl -sf --noproxy '*' -X POST -H "Authorization: Bearer $kc_tok" "$kc/admin/realms/civora-staff/partial-export?exportClients=true&exportGroupsAndRoles=true" > "$work/staff.agent.json"
+  if grep -q "civora-agent-workspace-${agent_tenant:0:8}" "$work/staff.agent.json" && out=$(python3 "$checker" "$work/staff.agent.json" --profile staff --live --require-approved-keys); then
+    echo "  ok   the live staff realm conforms with the Workspace assistant's account in it (made twice, the same)"
+  else echo "$out"; echo "  FAIL the staff realm with the assistant's account"; fail=1; fi
+  unset kc_tok
+  guide_run=(env CIVORA_ENV=test GUIDE_CORE_URL="http://127.0.0.1:$core_port" GUIDE_WORKSPACE_AGENTS_FILE="$work/agents.json" GUIDE_FLAG_OVERRIDES_FILE="$work/guide-flags.json" PORT="$guide_port" GUIDE_METRICS_PORT="$guide_metrics_port" GUIDE_PUBLIC_DATABASE_URL="postgres://civora_guide_app:$guide_app_pw@127.0.0.1:$guide_db_port/civora_guide" \
     GUIDE_STORE_DATABASE_URL="postgres://civora_guide_store_app:$guide_store_pw@127.0.0.1:$guide_db_port/civora_guide_store" \
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
@@ -517,6 +537,9 @@ part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$m
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-console.cjs" \
   || { fail=1; echo "  info guide-ai's last requests (route, status; it logs no body):"; grep -v '"route":"health' "$work/guide.log" | tail -25 | sed 's/^/       /'; }; }
 # P10-SEC2: what the redactor removes from a question or a comment is kept nowhere: the synthetic phone number given in
+part guide && echo "The Workspace assistant signed in as itself (12c, P10-WAI): its account, what the core lets it do and refuses, and guide-ai's own worker:"
+part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" KC_ADMIN_PASSWORD="$kc_pw" REPO_DIR="$repo" AGENTS_FILE="$work/agents.json" GUIDE_LOG="$work/guide.log" \
+  NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/agent.cjs" || fail=1; }
 part guide && echo "A signed-in person's history with the Guide (10b, P10-D8): the Guide's own client in the citizens realm (pairwise subject, same Keycloak session), on, read, delete, off, another person's refused, axe-core, in ar, fr, en:"
 part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" GUIDE_URL="$guide" \
   REPO_DIR="$repo" GUIDE_HISTORY_OUT="$work/guide-history.json" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-history.cjs" \

@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Date | 1 January 2027 |
-| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in two parts. **Part a, this pull request: the reader.** Part b: the agent's identity, its access through the core's API, and the officer's review screen |
+| Work package | 12 of 13 ([00](00-phase-10-start-and-specification-audit.md) §5), in four parts. **Part a: the reader** (§1–§6). **Part b: the agent's identity, its policies and its access through the core's API** (§8). **Part c: the worker in guide-ai that joins them, and the agent's account in Keycloak** (§9). Part d: the officer's review screen and the whole journey |
 | Specification items | P10-WAI (P1-D14, decided by P10-DEC3); ADR-026; Phase 2 doc 12 §12.4 and §12.5 |
-| Status | Part a built and tested. **Nothing calls the reader in the service**: it has no route, reads no case and stores nothing, and the assistant's switch is off in the pack. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
+| Status | Parts a, b and c built and tested. Part d (the officer's screen) is next: until then a draft can be asked for through the API only. The assistant's switch is off in the pack, and its worker runs in dev and test only, where an operator gives it an account. The document types, labels, wording and thresholds are **PROPOSED** (P10-PV22, P10-PV23). **Not reviewed. Not accepted** |
 
 ## 1. What the reader does
 
@@ -127,4 +127,102 @@ Weakest fields in recall: the certificate's number (10 of 14), the member number
 
 - Q10-7: which documents and institutions come first, and who reviews the sets.
 - Q10-10: OCR, without which photos and scans cannot be read.
-- Part b: the agent's identity and policies, the officer's screen, what is kept of a draft, and the record of each acceptance, correction or rejection.
+- Part c: the worker and the agent's account (§9). Part d: the officer's screen.
+- What an institution does with an accepted value (today: nothing; the officer has read and checked it), with Q10-7.
+
+## 8. Part b: the agent in the core
+
+### 8.1 The rule
+
+**The agent never says for whom it acts.** An officer asks; the core records who asked, for which document; the agent, signed in as itself, can only answer that request.
+
+| Step | Who | Route | Policy |
+|---|---|---|---|
+| Ask | The officer the case is assigned to | `POST /v1/workspace/cases/{id}/documents/{documentId}/drafts` | AG1 |
+| List | The agent | `GET /v1/agent/drafts` (no case, person or value) | Its token |
+| Read | The agent | `GET /v1/agent/drafts/{draftId}/document` | AG2 |
+| Propose, or fail with a code | The agent | `POST /v1/agent/drafts/{draftId}/proposal`, `…/failure` | AG2 |
+| See | Staff who may see the case | `GET /v1/workspace/cases/{id}/drafts` | W1 |
+| Accept or reject, field by field | The officer the case is assigned to | `POST /v1/workspace/cases/{id}/drafts/{draftId}:review` | AG3 |
+
+AG2 holds only while all of this is true, read again at every call: the request is open; the agent and institution are the ones asked; the switch is on; the case is still assigned to the officer who asked; that officer still belongs to the case's office. Otherwise the answer is "not found", without a reason.
+
+### 8.2 An agent is not a person
+
+- Its token carries one realm role, `ai-agent-<name>`, and no other. An account that is both an agent and an officer is refused as both.
+- **Every ordinary route of the core refuses an agent's token**, before anything is recorded: no person is created for it. Only `/v1/agent/*` accepts one, and accepts nothing else.
+- FAG1 to FAG3 (`agents.cedar`) refuse an agent any act on a case, any review, another institution's request, and work with the switch off. A test adds a mistaken rule that permits agents everything: these refusals hold.
+
+### 8.3 What the agent may say
+
+A closed form (`drafts.ts`): the kind of document, and values of at most 200 characters on one line, with codes for what to check. There is no field for a recommendation, a decision or a deadline, and any other key is refused. The core also refuses `agreed` when there is a doubt.
+
+### 8.4 The record, and what is kept
+
+- **In the case's hash-chained history:** asked (the officer); document read, proposed or failed (`system`, naming the agent and for whom); reviewed (the officer, with the verdict on each field and the proposal's SHA-256). **Never a value.**
+- **Values are deleted** when the officer reviews the draft, or after 7 days. An expired draft is not shown even before the sweep deletes it.
+- The applicant's view says nothing about drafts.
+- PROPOSED (P10-PV24): 30 minutes for a request, 7 days for a proposal, 10 requests a document.
+
+### 8.5 Four-eyes
+
+The database refuses a supervisor who confirms their own step by looking at the last step a person took. Asking for a draft is not a step: counted as one, a colleague's request would have let the supervisor confirm their own work. The migration adds the two draft events to the events that function ignores, and a test covers it.
+
+### 8.6 The switch in the core
+
+`ai.workspace-assistant.enabled` is off in the pack. `CORE_FLAG_OVERRIDES_FILE` turns it on for an institution in **dev and test only**; the core does not start with it elsewhere.
+
+### 8.7 Limits
+
+- The agent's token is a bearer token of 5 minutes, not bound to a key. Binding it (DPoP) is for the security review (§9.5).
+- The core trusts the realm to give `ai-agent-*` roles only to agents' accounts.
+- A second reading within the 30 minutes of a request is not a second event.
+
+## 9. Part c: the worker, and the agent's account
+
+### 9.1 What it does
+
+`services/guide/src/workspace/`. Every 5 seconds, for each institution it has an account in, guide-ai asks the core which drafts officers are waiting for, reads each one's document, and answers with a proposal (§8.3) or a code: `image`, `no-text`, `too-many-pages`, `too-long`, `unreadable`, `timeout`, `health`, `disabled`, `internal`.
+
+- **One document at a time**, because the public Guide shares the model.
+- **It keeps nothing.** A document is in memory while it is read. The log and the metric (`civora_guide_workspace_drafts_total`) hold the outcome, a code and the time taken: no value, request, case, person or institution.
+- **Switched off or stopped, it does not even ask.** The switch and the operator's stop are read again before each document.
+- **When the core or Keycloak does not answer** it asks less often, up to once a minute. A document is tried twice, then its request lapses in the core. A shutdown answers nothing: the request stays open for another replica.
+
+### 9.2 The text of a PDF
+
+The core accepts PDF, JPEG and PNG. A photo or a scan has no text: the officer is told so (OCR is Q10-10).
+
+- **The library:** `pdfjs-dist` 6.5.438 (Mozilla's pdf.js; Apache-2.0; exact version). It has no dependency but an optional native drawing add-on, which is not installed (`ignoredOptionalDependencies`): guide-ai never draws a page.
+- **Lines are rebuilt from positions** (`pdf-lines.ts`). A PDF holds drawn glyphs: an Arabic line arrives as single letters from left to right. Such a line is read from the right, its numbers and Latin words from the left. A wide gap becomes the border between two cells.
+- **A PDF is untrusted input to a large parser, so it is read in a process of its own** (`pdf-child.mts`), killed after 20 seconds: no environment (so no secret in it), a heap of 256 MB, and Node's permission model, which lets it read its own code and pdf.js, write nothing and start nothing. On the image's Node 26 it has no network either. **On Node 22 (CI, a developer's machine) the permission model does not cover the network.**
+- PROPOSED (P10-PV25): 5 pages, 20,000 characters, 20 seconds.
+
+### 9.3 The account
+
+`infra/keycloak/configure-workspace-agent.py`, run by the platform operator for each institution. Its client, `civora-agent-workspace-<institution>`:
+
+- signs in with its own key (private_key_jwt, ES256). It has no secret, password or browser sign-in;
+- gets tokens of 5 minutes, for the core alone, with the institution hardcoded and one role, `ai-agent-workspace-assistant`.
+
+The script stops if anyone else holds that role. `check-realm-security.py` holds every agent's client and account to these rules, with 15 negative controls.
+
+### 9.4 Settings
+
+Dev and test only: guide-ai does not start with them elsewhere. Without them it has no worker.
+
+| Variable | What |
+|---|---|
+| `GUIDE_CORE_URL` | The core's address |
+| `GUIDE_WORKSPACE_AGENTS_FILE` | `[{ "tenantId", "clientId", "keyFile" }]`, one per institution; each key in a file of its own |
+| `OIDC_TOKEN_URL_STAFF` | Only when the staff realm's token address differs from the issuer's |
+
+The chart does not set them, and its network policy does not let guide-ai reach the core: a cell gets the assistant only after Q10-7 and the independent review.
+
+### 9.5 Limits
+
+- **Text a person cannot see is read like any other.** A PDF can hold text that is white, tiny or behind a picture. An applicant could hide a value there, and it could be marked `agreed`. The officer must compare each value with the document itself; the screen (part d) must say so.
+- Values typed into a PDF's form fields, and text that is not written straight across the page, are not read.
+- The reader was measured on plain text (§4), not on PDFs. The fixtures are three synthetic PDFs printed by Chromium; other programs' PDFs may be laid out in ways not seen here.
+- The token is a bearer token: whoever takes it from guide-ai's memory can use it for 5 minutes, for open requests of one institution.
+- The process is a limit on damage, not a proof: a fault in Node's permission model would be one in this barrier.

@@ -36,6 +36,8 @@ their content signatures checked (`pnpm arch:check`, rule 6).
 | `src/tools/load-drafts.ts` | Dev and test: index the 26 Phase 5 drafts |
 | `src/tools/fetch-models.ts` | Fetch the pack's model files at their pinned revisions, kept only if their SHA-256 is the pack's (`node dist/src/tools/fetch-models.js <directory>`); `--key` prints a cache key of the pins. The weights never go in the repository |
 | `src/tools/draft-golden.ts` | Regenerate the draft golden sets from their sources (`node dist/src/tools/draft-golden.js content/tn/curation`); not once a set is under review |
+| `src/documents/pdf-text.ts`, `pdf-child.mts`, `pdf-lines.ts` | The text of a PDF, read in a restricted process of its own (docs/phase-10/16 §9.2) |
+| `src/workspace/` | The Workspace assistant's worker and its client for the core (`GUIDE_CORE_URL`, `GUIDE_WORKSPACE_AGENTS_FILE`; dev and test only; §9) |
 | `src/tools/draft-documents.ts`, `src/tools/eval-documents.ts` | Write the synthetic document sets; score the reader on one with the pinned model (`GUIDE_MODELS_DIR=<dir> node dist/src/tools/eval-documents.js held-out`, about 7 minutes on 4 CPUs) |
 
 ## Run (dev)

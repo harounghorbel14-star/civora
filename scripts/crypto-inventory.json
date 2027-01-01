@@ -62,7 +62,7 @@
     {
       "primitive": "jws",
       "algorithm": "ES256",
-      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only); 10b (P10-D8): a person's Guide tokens from the citizens realm, bound to a key (verification only)",
+      "purpose": "The bridge’s own tokens, receipts, checkpoints and break declarations; DPoP proofs; the web app’s private_key_jwt and DPoP keys; accepted from Keycloak and the eID; Phase 9 week 7: the trust list names each issuer key's algorithm, and the employer's page accepts ES256 only when it checks a diploma offline; Phase 10: guide-ai verifies the directory's detached content signatures (ES256 only) and accepts ES256 staff tokens (verification only); Phase 10 work package 8b: DPoP proofs on guide-ai's admin routes (verification only); 10b (P10-D8): a person's Guide tokens from the citizens realm, bound to a key (verification only); Phase 10 work package 12c: the Workspace assistant signs its client assertions (private_key_jwt) with its own key, one per institution",
       "files": [
         "apps/web/lib/oidc.ts",
         "packages/offline-verify/src/index.ts",
@@ -76,7 +76,8 @@
         "services/health-bridge/src/auth/own-tokens.ts",
         "services/health-bridge/src/keys/key-service.ts",
         "services/health-bridge/src/keys/openbao.ts",
-        "services/guide/src/auth/dpop.ts"
+        "services/guide/src/auth/dpop.ts",
+        "services/guide/src/workspace/core-client.ts"
       ]
     },
     {
@@ -224,7 +225,7 @@
     {
       "primitive": "random",
       "algorithm": "randomUUID",
-      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown); Phase 10: guide-ai request ids; Phase 10 work package 4: guide-ai gateway request ids and the name of its flag-provider domain (not secrets); Phase 10 work package 5: ids of Guide conversations, messages and feedback (not secrets); Phase 10 work package 6: evaluation run ids (not a secret); Phase 10 work package 8: the key that empties the Guide page's form after \"new conversation\" (not a secret); Phase 10 work package 9b: ids of the operator's stop and resume events (not secrets); Phase 10 work package 11a: ids of hand-offs to a person and of their steps (not secrets)",
+      "purpose": "Identifiers of rows, tokens (jti), requests and CSP nonces; Phase 8 payments: synthetic intent ids and idempotency keys in the provider contract tests; Phase 8 payments: correlation ids of provider calls; weeks 3 and 4: correlation ids of the simulated provider's webhook deliveries (payment page, refunds); week 3: the Idempotency-Key the citizen's request page puts in the Pay form (one per page shown); week 4: the Idempotency-Key the Workspace case page puts in each refund form (one per page shown); Phase 9: correlation ids of calls to a fund; Phase 9 week 2: event ids of the SIMULATED fund's callbacks (not a secret; CIVORA applies each once); Phase 9 week 6: the Idempotency-Key the issuer portal's page for sending a file of diplomas puts in its form (one per page shown); Phase 10: guide-ai request ids; Phase 10 work package 4: guide-ai gateway request ids and the name of its flag-provider domain (not secrets); Phase 10 work package 5: ids of Guide conversations, messages and feedback (not secrets); Phase 10 work package 6: evaluation run ids (not a secret); Phase 10 work package 8: the key that empties the Guide page's form after \"new conversation\" (not a secret); Phase 10 work package 9b: ids of the operator's stop and resume events (not secrets); Phase 10 work package 11a: ids of hand-offs to a person and of their steps (not secrets); work package 12c: ids (jti) of the Workspace assistant's client assertions",
       "files": [
         "apps/web/app/[lang]/requests/[id]/page.tsx",
         "apps/web/app/[lang]/workspace/cases/[id]/page.tsx",
@@ -249,7 +250,8 @@
         "services/health-bridge/src/http.ts",
         "services/health-bridge/src/maintenance.ts",
         "services/guide/src/eval/runs.ts",
-        "apps/web/app/[lang]/guide/actions.ts"
+        "apps/web/app/[lang]/guide/actions.ts",
+        "services/guide/src/workspace/core-client.ts"
       ]
     },
     {

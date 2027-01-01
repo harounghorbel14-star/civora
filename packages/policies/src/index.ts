@@ -17,6 +17,16 @@ export interface EntityJson { uid: Uid; attrs: Record<string, unknown>; parents:
 export interface Decision { allowed: boolean; policies: string[]; errors: string[] }
 export interface MandateFacts { id: string; principal: string; agent: string; scopes: string[]; active: boolean }
 
+/** AI agents (Phase 10 work package 12, ADR-026): one draft an officer asked for, on one document of a case. */
+export const DRAFT_ACTIONS = ['draft:request', 'draft:read-document', 'draft:propose', 'draft:review'] as const;
+export type DraftAction = (typeof DRAFT_ACTIONS)[number];
+/** An agent of an institution; its id is `agent:<name>@<tenant>`. */
+export interface AgentFacts { id: string; name: string; tenant: string }
+export interface DraftRequestFacts {
+  id: string; caseId: string; tenant: string; office: string; jurisdiction: string; assignee: string | null;
+  agent: AgentFacts; requestedBy: StaffFacts; open: boolean; enabled: boolean;
+}
+
 const POLICY_DIR = join(__dirname, '..', 'policies');
 const ref = (type: string, id: string) => ({ __entity: { type, id } });
 
@@ -25,7 +35,7 @@ export class PolicyEngine {
 
   /** Loads, validates (strict) and pre-parses the policies; throws if anything does not validate. */
   static load(dir: string = POLICY_DIR, overrides: { policies?: string; schema?: string } = {}): PolicyEngine {
-    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar', 'workspace.cedar', 'education.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+    const policies = overrides.policies ?? ['platform.cedar', 'mandates.cedar', 'workspace.cedar', 'education.cedar', 'agents.cedar'].map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
     const schema = overrides.schema ?? readFileSync(join(dir, 'civora.cedarschema'), 'utf8');
     const v = cedar.validate({ schema, policies: { staticPolicies: policies }, validationSettings: { mode: 'strict' } });
     if (v.type !== 'success') throw new Error(`policies do not parse: ${JSON.stringify(v.errors).slice(0, 500)}`);
@@ -98,6 +108,48 @@ export class PolicyEngine {
     return this.decide({
       principal: { type: 'Officer', id: s.id }, action: input.action, resource: { type: 'ServiceCase', id: c.id },
       context: { assigneeIsMember: input.assigneeIsMember ?? false }, entities,
+    });
+  }
+
+  /**
+   * May this agent, or this officer, take `action` on a draft an officer asked for (Phase 10 work package 12, ADR-026)?
+   * The caller gives the facts as the database holds them now: who asked and whether they still belong to the case's
+   * office, who has the case, whether the request is open, and whether the agent's switch is on. An agent is also
+   * asked about a case's own actions here, and always refused.
+   */
+  draftDecision(input: { action: DraftAction | ServiceCaseAction; by: { agent: AgentFacts } | { staff: StaffFacts }; request: DraftRequestFacts; offices: OfficeFacts[] }): Decision {
+    const onCase = (SERVICE_CASE_ACTIONS as readonly string[]).includes(input.action) || input.action === 'draft:request';
+    if (!onCase && !(DRAFT_ACTIONS as readonly string[]).includes(input.action)) return { allowed: false, policies: [], errors: [`unknown action ${input.action}`] };
+    const r = input.request;
+    const agents = new Map<string, AgentFacts>([[r.agent.id, r.agent]]);
+    const officers = new Map<string, StaffFacts>();
+    const nobody = (id: string): StaffFacts => ({ id, tenant: r.tenant, memberOf: [], supervises: [], actors: [] });
+    if (r.assignee) officers.set(r.assignee, nobody(r.assignee));
+    officers.set(r.requestedBy.id, r.requestedBy);
+    if ('agent' in input.by) agents.set(input.by.agent.id, input.by.agent);
+    else officers.set(input.by.staff.id, input.by.staff);
+    const tenants = new Set([r.tenant, '-', ...input.offices.map((o) => o.tenant), ...[...agents.values(), ...officers.values()].map((x) => x.tenant)]);
+    const offices = new Set([r.office, ...[...officers.values()].flatMap((o) => [...o.memberOf, ...o.supervises])]);
+    const entities: EntityJson[] = [...tenants].map((t) => ({ uid: { type: 'Tenant', id: t }, attrs: {}, parents: [] }));
+    for (const id of offices) {
+      const o = input.offices.find((x) => x.id === id);
+      entities.push({ uid: { type: 'Office', id }, attrs: { tenant: ref('Tenant', o?.tenant ?? '-'), jurisdictions: o?.jurisdictions ?? [] }, parents: [] });
+    }
+    for (const s of officers.values()) {
+      entities.push({ uid: { type: 'Officer', id: s.id }, attrs: {
+        tenant: ref('Tenant', s.tenant), memberOf: s.memberOf.map((u) => ref('Office', u)), supervises: s.supervises.map((u) => ref('Office', u)), actors: s.actors,
+      }, parents: [] });
+    }
+    for (const a of agents.values()) entities.push({ uid: { type: 'Agent', id: a.id }, attrs: { tenant: ref('Tenant', a.tenant), name: a.name }, parents: [] });
+    const assignee = r.assignee ? { assignee: ref('Officer', r.assignee) } : {};
+    const shared = { tenant: ref('Tenant', r.tenant), office: ref('Office', r.office), ...assignee };
+    entities.push(onCase
+      ? { uid: { type: 'ServiceCase', id: r.caseId }, attrs: { ...shared, jurisdiction: r.jurisdiction }, parents: [] }
+      : { uid: { type: 'DraftRequest', id: r.id }, attrs: { ...shared, agent: ref('Agent', r.agent.id), requestedBy: ref('Officer', r.requestedBy.id) }, parents: [] });
+    return this.decide({
+      principal: 'agent' in input.by ? { type: 'Agent', id: input.by.agent.id } : { type: 'Officer', id: input.by.staff.id },
+      action: input.action, resource: onCase ? { type: 'ServiceCase', id: r.caseId } : { type: 'DraftRequest', id: r.id },
+      context: onCase ? { assigneeIsMember: false } : { open: r.open, enabled: r.enabled }, entities,
     });
   }
 

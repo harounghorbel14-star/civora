@@ -3,7 +3,7 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCod
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { IdentityGuard, type IdentifiedRequest, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
+import { AgentGuard, type AgentRequest, IdentityGuard, type IdentifiedRequest, STAFF_DIRECTORY, type StaffDirectory } from '../identity-access/public-api';
 import { type Caller, CasesError } from './cases.repository';
 import { type Cases, staffActors } from './cases.service';
 import { MAX_DOCUMENT_BYTES } from './documents';
@@ -205,6 +205,61 @@ export class WorkspaceCasesController extends CasesBase {
   @ApiBody({ type: AssignDto })
   async assign(@Req() req: IdentifiedRequest, @Param('id') id: string, @Body() body: AssignDto): Promise<unknown> {
     try { return await this.c().assign(await this.caller(req, 'case-staff'), id, body ?? {}); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/workspace/cases/:id/documents/:documentId/drafts')
+  @ApiOperation({ summary: 'Ask the Workspace assistant for a draft on one document: the officer the case is assigned to (P10-WAI, Cedar AG1). 503 where its switch is off' })
+  async requestDraft(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('documentId') documentId: string): Promise<unknown> {
+    try { return await this.c().requestDraft(await this.caller(req, 'case-staff'), id, documentId); } catch (e) { rethrow(e); }
+  }
+
+  @Get('v1/workspace/cases/:id/drafts')
+  @ApiOperation({ summary: 'The assistant\'s drafts on a case, for staff who may see it. A draft is a proposal to check, never a decision' })
+  async drafts(@Req() req: IdentifiedRequest, @Param('id') id: string): Promise<unknown> {
+    try { return await this.c().drafts(await this.caller(req, 'case-staff'), id); } catch (e) { rethrow(e); }
+  }
+
+  @Post('v1/workspace/cases/:id/drafts/:draftId\\:review')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Accept or reject a draft, with a verdict on each field (Cedar AG3); recorded in the case\'s history, and the values read from the document are deleted' })
+  async reviewDraft(@Req() req: IdentifiedRequest, @Param('id') id: string, @Param('draftId') draftId: string, @Body() body: unknown): Promise<unknown> {
+    try { return await this.c().reviewDraft(await this.caller(req, 'case-staff'), id, draftId, body); } catch (e) { rethrow(e); }
+  }
+}
+
+/** The routes of an AI agent, with its own token only (P10-WAI, ADR-026, Cedar AG2): the drafts it was asked for, their one document, its proposal. */
+@ApiTags('agents')
+@ApiBearerAuth()
+@UseGuards(AgentGuard)
+@Controller('v1/agent/drafts')
+export class AgentDraftsController extends CasesBase {
+  @Get()
+  @ApiOperation({ summary: 'The drafts officers asked this agent for and are waiting for (at most 20). No personal data' })
+  async list(@Req() req: AgentRequest): Promise<unknown> {
+    try { return { drafts: await this.c().agentDrafts(req.agent!) }; } catch (e) { rethrow(e); }
+  }
+
+  @Get(':draftId/document')
+  @ApiOperation({ summary: 'The document of an open request; the reading is recorded in the case\'s history with the officer it is for' })
+  async file(@Req() req: AgentRequest, @Param('draftId') draftId: string, @Res() res: Response): Promise<void> {
+    let doc;
+    try { doc = await this.c().agentDocument(req.agent!, draftId); } catch (e) { rethrow(e); }
+    res.status(200).set({ 'Content-Type': doc.mediaType, 'Content-Length': String(doc.content.length), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+      'Content-Disposition': 'attachment', 'X-Document-Code': doc.documentCode }).end(doc.content);
+  }
+
+  @Post(':draftId/proposal')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'The agent\'s proposal, in a closed form: the kind of document and values copied from it. An officer reviews it' })
+  async propose(@Req() req: AgentRequest, @Param('draftId') draftId: string, @Body() body: unknown): Promise<void> {
+    try { await this.c().agentPropose(req.agent!, draftId, body); } catch (e) { rethrow(e); }
+  }
+
+  @Post(':draftId/failure')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'The agent could not read the document: a code, no text' })
+  async fail(@Req() req: AgentRequest, @Param('draftId') draftId: string, @Body() body: unknown): Promise<void> {
+    try { await this.c().agentFail(req.agent!, draftId, body); } catch (e) { rethrow(e); }
   }
 }
 
