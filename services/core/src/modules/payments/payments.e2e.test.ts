@@ -970,13 +970,27 @@ describe('payments API, end to end (Phase 8 weeks 1 to 6)', { skip: !adminUrl &&
 
   it('week 5 (P8-D4): the schedule reconciles each ended day of an institution once', async () => {
     const payments = app.get<Payments>(PAYMENTS, { strict: false });
+    // The days the schedule owes: each day from the institution's first payment to today, in the provider's time zone
+    // (UTC). Today's alone, unless the suite runs just after midnight UTC: expireInCivora ages payments by two hours,
+    // which then fall on yesterday, a day with payments too.
+    const owner = new Client({ connectionString: dbUrl });
+    await owner.connect();
+    let first: string;
+    try {
+      first = (await owner.query<{ d: string }>("select to_char(min(created_at) at time zone 'UTC', 'YYYY-MM-DD') as d from payments.payment_intent where provider = 'simulated-card'")).rows[0]!.d;
+    } finally {
+      await owner.end();
+    }
+    const owed: string[] = [];
+    for (let d = today(); d >= first; d = new Date(Date.parse(`${d}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)) owed.push(d);
+    assert.ok(owed.length === 1 || owed.length === 2, JSON.stringify(owed));
     const tomorrow = new Date(Date.now() + 86_400_000);
-    assert.equal(await payments.reconcileDue(0, tomorrow), 1);
+    assert.equal(await payments.reconcileDue(0, tomorrow), owed.length);
     assert.equal(await payments.reconcileDue(0, tomorrow), 0);
     // Not before the day has ended (and its file is complete): today is not reconciled by the schedule today.
     assert.equal(await payments.reconcileDue(0, new Date()), 0);
     const scheduled = ((await call('/v1/admin/reconciliation', t.finance)).body as Batch[]).filter((x) => x.source === 'schedule');
-    assert.deepEqual(scheduled.map((x) => [x.settlementDate, x.current, x.requestedBy]), [[today(), true, null]]);
+    assert.deepEqual(scheduled.map((x) => [x.settlementDate, x.current, x.requestedBy]), owed.map((d) => [d, true, null]));
   });
 
   // --- Week 6 (P8-SEC4): payment alerts; the thresholds are PROPOSED pending Q8-8 ---
