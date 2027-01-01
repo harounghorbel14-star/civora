@@ -142,6 +142,8 @@ Only synthetic conversations and the 26 drafts were used. No real person's data.
 - **No service hours, no response target, no waiting time shown.** These need the operator's call centre (Q10-11).
 - **An answer cannot give a phone number or an office's address**, since the check refuses them. The agent points to
   the directory. Whether official contacts should be allowed in answers, and how, is for the founder (Q10-11).
+- **A hand-off stays taken if its agent never answers** (S10-14, [17](17-phase-10-review-and-acceptance-checklist.md) §1): only
+  that agent can give it back. To be settled with Q10-11.
 - **No assignment, no priority, no transfer between agents** beyond giving a hand-off back.
 - **Voice** is part b, and waits for Q10-6.
 
