@@ -299,7 +299,14 @@ const text = (page, sel) => page.locator(sel).first().innerText().catch(() => ''
       a11y.push(...await audit(page, `${lang} checked`));
 
       await citizenOpen(who, `/${lang}/requests/${req.id}`, '[data-testid=request]');
-      check(`[${lang}] the citizen's page says nothing of it`, !/draft-|assistant|المساعد/i.test(await text(who.x.page, '[data-testid=request]')));
+      // Since S11-3 (doc phase-11/04) the list of who looked at the request names the assistant, a program. Nothing it copied
+      // or proposed is on the page, and outside that list it is not mentioned.
+      const whole = await text(who.x.page, '[data-testid=request]');
+      const reads = await text(who.x.page, '[data-testid=request-reads]');
+      check(`[${lang}] the citizen's page shows nothing the assistant copied, and mentions it only in the list of who looked at the request`,
+        !!reads && whole.includes(reads) && !/draft-|assistant|المساعد/i.test(whole.replace(reads, '')) && !/draft-/.test(reads)
+        && !Object.values(doc.values).some((v) => v && reads.includes(v)), reads.slice(0, 400));
+      check(`[${lang}] that list says a program read the document`, await visible(who.x.page, '[data-testid=request-reads] tr[data-purpose=assistant][data-what=document]'));
       await who.x.context.close();
     }
     check(`axe-core (WCAG 2.2 A and AA): no violation on the officer's page in any state (${a11y.length})`, a11y.length === 0, a11y.slice(0, 6).join(' | '));

@@ -25,7 +25,7 @@ Phase 0 says that each read "declares a purpose". A reason that the reader picks
 
 `colleague` is the line to look at: the rules allow it, because offices help each other, but it is where curiosity would show.
 
-A document read by the assistant was in the request's history already, which the citizen does not see. It now appears in this list as "the assistant (a computer program), at the request of the officer in charge".
+A document read by the assistant was in the request's history already, which the citizen does not see. It now appears in this list as "the assistant (a computer program), at the request of the officer in charge". This changes a Phase 10 choice ([16](../phase-10/16-workspace-assistant-design.md): "the applicant's view says nothing about drafts"). What it copied or proposed is still never shown. The founder can reverse it (Q11-8).
 
 ## 3. What is kept
 
@@ -45,6 +45,7 @@ A document read by the assistant was in the request's history already, which the
 | The assistant's read and a colleague opening the draft | `agent-drafts.e2e.test.ts` |
 | Lines grouped; unknown kinds said as unknown | `reads.test.ts`, `apps/web/lib/cases.test.ts` |
 | Citizen, officer and supervisor in the browser, in three languages, with the accessibility check | `infra/tests/keycloak-realms/workspace.cjs` |
+| The assistant named in that list only, and nothing it copied on the citizen's page | `infra/tests/keycloak-realms/assistant.cjs` |
 
 The second test found a fault in the first version: the foreign key to the request made each read wait while somebody was taking a step on it. The key was removed; the function that writes the entry checks the request itself.
 
@@ -54,4 +55,4 @@ The second test found a fault in the first version: the foreign key to the reque
 - **The end of the list can be cut** by somebody with the owner's password: the chain is not anchored outside the database (SR6-6).
 - **Lists and figures are not reads.** The work queue shows reference, type, stage and dates, no name and no answer. Payments, appointments and mandates seen by staff have their own screens and are not covered here.
 - **How long entries are kept** is open, like the requests themselves (SR6-4, Q6-5).
-- For the founder, with counsel: **Q11-8**, may or must the citizen see *who* read their request, not only that somebody did? On the health side the patient sees the clinician's name. **Q11-9**, must a member of staff type a reason before opening a colleague's request?
+- For the founder, with counsel: **Q11-8**, may or must the citizen see *who* read their request, not only that somebody did, and that the assistant read a document (as built)? On the health side the patient sees the clinician's name. **Q11-9**, must a member of staff type a reason before opening a colleague's request?

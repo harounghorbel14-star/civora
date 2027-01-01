@@ -18,7 +18,7 @@
 - **A hand-off is taken by one agent at a time.** Every opening is recorded before the conversation is shown, and the person never learns who the agent is ([15](15-handoff-design.md)).
 - **The Workspace assistant decides nothing.** Its proposal has a closed form with no place for an opinion. Policies forbid it every act on a request itself, whatever another rule allows. It reads one document, for one open request, while the officer who asked still has the case ([16](16-workspace-assistant-design.md) §8).
 - **An applicant's PDF is read in a process of its own**, with no network in the image, no environment and a deadline (§9.2 there).
-- **The applicant's view** of their request shows changes of public status only, so nothing about the assistant.
+- **The applicant's view** of their request shows changes of public status only, so nothing about the assistant. *Since Phase 11 (S11-3) a separate list of who looked at the request names the assistant when it read a document.*
 
 **Findings.** The numbers continue those of [12](12-security-self-review-and-10a-checklist.md) §1.
 
