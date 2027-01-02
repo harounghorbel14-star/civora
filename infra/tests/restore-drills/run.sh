@@ -28,7 +28,8 @@ cleanup() {
 trap cleanup EXIT
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then timeout 300 docker pull -q "$IMAGE" >/dev/null; fi
 
-port_of() { docker port "$1" 5432/tcp | head -1 | sed 's/.*://'; }
+# Never a pipe into a reader that stops early (head, grep -q): the writer is then cut off, and pipefail calls it a failure.
+port_of() { docker port "$1" 5432/tcp | sed -n '1s/.*://p'; }
 ready() { # container: answers over TCP (the first start's temporary server listens on its socket only)
   for _ in $(seq 1 120); do
     docker exec "$1" pg_isready -q -h 127.0.0.1 2>/dev/null && return 0
@@ -133,9 +134,10 @@ drill() {
   # The checks can fail: the piece of the log that holds the changes before the chosen moment is missing.
   restore gap "$moment" "$lost"
   for _ in $(seq 1 120); do [[ "$(docker inspect -f '{{.State.Running}}' "$c-gap")" == false ]] && break; sleep 0.25; done
-  if [[ "$(docker inspect -f '{{.State.Running}}' "$c-gap")" == false ]] && docker logs "$c-gap" 2>&1 | grep -q 'recovery ended before configured recovery target was reached'; then
+  local gap; gap=$(docker logs "$c-gap" 2>&1)
+  if [[ "$(docker inspect -f '{{.State.Running}}' "$c-gap")" == false && "$gap" == *'recovery ended before configured recovery target was reached'* ]]; then
     echo "  PASS [$name] with a piece of the log missing, a restore to a moment refuses to start"
-  else echo "  FAIL [$name] a restore with a piece of the log missing started"; failed=1; fi
+  else echo "  FAIL [$name] a restore with a piece of the log missing was not refused:"; tail -15 <<<"$gap" | sed 's/^/    /'; failed=1; fi
   restore short "" "$lost"
   ready "$c-short" && writable "$c-short" || return 1
   DRILL_PORT=$(port_of "$c-short")
