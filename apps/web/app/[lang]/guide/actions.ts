@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { guideCookie } from '@/lib/cookies';
 import {
-  clientAddress, conversationOf, conversationValue, feedbackInput, guideAnswer, guidePost, guideQuestion, newConversation,
+  clientAddress, conversationOf, conversationValue, feedbackInput, GUIDE_START_MS, guideAnswer, guidePost, guideQuestion, newConversation,
   type GuideConversation, type GuideView,
 } from '@/lib/guide';
-import { guideHistoryCall, hasGuideHistory } from '@/lib/guide-admin';
+import { type GuideAdminResult, guideHistoryCall, hasGuideHistory } from '@/lib/guide-admin';
 import { config, correlationId, currentSession, store } from '@/server/context';
 
 /**
@@ -32,9 +32,15 @@ async function start(ctx: { client: string | null; correlationId: string }): Pro
   // history if they turned it on. A token guide-ai refuses is dropped (lib/guide-admin.ts) and the conversation starts
   // anonymous: the person still gets an answer, and the page does not say it is kept.
   const session = hasGuideHistory(cfg) ? await currentSession() : null;
-  const owned = session?.guide
-    ? await guideHistoryCall(cfg, store(), session, '/v1/guide/conversations', { method: 'POST', body: {}, correlationId: ctx.correlationId, client: ctx.client }).catch(() => null)
-    : null;
+  // A guide-ai that does not answer at all is not asked a second time (S11-22): the page says so at once.
+  let owned: GuideAdminResult<unknown> | null = null;
+  if (session?.guide) {
+    try {
+      owned = await guideHistoryCall(cfg, store(), session, '/v1/guide/conversations', { method: 'POST', body: {}, correlationId: ctx.correlationId, client: ctx.client, timeoutMs: GUIDE_START_MS });
+    } catch (e) {
+      if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'TypeError')) return null;
+    }
+  }
   const r = owned && owned.status !== 401 ? owned : await guidePost(cfg, '/v1/guide/conversations', {}, ctx).catch(() => null);
   if (r?.status === 429) return 'busy';
   const c = r?.status === 201 ? newConversation(r.body) : null;

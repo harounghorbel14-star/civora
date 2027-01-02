@@ -7,7 +7,8 @@ import { browserContext, config, correlationId, currentSession, loginUrl, store 
 /**
  * A case document (P6-F2), for the applicant or for staff who may see the case: the core decides (Cedar W1 and row-level
  * security), decrypts it and checks its recorded SHA-256. It is passed on as an attachment of one of the three accepted
- * types, never cached, and sandboxed; anything else, or a refusal, is a 404 that says nothing about the case.
+ * types, never cached, and sandboxed; a refusal is a 404 that says nothing about the case; a fault of ours is a 503, never
+ * "not found": the person's document is not lost (S11-21).
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ caseId: string; documentId: string }> }): Promise<Response> {
   const { caseId, documentId } = await params;
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ case
   }
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => undefined);
-    return new NextResponse(null, { status: res.status === 503 ? 503 : 404, headers: { 'cache-control': 'no-store' } });
+    return new NextResponse(null, { status: res.status >= 500 ? 503 : 404, headers: { 'cache-control': 'no-store' } });
   }
   const headers = documentHeaders((res.headers.get('content-type') ?? '').split(';')[0]!.trim(), fileNameOf(res.headers.get('content-disposition')), res.headers.get('content-length'));
   if (!headers) {

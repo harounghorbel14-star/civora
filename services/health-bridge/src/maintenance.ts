@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { OwnTokens } from './auth/own-tokens';
 import type { KeyService } from './keys/key-service';
+import { KeyServiceError } from './keys/openbao';
 
 /**
  * Operator procedures of the security runbooks (docs/phase-7/11), run with the database owner's connection: the
@@ -17,7 +18,8 @@ export async function checkpointValid(tokens: OwnTokens, cp: Checkpoint): Promis
   try {
     const p = await tokens.verifySigned('civora-log-checkpoint+jwt', cp.signature);
     return p.seq === cp.seq && p.hash === cp.hash.toString('hex') && !!cp.at && cp.at.equals(cp.hash);
-  } catch {
+  } catch (e) {
+    if (e instanceof KeyServiceError) throw e; // not checked, which is not the same as not valid (S11-20)
     return false;
   }
 }

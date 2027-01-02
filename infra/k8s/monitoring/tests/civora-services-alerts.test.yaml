@@ -105,3 +105,16 @@ tests:
         exp_alerts:
           - exp_labels: { severity: ticket }
             exp_annotations: { summary: "Prometheus reads nothing from cert-manager: an expiring certificate would not be reported.", runbook: "docs/phase-11/06-internal-error-alerts.md §3" }
+  - name: documents that cannot be stored, read or scanned (S11-21), in a quiet cell too; named by what is away; ends by itself
+    interval: 1m
+    input_series:
+      - { series: 'civora_core_document_failures_total{namespace="civora-tn",job="civora-core",pod="core-a",dependency="object-store"}', values: '0x10 1x80' }
+      - { series: 'civora_core_document_failures_total{namespace="civora-tn",job="civora-core",pod="core-a",dependency="malware-scanner"}', values: '0x90' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: CivoraDocumentsFailing, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: CivoraDocumentsFailing
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: civora-tn, dependency: object-store }
+            exp_annotations: { summary: "Documents of requests in civora-tn could not be stored, read or scanned in the last 30 minutes: object-store failed or did not answer.", runbook: "docs/phase-11/09-loss-drills.md §5" }
+      - { eval_time: 60m, alertname: CivoraDocumentsFailing, exp_alerts: [] }

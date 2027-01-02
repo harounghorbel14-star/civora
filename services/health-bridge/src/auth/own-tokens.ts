@@ -1,5 +1,6 @@
 import { importJWK, type JWK, type JWSHeaderParameters, jwtVerify } from 'jose';
 import type { KeyService } from '../keys/key-service';
+import { KeyServiceError } from '../keys/openbao';
 
 /**
  * The bridge's own signed objects, with the health signing key (ES256):
@@ -70,7 +71,10 @@ export class OwnTokens {
     let payload;
     try {
       ({ payload } = await jwtVerify(token, this.keyFor, { issuer: this.issuer, audience: this.fhirBase, typ: 'at+jwt', algorithms: ['ES256'], currentDate: now, requiredClaims: ['jti', 'sub', 'exp'] }));
-    } catch {
+    } catch (e) {
+      // S11-19: without the key service the token cannot be checked; that does not make it invalid. Refused either way
+      // (503, not 401), but a clinic does not drop an access that is still open.
+      if (e instanceof KeyServiceError) throw e;
       throw new TokenRefused('invalid token');
     }
     const scope = typeof payload.scope === 'string' ? payload.scope : '';

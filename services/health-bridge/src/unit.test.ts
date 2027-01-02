@@ -19,6 +19,7 @@ import { createMetricsServer, Metrics, ROUTES } from './metrics';
 import { openField, sealField } from './field-crypto';
 import { LocalKeys } from './keys/key-service';
 import { KeyServiceError, OpenBaoKeys } from './keys/openbao';
+import { checkpointValid } from './maintenance';
 import { auditEventResource, consentResource, MedplumStore } from './fhir/store';
 import { ownerDb, toolKeys } from './tools/tool-env';
 import { HttpRecordSource, SourceUnavailable } from './source/record-source';
@@ -385,6 +386,55 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
     const bad = new OpenBaoKeys({ addr: 'http://bao.test', roleId: 'r', secretId: 'wrong-secret', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 }, fake);
     const e = await bad.codeHash('ABCDEFGH23').catch((x: unknown) => x as Error);
     assert.ok(e instanceof KeyServiceError && !e.message.includes('wrong-secret') && !e.message.includes('ABCDEFGH23'));
+  });
+  it('S11-19, S11-20: a key service that does not answer is its own error, and never makes a token or a signature "not valid"', async () => {
+    const settings = { addr: 'http://bao.test', roleId: 'r', secretId: 's', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 };
+    const claims = { jti: randomUUID(), practitionerId: 'PR-99000101', clientId: 'civora-clinic', patient: 'sim-99000001', resourceTypes: ['AllergyIntolerance'], purpose: 'ETREAT' as const, expiresAt: new Date(Date.now() + 60_000), jkt: null };
+    const token = await tokens.issueScoped(claims);
+    const hash = randomBytes(32);
+    const cp = { seq: 7, hash, at: hash, signature: await tokens.sign('civora-log-checkpoint+jwt', { seq: 7, hash: hash.toString('hex') }) };
+    assert.equal(await checkpointValid(tokens, cp), true);
+    const refused = new TypeError('fetch failed');
+    const late = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    for (const [failure, cause] of [[refused, 'unreachable'], [late, 'time limit']] as const) {
+      const away = new OpenBaoKeys(settings, (async () => { throw failure; }) as unknown as typeof fetch);
+      const gone = new OwnTokens(away, 'http://health.test');
+      const e = await away.codeHash('ABCDEFGH23').catch((x: unknown) => x as Error);
+      assert.ok(e instanceof KeyServiceError && e.status === 0 && e.message.includes(cause) && !e.message.includes('ABCDEFGH23'), String(e));
+      await assert.rejects(gone.verifyScoped(token), KeyServiceError, 'not "invalid token": it cannot be checked now');
+      await assert.rejects(checkpointValid(gone, cp), KeyServiceError, 'not "altered": it cannot be checked now');
+    }
+    // Sealed (503) is the same; what is really not valid still is.
+    const sealed = new OwnTokens(new OpenBaoKeys(settings, (async () => new Response('{}', { status: 503 })) as unknown as typeof fetch), 'http://health.test');
+    await assert.rejects(sealed.verifyScoped(token), KeyServiceError);
+    await assert.rejects(tokens.verifyScoped(`${token.slice(0, -6)}AAAAAA`), TokenRefused);
+    assert.equal(await checkpointValid(tokens, { ...cp, seq: 8 }), false);
+  });
+  it('S11-19: after a call that hangs, the key service is not asked again for 5 s, so that one request does not wait for each', async () => {
+    const settings = { addr: 'http://bao.test', roleId: 'r', secretId: 's', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 };
+    let now = 1_000_000, asked = 0, takes = 5_000;
+    let hangs = true;
+    const fake = (async (url: string) => {
+      asked++;
+      now += takes;
+      if (hangs) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return String(url).endsWith('/login') ? Response.json({ auth: { client_token: 't', lease_duration: 900 } }) : Response.json({ data: { ciphertext: 'vault:v1:AAAA' } });
+    }) as unknown as typeof fetch;
+    const keys = new OpenBaoKeys(settings, fake, () => now);
+    await assert.rejects(keys.seal('x', 'c'), KeyServiceError);
+    await assert.rejects(keys.seal('x', 'c'), /not asked/);
+    await assert.rejects(keys.signingKeys(), KeyServiceError);
+    assert.deepEqual([asked, now], [1, 1_005_000], 'one wait, however many questions');
+    // Asked again after 5 s; once it answers, everything works, without a restart.
+    now += 5_000; hangs = false; takes = 10;
+    await keys.seal('x', 'c');
+    assert.equal(asked, 3, 'the sign-in and the call');
+    // A refusal that comes at once (stopped, restarting) is not followed by a pause: the next call may already succeed.
+    hangs = true;
+    await assert.rejects(keys.seal('x', 'c'), KeyServiceError);
+    hangs = false;
+    await keys.seal('x', 'c');
+    assert.equal(asked, 5);
   });
   it('refuses to run on an exportable signing key', async () => {
     exportable = true;

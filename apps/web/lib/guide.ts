@@ -86,6 +86,10 @@ export async function guideGet<T = unknown>(cfg: WebConfig, path: string, o: { t
   return guideRequest<T>(cfg, 'GET', path, undefined, o, fetchFn);
 }
 
+/** An answer or an explanation may take the model a minute; everything else guide-ai answers at once (S11-22). */
+const SLOW = /^\/v1\/guide\/(conversations\/[^/]+\/messages|notices:explain)$/;
+export const GUIDE_START_MS = 10_000;
+
 async function guideRequest<T>(cfg: WebConfig, method: 'GET' | 'POST', path: string, body: unknown, o: { token?: string; client?: string | null; correlationId?: string }, fetchFn: typeof fetch): Promise<GuideResult<T>> {
   if (!cfg.guideUrl) throw new NoGuide('no GUIDE_URL');
   const res = await fetchFn(cfg.guideUrl + path, {
@@ -98,7 +102,7 @@ async function guideRequest<T>(cfg: WebConfig, method: 'GET' | 'POST', path: str
       ...(o.correlationId ? { 'x-request-id': o.correlationId } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(method === 'GET' ? 15_000 : 90_000),
+    signal: AbortSignal.timeout(SLOW.test(path) ? 90_000 : path === '/v1/guide/conversations' ? GUIDE_START_MS : 15_000),
     cache: 'no-store',
     redirect: 'error',
   });

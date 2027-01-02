@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -466,6 +466,17 @@ describe('cases API, end to end (Phase 6 weeks 1 to 4)', { skip: !adminUrl && 'T
     assert.equal((await download(id, ok.body.id, t.handlerA!)).status, 200);
     for (const who of ['southA', 'handlerB', 'other'] as const) assert.equal((await download(id, ok.body.id, t[who]!)).status, 404, who);
     assert.equal((await download(id, randomUUID(), t.citizen!)).status, 404);
+    // S11-21: the store cannot be read (down): "not available now" for both, and the document is there again afterwards.
+    renameSync(objects[0]!, `${objects[0]!}.away`);
+    mkdirSync(objects[0]!);
+    for (const who of ['citizen', 'handlerA'] as const) assert.equal((await download(id, ok.body.id, t[who]!)).status, 503, `${who}: a store that fails is a temporary refusal, not an unhandled error`);
+    rmSync(objects[0]!, { recursive: true });
+    renameSync(`${objects[0]!}.away`, objects[0]!);
+    // Counted for the alert CivoraDocumentsFailing: the upload above and these two; the scanner has not failed.
+    const metrics = await (await fetch(`${base}/metrics`)).text();
+    assert.match(metrics, /^civora_core_document_failures_total\{dependency="object-store"\} 3$/m);
+    assert.match(metrics, /^civora_core_document_failures_total\{dependency="malware-scanner"\} 0$/m);
+    assert.equal((await download(id, ok.body.id, t.citizen!)).status, 200);
 
     // Staff see the digest, the scanner and the cleaned file name; the history records the upload and the refusal.
     const staff = (await call(`/v1/cases/${id}`, t.handlerA)).body;

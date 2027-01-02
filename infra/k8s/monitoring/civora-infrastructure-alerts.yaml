@@ -391,6 +391,13 @@ spec:
           annotations:
             summary: "{{ $labels.job }} in {{ $labels.namespace }} answered with an internal error in the last hour: its error log names the route."
             runbook: "docs/phase-11/06-internal-error-alerts.md §2"
+        - alert: CivoraDocumentsFailing
+          # S11-21: the core answers 503, so CivoraInternalError says nothing, and in a quiet cell neither does the share below.
+          expr: sum by (namespace, dependency) (increase(civora_core_document_failures_total[30m])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "Documents of requests in {{ $labels.namespace }} could not be stored, read or scanned in the last 30 minutes: {{ $labels.dependency }} failed or did not answer."
+            runbook: "docs/phase-11/09-loss-drills.md §5"
         - alert: CivoraServerErrorsHigh
           # Any 5xx, an unavailable dependency (503) included. Not below 6 requests a minute: one failure would be a high share.
           expr: >-

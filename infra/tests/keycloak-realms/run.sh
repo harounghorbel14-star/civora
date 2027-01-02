@@ -39,12 +39,12 @@ clamav_image="clamav/clamav@sha256:55e069d518bf0306ed598f1b8a3c686ec48dfa58361af
 # The same pin as ci.yml's guide jobs (Phase 10): PostgreSQL 16 with pgvector 0.8.7.
 guide_db_image="pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""; guide_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
 remove() { docker rm -fv kr-zap kr-keycloak kr-db kr-mail kr-s3 kr-clamd kr-guide-db >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 # The health cluster (part health) is a compose project of its own; taken down with its volumes (synthetic data only).
 health_down() { docker compose -p civora-health -f "$repo/infra/compose/health.compose.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
-cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid" "$guide_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
+cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid" "$(cat "$work/guide.pid" 2>/dev/null)"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
   [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work" ${dast_dir:+"$dast_dir"}; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
@@ -81,7 +81,8 @@ if part workspace || part assistant || part dast; then
   mkdir -p "$work/s3" && chmod 755 "$work/s3"
   printf '{"identities":[{"name":"civora-test","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$s3_key" "$s3_secret" > "$work/s3/s3.json"
   chmod 644 "$work/s3/s3.json"
-  docker run -d --name kr-s3 -p 127.0.0.1::8333 -v "$work/s3/s3.json:/etc/seaweedfs/s3.json:ro" "$s3_image" \
+  s3_port=$(free_port)  # fixed: the same port after the loss drill stops and starts it
+  docker run -d --name kr-s3 -p "127.0.0.1:$s3_port:8333" -v "$work/s3/s3.json:/etc/seaweedfs/s3.json:ro" "$s3_image" \
     server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=64 >/dev/null
   docker run -d --name kr-clamd -p 127.0.0.1::3310 -e CLAMAV_NO_FRESHCLAMD=true -e CLAMAV_NO_MILTERD=true "$clamav_image" >/dev/null
 fi
@@ -409,8 +410,10 @@ fs.writeFileSync(process.argv[3],JSON.stringify([{tenantId:process.argv[4],clien
     GUIDE_DRAFTS_DIR="$repo/content/tn/curation" GUIDE_OPERATOR_TENANT=6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b OIDC_ISSUER_STAFF="$kc/realms/civora-staff" OIDC_ISSUER_CITIZENS="$kc/realms/civora-citizens" GUIDE_MODELS_DIR=)
   (cd "$repo" && "${guide_run[@]}" node services/guide/dist/src/tools/load-drafts.js >"$work/guide-load.log" 2>&1) \
     || { echo "  FAIL the drafts could not be loaded into guide-ai's corpus"; tail -20 "$work/guide-load.log"; exit 1; }
-  (cd "$repo" && exec "${guide_run[@]}" node services/guide/dist/src/main.js) >"$work/guide.log" 2>&1 &
-  guide_pid=$!
+  # Also as a script, so that the loss drill (guide-history.cjs) starts it again the same way; its process id in a file.
+  { printf 'cd %q && exec' "$repo"; printf ' %q' "${guide_run[@]}" node services/guide/dist/src/main.js; echo; } > "$work/guide-start.sh"; chmod 600 "$work/guide-start.sh"
+  bash "$work/guide-start.sh" >"$work/guide.log" 2>&1 &
+  echo $! > "$work/guide.pid"
   waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$guide/healthz/ready" && { waited=1; break; }; sleep 1; done
   [ "$waited" = 1 ] || { echo "  FAIL guide-ai did not start"; tail -20 "$work/guide.log"; exit 1; }  # bounded wait
   guide_env=(GUIDE_URL="$guide")
@@ -555,7 +558,7 @@ part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" KC_ADMIN_PAS
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/agent.cjs" || fail=1; }
 part guide && echo "A signed-in person's history with the Guide (10b, P10-D8): the Guide's own client in the citizens realm (pairwise subject, same Keycloak session), on, read, delete, off, another person's refused, axe-core, in ar, fr, en:"
 part guide && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" GUIDE_URL="$guide" \
-  REPO_DIR="$repo" GUIDE_HISTORY_OUT="$work/guide-history.json" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-history.cjs" \
+  REPO_DIR="$repo" GUIDE_PID_FILE="$work/guide.pid" GUIDE_START="$work/guide-start.sh" GUIDE_LOG="$work/guide.log" GUIDE_HISTORY_OUT="$work/guide-history.json" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/guide-history.cjs" \
   || { fail=1; echo "  info guide-ai's last requests (route, status; it logs no body):"; grep -v '"route":"health' "$work/guide.log" | tail -25 | sed 's/^/       /'; }; }
 # the journey is in neither of guide-ai's databases (full dumps), nor its log, nor the Workspace's.
 if part guide; then

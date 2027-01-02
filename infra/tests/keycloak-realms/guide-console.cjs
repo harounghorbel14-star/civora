@@ -183,7 +183,8 @@ const itemWith = (page, text) => page.locator('[data-testid=gc-fb-item]').filter
     await row().locator('[data-testid=gc-withdraw-reason]').fill('ab');
     await row().locator('[data-testid=gc-withdraw]').click();
     check('[fr] a reason of two characters is refused', await hasNotice(ep, 'guideReasonInvalid') && await row().getAttribute('data-status') === 'active');
-    const reason = `Synthetic test: fee out of date ${tag()}`;
+    // No digits: about 1 in 40 random tags looks like a phone number, which guide-ai redacts (P10-SEC2), and the check then failed.
+    const reason = `Synthetic test: fee out of date ${tag().replace(/[0-9]/g, 'x')}`;
     await row().locator('[data-testid=gc-withdraw-reason]').fill(reason);
     await row().locator('[data-testid=gc-withdraw]').click();
     check(`[fr] ${code} withdrawn with its reason, shown with who and when`, await hasNotice(ep, 'guideWithdrawn') && await row().getAttribute('data-status') === 'withdrawn'

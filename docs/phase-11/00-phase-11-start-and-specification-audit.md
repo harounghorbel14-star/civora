@@ -98,6 +98,7 @@ Every item gets an identifier. Nothing is removed or renamed. "Exists" is what t
 | Q11-7 | Hosting for a staging cell (CF-1) | Founder | P11-D1, D3, D8 for real |
 | Q11-8 | May or must a citizen see **who** read their request, or only that staff did (as built)? Should they see that the assistant read a document (as built; Phase 10 had chosen not to say it)? | Founder, with counsel | [04](04-read-log-design.md) §5 |
 | Q11-9 | Must staff type a reason before opening a request assigned to a colleague? | Founder, with the first institution | [04](04-read-log-design.md) §5 |
+| Q11-10 | While the health key service is away, may a clinician go on reading with an emergency access that is already open? Now: no | Founder, with a clinical adviser | [09](09-loss-drills.md) §6 |
 
 ## 5. Plan
 

@@ -152,7 +152,7 @@ in CI. Severity *page* means the on-call engineer now; *ticket* means the next w
 | Alert | Severity | What to do |
 |---|---|---|
 | `CivoraHealthAccessLogTampered` | page | The hash chain or a checkpoint signature no longer verifies: the log was changed outside the bridge. **Handle as a security incident**: keep the database as it is (snapshot, no repair), tell the security lead and the DPO, compare with the last good checkpoint and the AuditEvents mirrored in Medplum, find who had database access. Do not restart the bridge to clear the alert: it measures the data, not the process |
-| `CivoraHealthAccessLogNotVerified` | ticket | The verification job has not completed for 30 minutes: read the bridge's log (key service or database errors), then run the verification by hand |
+| `CivoraHealthAccessLogNotVerified` | ticket | The verification job has not completed for 30 minutes. With the key service away this is expected, and says nothing about the log (§4.5). Otherwise read the bridge's log (key service or database errors), then run the verification by hand |
 | `CivoraHealthLogCheckpointStalled` | page | No signed checkpoint for 15 minutes: usually the key service (§4.5). Entries made meanwhile are chained but not yet signed (`civora_health_access_log_unsigned_entries`); they are signed by the next checkpoint |
 
 ### 4.4 Runbook: access
@@ -171,7 +171,7 @@ in CI. Severity *page* means the on-call engineer now; *ticket* means the next w
 
 | Alert | Severity | What to do |
 |---|---|---|
-| `CivoraHealthKeyServiceDown` | page | The bridge cannot use the health OpenBao: nothing can be signed (consents, tokens, checkpoints). Check the OpenBao pods; if sealed, the custodians unseal; check the AppRole secret id has not expired or been revoked |
+| `CivoraHealthKeyServiceDown` | page | The bridge cannot use the health OpenBao: nothing can be signed (consents, tokens, checkpoints). Check the OpenBao pods; if sealed, the custodians unseal; check the AppRole secret id has not expired or been revoked. Meanwhile clinicians cannot read, even with an emergency access already open: tell the clinics. Those accesses work again by themselves if they have not run out |
 | `CivoraHealthDatabaseDown` | page | The bridge cannot reach pg-health: the database nodes, then the NetworkPolicy, then the certificate (TLS is verified against the cell CA) |
 | `CivoraHealthServerErrors` | page | More than 5 % of requests fail with a server error: read the bridge's log by request id |
 | `CivoraHealthDependencyErrors` | ticket | Medplum, the record source or the key service fails requests: see which, then its own runbook |

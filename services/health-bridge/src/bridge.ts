@@ -8,6 +8,7 @@ import type { BridgeConfig } from './config';
 import type { BreakGlassRow, GrantRow, LogEntry, Repository, TokenRow } from './db/repository';
 import type { FhirStore } from './fhir/store';
 import type { KeyService } from './keys/key-service';
+import { KeyServiceError } from './keys/openbao';
 import { checkpointValid } from './maintenance';
 import type { RecordSource } from './source/record-source';
 import { patientOf, type FhirResource } from './source/synthetic-records';
@@ -764,7 +765,8 @@ export class HealthBridge {
       try {
         const p = await this.tokens.verifySigned('civora-log-break+jwt', b.signature);
         signed = p.id === b.id && p.kind === b.kind && p.seq === b.seq && p.fingerprint === b.fingerprint.toString('hex');
-      } catch {
+      } catch (e) {
+        if (e instanceof KeyServiceError) throw e; // not checked, which is not the same as altered (S11-20)
         signed = false;
       }
       if (!signed) valid = false;
