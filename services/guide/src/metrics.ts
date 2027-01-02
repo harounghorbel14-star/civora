@@ -54,6 +54,8 @@ export class Metrics {
     fam('civora_guide_workspace_drafts_total', 'counter', 'Documents an officer asked the Workspace assistant to read (P10-WAI), by what became of the request.', { result: DRAFT_RESULTS });
     this.set('civora_guide_build_info', { version }, 1);
     for (const result of DRAFT_RESULTS) this.set('civora_guide_workspace_drafts_total', { result }, 0);
+    // The alert on internal errors (Phase 11, finding S11-14) reads these: each route's first one must be a rise.
+    for (const route of ROUTES) this.set('civora_guide_http_requests_total', { code: '500', route }, 0);
     for (const limit of LIMITS) this.set('civora_guide_rate_limited_total', { limit }, 0);
     for (const result of RESULTS) this.set('civora_guide_answers_total', { result }, 0);
     for (const result of RESULTS) for (const kept of ['yes', 'no']) this.set('civora_guide_notices_total', { result, kept }, 0);

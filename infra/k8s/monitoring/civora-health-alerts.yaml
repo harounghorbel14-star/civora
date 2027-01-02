@@ -152,3 +152,18 @@ spec:
           annotations:
             summary: "No metrics from the health bridge for 10 minutes: the alerts above cannot fire."
             runbook: "docs/phase-7/08-key-service-gateway-monitoring-and-deployment.md §4.5"
+        # The cell's certificates (bridge, gateway, Medplum), renewed by cert-manager: an expired one stops the service.
+        - alert: CivoraHealthCertificateExpiringSoon
+          expr: min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time() < 21 * 86400
+          labels: { severity: ticket }
+          annotations:
+            summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} of the health cluster expires in less than 21 days."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §3"
+        - alert: CivoraHealthCertificatesNotMonitored
+          # A cell always has certificates: no number at all means that cert-manager is not read.
+          expr: absent(certmanager_certificate_expiration_timestamp_seconds)
+          for: 1h
+          labels: { severity: ticket }
+          annotations:
+            summary: "Prometheus reads nothing from cert-manager: an expiring certificate would not be reported."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §3"

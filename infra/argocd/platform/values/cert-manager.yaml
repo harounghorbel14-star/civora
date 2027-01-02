@@ -4,4 +4,6 @@ crds:
   keep: true          # deleting the Application must never delete issued certificates
 replicaCount: 2
 podDisruptionBudget: { enabled: true, minAvailable: 1 }
-prometheus: { enabled: false }   # observability stack not deployed yet
+# Metrics on, without the chart's own monitor: cert-manager is installed before the Prometheus Operator's types exist.
+# Prometheus finds the pods itself (job cert-manager in kube-prometheus-stack.yaml); the certificate alerts need it.
+prometheus: { enabled: true, servicemonitor: { enabled: false } }

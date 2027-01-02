@@ -20,6 +20,9 @@ const medianAge = new Gauge({ name: 'civora_catalogue_last_verified_median_age_d
 const stale = new Gauge({ name: 'civora_catalogue_stale_services', help: 'Published services last verified more than 90 days ago' });
 const published = new Gauge({ name: 'civora_catalogue_published_services', help: 'Published services' });
 
+// Absent in a cell without a directory: there "never run" is not a fault, and the alert must not say so (finding S11-15).
+lastRun.remove();
+
 export interface IntegrityFailure { code: string; version: number; reason: 'digest' | 'signature' | 'missing' }
 export interface IntegrityResult { checked: number; signatures: number; failures: IntegrityFailure[]; published: number; medianAgeDays: number | null; stale: number }
 
@@ -34,7 +37,9 @@ export function median(xs: number[]): number | null {
 
 export class IntegrityMonitor {
   constructor(private readonly repo: CatalogueRepository, private readonly key: () => Promise<JWK | null>,
-    private readonly log: (entry: Record<string, unknown>) => void, private readonly now: () => number = Date.now) {}
+    private readonly log: (entry: Record<string, unknown>) => void, private readonly now: () => number = Date.now) {
+    lastRun.set(0); // a directory is on and nothing has run yet: if that lasts, the alert fires
+  }
 
   async runOnce(): Promise<IntegrityResult> {
     const key = await this.key().catch(() => null);

@@ -27,7 +27,7 @@ so a tampered version never reaches a public page; the monitor finds it even whe
 |---|---|
 | `civora_catalogue_integrity_failures` | versions that no longer match their approval |
 | `civora_catalogue_integrity_versions_checked`, `…_signatures_checked` | the last run's scope (signatures 0 when the cell has no key) |
-| `civora_catalogue_integrity_last_run_timestamp_seconds` | end of the last completed run |
+| `civora_catalogue_integrity_last_run_timestamp_seconds` | end of the last completed run; 0 before the first, absent in a cell without a directory |
 | `civora_catalogue_published_services` | published services |
 | `civora_catalogue_last_verified_median_age_days` | median age of "last verified" (P5-AC2) |
 | `civora_catalogue_stale_services` | published services last verified more than 90 days ago |

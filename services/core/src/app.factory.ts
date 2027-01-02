@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swag
 import { AppModule } from './app.module';
 import { DIPLOMA_BATCH_ROUTE, LARGE_BODY_BYTES, largeJsonBody } from './common/large-json-body';
 import { ProblemDetailsFilter } from './common/problem-details.filter';
+import { countAnswers } from './metrics/http.metrics';
 import { RouteTemplateGuard } from './tracing/route-template';
 
 /** Structured JSON logs (ADR-011). Never logs request bodies, headers or personal data. */
@@ -25,6 +26,7 @@ export async function createApp(opts: { logger?: LoggerService | false } = {}): 
   const app = await NestFactory.create(AppModule, { logger: opts.logger ?? new JsonLogger(), bufferLogs: false, rawBody: true });
   const http = app.getHttpAdapter().getInstance() as { disable?: (name: string) => void };
   http.disable?.('x-powered-by');
+  app.use(countAnswers); // before anything that can answer (finding S11-14)
   // Phase 9 week 6: a diploma batch's body may reach 1 MiB (the gateway's limit); every other route keeps 100 kB.
   app.use(largeJsonBody(DIPLOMA_BATCH_ROUTE, LARGE_BODY_BYTES));
   app.useGlobalFilters(new ProblemDetailsFilter());

@@ -19,6 +19,26 @@ spec:
     - name: http
       port: {{ .Values.service.port }}
       targetPort: http
+{{- if and .Values.serviceMonitor.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "civora-core.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "civora-core.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels: {{- include "civora-core.selector" . | nindent 6 }}
+  endpoints:
+    # Plain HTTP inside the cell, as the API itself (TLS inside a cell is Q10-9). Never routed by the gateway.
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      scheme: http
+{{- end }}
 {{- if .Values.podDisruptionBudget.enabled }}
 ---
 apiVersion: policy/v1

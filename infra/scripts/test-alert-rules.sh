@@ -12,6 +12,16 @@ extract "$root/infra/k8s/monitoring/civora-infrastructure-alerts.yaml" "$work/ru
 # The health cluster's rules (Phase 7, S7-8): deployed to the health cluster's own Prometheus, tested here the same way.
 extract "$root/infra/k8s/monitoring/civora-health-alerts.yaml" "$work/health-rules.yaml"
 cp "$root"/infra/k8s/monitoring/tests/*.test.yaml "$work/"
+# What Prometheus reads besides the charts' monitors. The certificate alerts need cert-manager's job and its metrics (S11-15).
+python3 - "$root/infra/argocd/platform/values" "$work/prometheus.yaml" <<'PY'
+import sys, yaml
+values = lambda n: yaml.safe_load(open(f"{sys.argv[1]}/{n}.yaml"))
+jobs = values("kube-prometheus-stack")["prometheus"]["prometheusSpec"]["additionalScrapeConfigs"]
+assert "cert-manager" in [j["job_name"] for j in jobs], "nothing reads cert-manager"
+assert values("cert-manager")["prometheus"]["enabled"] is True, "cert-manager publishes no metrics"
+yaml.safe_dump({"scrape_configs": jobs}, open(sys.argv[2], "w"))
+PY
 chmod -R a+rX "$work"
 docker run --rm --entrypoint promtool -v "$work:/w:ro" -w /w "$image" check rules rules.yaml health-rules.yaml
+docker run --rm --entrypoint promtool -v "$work:/w:ro" -w /w "$image" check config --syntax-only prometheus.yaml
 docker run --rm --entrypoint promtool -v "$work:/w:ro" -w /w "$image" test rules $(cd "$work" && ls *.test.yaml)

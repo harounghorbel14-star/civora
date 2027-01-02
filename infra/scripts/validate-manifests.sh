@@ -258,6 +258,36 @@ label="pg-router metrics: ServiceMonitor rendered when the CRD exists, valid aga
 run bash -c "helm template pg-router '$root/infra/helm/pg-router' --kube-version 1.33.4 -n $ns -f '$root/infra/helm/pg-router/values-staging.yaml' --api-versions monitoring.coreos.com/v1/ServiceMonitor -s templates/servicemonitor.yaml | docker exec -i $name kubectl -n $ns apply --dry-run=server -f - | grep -q 'servicemonitor.monitoring.coreos.com/pg-router created'"
 label="health chart metrics: ServiceMonitor (staging) valid against the CRD, selecting the metrics Service only"
 run bash -c "helm template h '$h' --kube-version 1.33.4 -n civora-health $hs -s templates/bridge.yaml | python3 -c \"import sys,yaml; d=[x for x in yaml.safe_load_all(sys.stdin) if x and x['kind']=='ServiceMonitor']; assert d[0]['spec']['selector']['matchLabels']['civora.io/metrics']=='true'; print(yaml.safe_dump(d[0]))\" | docker exec -i $name kubectl apply --dry-run=server -f -"
+# Every service with numbers is really read (finding S11-15): the Prometheus object the chart makes from our values, under
+# the release name Argo CD gives it, selects each chart's ServiceMonitor, and that one reaches the pods. The chart is
+# rendered without its dependencies (not needed for this object), so this runs everywhere.
+scrape="$up/scrape"; mkdir -p "$scrape"
+prom_object() { helm template "$1" "$scrape/kps" -n observability --kube-version 1.33.4 -f "$root/infra/argocd/platform/values/kube-prometheus-stack.yaml" --set kubeStateMetrics.enabled=false "${@:2}" -s templates/prometheus/prometheus.yaml; }
+scraped() {  # $1 = chart, the rest are helm arguments: its manifests as the cluster with the Prometheus Operator gets them
+  helm template "$1" "$root/infra/helm/$1" --kube-version 1.33.4 --api-versions monitoring.coreos.com/v1/ServiceMonitor -n "$ns" -f "$root/infra/helm/$1/values-staging.yaml" "${@:2}"
+}
+label="Prometheus (core cell and health cluster, as Argo CD names them) reads the core, the directory, the Guide, the database router and the health bridge"
+run bash -c "$(declare -f prom_object scraped); set -e; root='$root' scrape='$scrape' ns='$ns'; cp -r '$up/kps/charts/kube-prometheus-stack' \"\$scrape/kps\"; rm -f \"\$scrape/kps/Chart.lock\"
+  python3 -c \"import sys,yaml; p=sys.argv[1]; d=yaml.safe_load(open(p)); d.pop('dependencies'); yaml.safe_dump(d,open(p,'w'))\" \"\$scrape/kps/Chart.yaml\"
+  prom_object kube-prometheus-stack-staging-tn > \"\$scrape/prom.yaml\"; prom_object health-kube-prometheus-stack-staging-tn > \"\$scrape/prom-health.yaml\"
+  for c in civora-core civora-directory; do scraped \$c --set image.digest=$fake_digest > \"\$scrape/\$c.yaml\"; done
+  scraped civora-guide --set image.digest=$fake_digest --set operatorTenant=7a1d0000-0000-4000-8000-000000000011 > \"\$scrape/civora-guide.yaml\"; scraped pg-router > \"\$scrape/pg-router.yaml\"
+  helm template h '$h' --kube-version 1.33.4 -n civora-health $hs > \"\$scrape/health.yaml\"
+  c='$root/infra/tests/monitoring/check-scraped.py'
+  python3 \"\$c\" \"\$scrape/prom.yaml\" observability core=\"\$scrape/civora-core.yaml\" directory=\"\$scrape/civora-directory.yaml\" guide=\"\$scrape/civora-guide.yaml\" router=\"\$scrape/pg-router.yaml\"
+  python3 \"\$c\" \"\$scrape/prom-health.yaml\" observability bridge=\"\$scrape/health.yaml\""
+label="control: that check fails with the chart's own choice of monitors (as before S11-15), without the core's monitor, and when the core's network policy keeps Prometheus out"
+run bash -c "$(declare -f prom_object scraped); root='$root' scrape='$scrape' ns='$ns'; c='$root/infra/tests/monitoring/check-scraped.py'
+  prom_object kube-prometheus-stack-staging-tn --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=true > \"\$scrape/prom-default.yaml\" || exit 1
+  for n in civora-core civora-directory civora-guide pg-router health; do
+    out=\$(python3 \"\$c\" \"\$scrape/prom-default.yaml\" observability \$n=\"\$scrape/\$n.yaml\") && { echo \"not refused: \$n\"; exit 1; }; grep -q 'takes only monitors' <<<\"\$out\" || { echo \"\$out\"; exit 1; }
+  done
+  scraped civora-core --set image.digest=$fake_digest --set serviceMonitor.enabled=false > \"\$scrape/bad.yaml\" || exit 1
+  python3 \"\$c\" \"\$scrape/prom.yaml\" observability core=\"\$scrape/bad.yaml\" | grep -q '0 ServiceMonitors' || exit 1
+  scraped civora-core --set image.digest=$fake_digest --set networkPolicy.metricsFromNamespaces=null > \"\$scrape/bad.yaml\" || exit 1
+  python3 \"\$c\" \"\$scrape/prom.yaml\" observability core=\"\$scrape/bad.yaml\" | grep -q 'keeps observability away'"
+label="ServiceMonitors of the core, the directory and the Guide (staging): valid against the CRD"
+run bash -c "for c in civora-core civora-directory civora-guide; do python3 -c \"import sys,yaml; print(yaml.safe_dump([d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d['kind']=='ServiceMonitor'][0]))\" '$scrape'/\$c.yaml | docker exec -i $name kubectl -n $ns apply --dry-run=server -f - || exit 1; done"
 # Every object carries its namespace: observability, plus scrape Services the chart puts in kube-system.
 label="kube-prometheus-stack with CIVORA values: rendered, server dry-run under restricted Pod Security"
 if helm dependency build "$up/kps/charts/kube-prometheus-stack" >/dev/null 2>&1; then

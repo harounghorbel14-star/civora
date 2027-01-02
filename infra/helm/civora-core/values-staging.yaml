@@ -7,6 +7,8 @@ environment: staging
 countryPack: tn
 otel:
   endpoint: http://otel-collector.observability:4318
+serviceMonitor:
+  enabled: true
 networkPolicy:
   ingressFromNamespaces: ["ingress"]
   metricsFromNamespaces: ["observability"]
