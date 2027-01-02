@@ -49,4 +49,9 @@ describe('the inventory of screens (P11-D2)', () => {
     inv.screens[0].what = 'Another name';
     assert.ok(problems(inv, pages, read).some((f) => f.includes('its table is not the inventory')));
   });
+
+  it('writes a name with a bar or a backslash as one cell', () => {
+    const last = table({ screens: [{ what: 'a | b \\| c', route: '/x', apps: ['citizen'], checkedBy: ['web'] }] }).split('\n').at(-1);
+    assert.equal(last, '| a \\| b \\\\\\| c | `/x` | citizen | `web` |');
+  });
 });

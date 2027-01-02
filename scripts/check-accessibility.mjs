@@ -52,7 +52,7 @@ export function pagesBelow(root, dir = root) {
   }).sort();
 }
 
-const cell = (s) => String(s).replace(/\|/g, '\\|');
+const cell = (s) => String(s).replace(/[\\|]/g, '\\$&');
 export function table(inventory) {
   return ['| Screen | Address | Where | Checked by |', '|---|---|---|---|',
     ...inventory.screens.map((s) => `| ${cell(s.what)} | \`${cell(s.route)}\` | ${s.apps.join(', ')} | ${s.checkedBy.map((j) => `\`${j}\``).join(', ')} |`)].join('\n');
