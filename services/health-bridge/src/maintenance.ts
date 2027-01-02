@@ -107,3 +107,39 @@ export async function rewrapFields(db: Db, keys: KeyService, log: (line: string)
   }
   return { checked, rewrapped, skipped };
 }
+
+export interface RestoreNote {
+  /** The moment the database was restored to. */
+  restoredTo: Date;
+  /** The incident's reference in the incident record. */
+  incident: string;
+}
+
+/**
+ * Runbook R-6 (finding S11-16): what a restored pg-health needs before the bridge serves traffic. A consent withdrawn
+ * after the moment of the backup is open again in the restored database, and nothing left in the cluster says which:
+ * Medplum's copies are on the same database server and go back to the same moment. So every consent that is still open
+ * ends, as if its patient had withdrawn it: the record closes, and the patient may give the consent again. Each one is
+ * in the patient's own access log and notices. Emergency access is not touched: it ends by itself and is reviewed.
+ * One transaction; a second run finds nothing to end.
+ */
+export async function endConsentsAfterRestore(db: Db, r: RestoreNote, now: Date = new Date()): Promise<{ ended: number; patients: number }> {
+  if (Number.isNaN(r.restoredTo.getTime()) || r.restoredTo > now) throw new Error('restored-to: a moment in the past (ISO 8601)');
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(r.incident)) throw new Error('incident: a reference of letters, digits, dot, dash or underscore');
+  await db.query('begin');
+  try {
+    const open = (await db.query(`update health.access_grant set revoked_at = greatest($1, created_at)
+                                  where revoked_at is null and valid_until > $1 returning id, source_patient_id`, [now])).rows as { id: string; source_patient_id: string }[];
+    for (const g of open) {
+      await db.query(`select health.append_access($1, 'system', 'restore', null, 'consent-revoked', null, null, 'TREAT', 'allowed', 'restored-from-backup', $2, null, null, $3)`,
+        [g.source_patient_id, g.id, r.incident]);
+      await db.query(`insert into health.notice (id, recipient_kind, source_patient_id, kind, ref_id, created_at) values ($1, 'patient', $2, 'consent-revoked', $3, $4)`,
+        [randomUUID(), g.source_patient_id, g.id, now]);
+    }
+    await db.query('commit');
+    return { ended: open.length, patients: new Set(open.map((g) => g.source_patient_id)).size };
+  } catch (e) {
+    await db.query('rollback').catch(() => undefined);
+    throw e;
+  }
+}

@@ -202,7 +202,7 @@ describe('answers of the bridge', () => {
       }
     }
     for (const lang of ['ar', 'fr', 'en'] as const) {
-      for (const k of ['health.log.action.account-unlinked', 'health.notice.link-removed', 'health.log.reason.eid-reconfirmed', 'health.link.reconfirmIntro', 'health.link.reconfirmSubmit',
+      for (const k of ['health.log.action.account-unlinked', 'health.notice.link-removed', 'health.notice.consent-revoked', 'health.log.reason.restored-from-backup', 'health.log.reason.eid-reconfirmed', 'health.link.reconfirmIntro', 'health.link.reconfirmSubmit',
         'supervision.integrity.firstBad', 'supervision.integrity.declared']) assert.ok(CATALOGUES[lang][k], `${lang} ${k}`);
     }
   });

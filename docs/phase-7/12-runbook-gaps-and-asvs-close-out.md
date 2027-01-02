@@ -193,8 +193,8 @@ database tests call the bridge directly, so they passed.
 |---|---|---|
 | Drills of R-1 to R-7 | Drills need the people named in the runbooks | Security lead, custodians, DPO |
 | Live rewrap after a real `health-field` rotation, and the code-key change in OpenBao | Need a custodian's token (root is revoked by design) | Key ceremony (S7-3) |
-| R-6 re-import of the access log from AuditEvent copies | The copies do not carry the hashes or every field; a restore keeps the copies as the record of that window, as the runbook says. Not built | Engineering, with the restore drill |
-| Restore drill of pg-health | Not run | Platform |
+| R-6 re-import of the access log from AuditEvent copies | **Corrected on 2 January 2027:** not possible. The copies are on the same database server and go back with it ([S11-16](../phase-11/08-restore-drills.md)) | Closed: R-6 rewritten |
+| Restore drill of pg-health | Run every night since 2 January 2027 on synthetic data ([record](../phase-11/08-restore-drills.md)); not in a hosted cell, not with people | Platform |
 | Rotation in a real cell (Secrets, External Secrets, weekly `check`) | No cell yet (E-07) | Platform |
 | The other 13 partials and 3 gaps of ASVS (11 partials since record [13](13-tls-gateway-to-bridge.md), which closed V12.3.1 and V12.3.3) | [10](10-asvs-l3-health-apis.md) §5: several depend on the hosting provider, the real eID or counsel | As listed there |
 | Independent review (P7-C7), counsel (Q1(d), Q9, Q7-9), native-speaker review (PR-4), supervising authority (Q7-6), real eID (Q7-11), clinical adviser (Q7-5), the Medplum vulnerability decision (S7-14), founder acceptance | Human decisions and reviews | Founder, counsel, reviewers |

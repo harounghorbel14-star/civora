@@ -79,6 +79,9 @@
   {"id": "S11-12", "title": "Nobody is warned when a member of staff opens many requests", "severity": "low", "opened": "2027-01-01", "status": "open", "owner": "engineering", "record": "docs/phase-11/03-threat-model-refresh.md"},
   {"id": "S11-13", "title": "A zero byte in an address or a text made the core and the Guide answer with an internal error", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
   {"id": "S11-14", "title": "Nobody is told when the core or the Guide answers with internal errors", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
-  {"id": "S11-15", "title": "Prometheus would have read none of the services, so none of their alerts could fire", "severity": "medium", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/06-internal-error-alerts.md"}
+  {"id": "S11-15", "title": "Prometheus would have read none of the services, so none of their alerts could fire", "severity": "medium", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/06-internal-error-alerts.md"},
+  {"id": "S11-16", "title": "After a restore to a moment in the past, withdrawn health consents and deleted Guide histories came back", "severity": "medium", "opened": "2027-01-02", "status": "closed", "closed": "2027-01-02", "record": "docs/phase-11/08-restore-drills.md"},
+  {"id": "S11-17", "title": "After a restore to a moment in the past, cancelled mandates and revoked credentials are valid again", "severity": "medium", "opened": "2027-01-02", "status": "open", "owner": "founder (the way), engineering", "record": "docs/phase-11/08-restore-drills.md"},
+  {"id": "S11-18", "title": "The key service's hourly backup exists on paper only", "severity": "medium", "opened": "2027-01-02", "status": "open", "owner": "engineering, platform", "record": "docs/phase-11/08-restore-drills.md"}
  ]
 }

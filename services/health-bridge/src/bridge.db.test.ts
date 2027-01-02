@@ -19,7 +19,7 @@ import type { BridgeConfig } from './config';
 import { Repository } from './db/repository';
 import { keyService } from './keys';
 import { LocalKeys } from './keys/key-service';
-import { declareLogBreak, rewrapFields } from './maintenance';
+import { declareLogBreak, endConsentsAfterRestore, rewrapFields } from './maintenance';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
 import { LIMITS, RateLimiter } from './rate-limit';
@@ -831,6 +831,32 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.equal(back.rewrapped, before.length);
     const list = await call('GET', '/v1/supervision/emergency-accesses?filter=all', { token: await kc(SUPERVISOR) });
     assert.equal(list.status, 200);
+  });
+
+  it('R-6: after a restore every open consent ends and its patient sees why; a second run finds none (S11-16)', async () => {
+    const given = await call('POST', '/v1/health/consents', { token: await kc(P2), body: { practitionerId: 'PR-99000102', resourceTypes: ['Condition'], hours: 2 } });
+    assert.equal(given.status, 201);
+    const open = async (): Promise<number> => (await owner.query('select count(*)::int as n from health.access_grant where revoked_at is null and valid_until > now()')).rows[0].n as number;
+    const before = await open();
+    assert.ok(before >= 1);
+    const now = new Date();
+    await assert.rejects(endConsentsAfterRestore(owner, { restoredTo: new Date('nonsense'), incident: 'INC-T-6' }), /restored-to/);
+    await assert.rejects(endConsentsAfterRestore(owner, { restoredTo: new Date(now.getTime() + 60_000), incident: 'INC-T-6' }, now), /restored-to/);
+    await assert.rejects(endConsentsAfterRestore(owner, { restoredTo: now, incident: 'free text' }), /incident/);
+    assert.equal(await open(), before, 'a refusal changes nothing');
+    const out = await endConsentsAfterRestore(owner, { restoredTo: now, incident: 'INC-T-6' });
+    assert.equal(out.ended, before);
+    assert.ok(out.patients >= 1);
+    assert.equal(await open(), 0);
+    const mine = (await call('GET', '/v1/health/consents', { token: await kc(P2) })).body.consents.find((c: { id: string }) => c.id === given.body.id);
+    assert.equal(mine.status, 'revoked');
+    const log = (await call('GET', '/v1/health/access-log', { token: await kc(P2) })).body;
+    assert.equal(log.chainVerified, true);
+    assert.deepEqual([log.entries[0].action, log.entries[0].reason, log.entries[0].actorKind], ['consent-revoked', 'restored-from-backup', 'system']);
+    const notices = (await call('GET', '/v1/health/notices', { token: await kc(P2) })).body.notices as { kind: string; refId: string }[];
+    assert.ok(notices.some((n) => n.kind === 'consent-revoked' && n.refId === given.body.id));
+    assert.ok((await bridge.syncRevocations()) >= 1, 'the FHIR copies follow');
+    assert.deepEqual(await endConsentsAfterRestore(owner, { restoredTo: now, incident: 'INC-T-6' }), { ended: 0, patients: 0 });
   });
 
   it('P7-C5: signed checkpoints detect a rewritten chain', async () => {
