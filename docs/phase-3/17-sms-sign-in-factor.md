@@ -40,6 +40,9 @@ bundled in an extension cannot override Keycloak's own messages; realm texts can
 second `localizationTexts` block of the realm file: JSON keeps only one of two equal keys, so they were lost; the realm
 checker now refuses a file with a duplicated key and requires the refusal text in the three languages.
 
+Since 1 January 2027 the same jar also holds the sign-in theme `civora`
+([Phase 11, doc 07](../phase-11/07-accessibility-inventory.md)): one build, one file to sign and to install.
+
 ## 3. Realm flows
 
 | Realm | Second step (conditional sub-flow, runs when the account has one of its steps) |

@@ -19,17 +19,15 @@
  * Run by run.sh (WEB_URL, GUIDE_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR, GUIDE_HISTORY_OUT).
  */
 const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, check, stamp, sleep, admin, activationMail, newContext, waitFor, core, visible, submit, activate, tag, freshTotp, userByEmail } = lib;
 
 const WEB = process.env.WEB_URL;
 const GUIDE_PORT = new URL(process.env.GUIDE_URL).port;
 const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
 const DIR = { ar: 'rtl', fr: 'ltr', en: 'ltr' };
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 // A synthetic number (2 and seven digits from the clock), never a real person's.
 const PHONE = `2${String(Date.now() + 7).slice(-7)}`;
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -152,21 +150,6 @@ const NOTICE = `الشركة الوطنية لاستغلال وتوزيع الم
 الهاتف: ${PHONE}
 وبعد، نعلمكم أن مطلب الاشتراك في الماء الصالح للشرب الذي تقدمتم به غير مكتمل. يرجى الحضور بمقر الإقليم في أجل أقصاه 30 يوما مصحوبين بنسخة من بطاقة التعريف الوطنية.`;
 
-/**
- * After a form is sent, Next takes the old page's title away a moment before it adds the new one (about 2 ms, more on a
- * busy machine), so the audit waits up to 5 s for a title first, as in workspace.cjs. A page that never gets one still
- * fails: axe then reports document-title.
- */
-async function axe(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.addScriptTag({ content: AXE });
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  if (await page.evaluate(() => document.documentElement.dir) !== DIR[label.slice(0, 2)]) out.push(`${label}: direction`);
-  return out;
-}
-
 (async () => {
   await lib.refreshAdmin();
   const browser = await chromium.launch({ args: ['--no-proxy-server'] });
@@ -184,7 +167,7 @@ async function axe(page, label) {
     check('[fr] the history page offers to connect the Guide; connecting it signs in to its own client without asking again (same Keycloak session)',
       await connect(a) && a.keycloakAsked === 0, `asked ${a.keycloakAsked}`);
     check('[fr] off by default', await ap.locator('[data-testid=gh-page]').getAttribute('data-history') === 'off' && await visible(ap, '[data-testid=gh-turn-on]'));
-    await a11y.push(...await axe(ap, 'fr history off'));
+    a11y.push(...await audit(ap, 'fr history off'));
     check('[fr] turned on', await send(ap, '[data-testid=gh-turn-on]') === 'guideHistoryOn'
       && await ap.locator('[data-testid=gh-page]').getAttribute('data-history') === 'on' && await visible(ap, '[data-testid=gh-empty]'));
 
@@ -196,36 +179,36 @@ async function axe(page, label) {
     check('[fr] the history lists it, the number taken out', await items.count() === 1 && first.includes('accès à l\'information') && !first.includes(PHONE), first);
     const href = await ap.locator('[data-testid=gh-open]').first().getAttribute('href');
     const conversation = (href ?? '').split('/').pop();
-    await a11y.push(...await axe(ap, 'fr history list'));
+    a11y.push(...await audit(ap, 'fr history list'));
     await ap.locator('[data-testid=gh-open]').first().click();
     check('[fr] the conversation reads back: the question without the number, the Guide\'s answer; read-only',
       await waitFor(() => visible(ap, '[data-testid=gh-conversation]'), 15000) && await ap.locator('[data-testid=gh-exchange]').count() === 1
         && !(await ap.locator('[data-testid=gh-question]').first().innerText()).includes(PHONE)
         && await visible(ap, '[data-testid=gh-answer], [data-testid=gh-refused]') && await ap.locator('textarea').count() === 0);
-    await a11y.push(...await axe(ap, 'fr history conversation'));
+    a11y.push(...await audit(ap, 'fr history conversation'));
     for (const l of ['en']) {
       await open(a, `${WEB}/${l}/guide/history`, '[data-testid=gh-list]');
-      await a11y.push(...await axe(ap, `${l} history list`));
+      a11y.push(...await audit(ap, `${l} history list`));
       await open(a, `${WEB}/${l}/guide/history/${conversation}`, '[data-testid=gh-conversation]');
-      await a11y.push(...await axe(ap, `${l} history conversation`));
+      a11y.push(...await audit(ap, `${l} history conversation`));
     }
 
     const bp = b.x.page;
     check('[ar] another citizen connects the Guide and turns their own history on', await connect(b) && await send(bp, '[data-testid=gh-turn-on]') === 'guideHistoryOn');
     check('[ar] an empty history of their own; the first citizen\'s conversation is "not found" for them',
       await visible(bp, '[data-testid=gh-empty]') && await open(b, `${WEB}/ar/guide/history/${conversation}`, '[data-notice]') && await notice(bp) === 'guideHistoryNotFound');
-    await a11y.push(...await axe(bp, 'ar history on'));
+    a11y.push(...await audit(bp, 'ar history on'));
     check('[ar] a question of theirs goes into their history only', await ask(b, 'Comment obtenir un certificat de nationalité ?') && await visible(bp, '[data-testid=guide-kept]')
       && await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 1);
     await open(b, `${WEB}/ar/guide/history/${(await bp.locator('[data-testid=gh-open]').first().getAttribute('href')).split('/').pop()}`, '[data-testid=gh-conversation]');
-    await a11y.push(...await axe(bp, 'ar history conversation'));
+    a11y.push(...await audit(bp, 'ar history conversation'));
     check('[ar] signed in and connected, the notice page offers to keep the notice', await open(b, `${WEB}/ar/guide/notice`, '[data-testid=gn-form]')
       && await visible(bp, '[data-testid=gn-keep]') && !(await visible(bp, '[data-testid=gn-sign-in]')));
-    await a11y.push(...await axe(bp, 'ar notice form signed in'));
+    a11y.push(...await auditLanguages(bp, 'notice form signed in'));
     check('[ar] a notice explained and kept: the page says so, and the number is not in the text the Guide read', await explain(b, NOTICE, true)
       && await bp.locator('[data-testid=gn-result]').getAttribute('data-kept') === 'yes' && await visible(bp, '[data-testid=gn-kept]')
       && !(await bp.locator('[data-testid=gn-read]').innerText()).includes(PHONE) && (await bp.locator('[data-testid=gn-read]').innerText()).includes('[phone]'));
-    await a11y.push(...await axe(bp, 'ar notice kept'));
+    a11y.push(...await audit(bp, 'ar notice kept'));
     await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]');
     const kept = bp.locator('[data-testid=gh-item]', { has: bp.locator('[data-testid=gh-kind-notice]') });
     check('[ar] the history lists it as a notice, beside the conversation', await bp.locator('[data-testid=gh-item]').count() === 2 && await kept.count() === 1);
@@ -234,7 +217,7 @@ async function axe(page, label) {
       await waitFor(() => visible(bp, '[data-testid=gh-conversation]'), 15000) && await bp.locator('[data-testid=gh-exchange]').count() === 1
         && !/منير|70011/.test(await bp.locator('[data-testid=gh-question]').innerText()) && !(await bp.locator('[data-testid=gh-question]').innerText()).includes(PHONE)
         && await visible(bp, '[data-testid=gh-answer], [data-testid=gh-refused]') && await bp.locator('textarea').count() === 0);
-    await a11y.push(...await axe(bp, 'ar history notice'));
+    a11y.push(...await audit(bp, 'ar history notice'));
 
     await open(a, `${WEB}/fr/guide/history/${conversation}`, '[data-testid=gh-conversation]');
     check('[fr] the first citizen deletes that conversation; it is gone', await send(ap, '[data-testid=gh-delete]') === 'guideHistoryDeleted' && await visible(ap, '[data-testid=gh-empty]'));
@@ -250,7 +233,7 @@ async function axe(page, label) {
     check('[fr] the next conversation is not kept', await ask(a, 'Comment renouveler un passeport ?') && !(await visible(ap, '[data-testid=guide-kept]')));
     check('[fr] with the history off, asking to keep a notice keeps nothing, and the page says so', await explain(a, NOTICE, true)
       && await ap.locator('[data-testid=gn-result]').getAttribute('data-kept') === 'no' && await visible(ap, '[data-testid=gn-history-off]'));
-    await a11y.push(...await axe(ap, 'fr notice not kept'));
+    a11y.push(...await audit(ap, 'fr notice not kept'));
     check('[ar] the other citizen\'s history is untouched', await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 2);
 
     const people = [a, b];
@@ -258,7 +241,7 @@ async function axe(page, label) {
     const jars = (await Promise.all(people.map((p) => p.x.context.cookies(WEB)))).flat();
     check('the browser holds no token: the web app\'s cookies are HttpOnly and none is a JWT', jars.every((c) => !/^eyJ/.test(c.value) && (c.name.includes('civora') ? c.httpOnly : true)),
       jars.map((c) => c.name).join(' '));
-    check(`axe-core: no WCAG 2.2 A/AA violation on the history's pages (${a11y.length})`, a11y.length === 0, a11y.slice(0, 6).join('; '));
+    finish('guide-history', check, a11y);
   } catch (e) {
     check('the history journey ran to its end', false, e && e.stack ? e.stack.split('\n').slice(0, 4).join(' ') : String(e));
   } finally {

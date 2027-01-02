@@ -16,6 +16,7 @@
 | S11-3 | `claude/phase-11-read-log` | Staff reads of a request recorded and shown to the citizen ([04](04-read-log-design.md)) | Core, web and browser tests; nothing is given when the entry cannot be written | Not acceptance |
 | 4 | `claude/phase-11-dast` | A dynamic scan, signed in, of the core, both web apps and guide-ai; every route with the wrong identity ([05](05-dynamic-scan.md)) | Each run must first report a control page. Two findings: S11-13 and S11-14, both fixed. Not a penetration test | Not acceptance |
 | S11-14, S11-15 | `claude/phase-11-error-alerts` | Alerts on internal errors; Prometheus reads the services ([06](06-internal-error-alerts.md)) | Rule tests, a check of the rendered manifests with controls that fail. Never run in a real cell: none exists | Not acceptance |
+| 6 | `claude/phase-11-accessibility` | Every screen listed, each given to a browser journey that checks it in three languages; a sign-in theme; manual checklist and audit pack ([07](07-accessibility-inventory.md)) | Ten problems found and fixed, five of them blocking. **No audit has taken place** | Not acceptance |
 
 ## 2. Dependency register
 

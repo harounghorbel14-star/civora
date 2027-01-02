@@ -39,12 +39,12 @@ clamav_image="clamav/clamav@sha256:55e069d518bf0306ed598f1b8a3c686ec48dfa58361af
 # The same pin as ci.yml's guide jobs (Phase 10): PostgreSQL 16 with pgvector 0.8.7.
 guide_db_image="pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 net=civora-realms-test
-work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; clinic_pid=""; health_pid=""; guide_pid=""
+work="$(mktemp -d)"; start=$(date +%s); core_pid=""; web_pid=""; editor_pid=""; workspace_pid=""; verifier_pid=""; clinic_pid=""; health_pid=""; guide_pid=""
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
 remove() { docker rm -fv kr-zap kr-keycloak kr-db kr-mail kr-s3 kr-clamd kr-guide-db >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; }
 # The health cluster (part health) is a compose project of its own; taken down with its volumes (synthetic data only).
 health_down() { docker compose -p civora-health -f "$repo/infra/compose/health.compose.yaml" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
-cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$clinic_pid" "$health_pid" "$guide_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
+cleanup() { for p in "$core_pid" "$web_pid" "$editor_pid" "$workspace_pid" "$verifier_pid" "$clinic_pid" "$health_pid" "$guide_pid"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
   [[ "${KEEP:-0}" == 1 ]] || { remove; part health && health_down; }; rm -rf "$work" ${dast_dir:+"$dast_dir"}; }
 trap cleanup EXIT
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
@@ -174,6 +174,18 @@ select wallet.set_claim_source(wallet.register_credential_type(
   array['amount','currency','currency_minor_units','fee_code','case_type','payment_reference','refund_reference','refers_to_receipt',
         'second_charge','money_moved_at','receipt_issued_at'], 3650, null, array[]::integer[]), 'payment-receipt');
 SQL
+  # Phase 11 work package 6 (part wallet): the test institution's own verifier, for the verifier's pages (P4-D3).
+  if part wallet; then
+    SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin" CIVORA_HSM_SO_PIN="$hsm_so" "$repo/infra/scripts/issuer-key-ceremony.sh" \
+      --module "$hsm_module" --token-label civora-wallet --key-label test-verifier-1 --key-id 05 --kid test-verifier-1 \
+      --out "$work/ceremony" --operator "Test operator" --witness "Test witness" >/dev/null
+    verifier_jwk=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["public_jwk"]))' "$work/ceremony/test-verifier-1.ceremony.json")
+    docker exec -i kr-db psql -qU civora_core -d civora_core -v ON_ERROR_STOP=1 -v jwk="$verifier_jwk" >/dev/null <<'SQL'
+select wallet.register_verifier('verifier.civora-cell.invalid',
+  '{"ar":"مؤسسة تجريبية للتحقق","fr":"Institution de test (vérification)","en":"Test institution (verifier)"}', :'jwk'::jsonb, 'test-verifier-1', 'civora-wallet', '05',
+  array['urn:civora:tn:synthetic:residence-certificate:1'], array['given_name','family_name','address/locality'], '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b');
+SQL
+  fi
   wallet_env=(WALLET_PUBLIC_URL=https://wallet.civora-cell.invalid WALLET_HSM_MODULE="$hsm_module" SOFTHSM2_CONF="$work/softhsm2.conf" CIVORA_HSM_PIN="$hsm_pin")
   stamp "wallet on: demo issuer keys made on SoftHSM by the ceremony script, issuers, a synthetic credential type and the receipt type registered"
 fi
@@ -453,6 +465,17 @@ if part workspace || part j3 || part diplomas || part guide || part assistant ||
   [ "$waited" = 1 ] || { echo "  FAIL workspace web app did not start"; tail -20 "$work/workspace.log"; exit 1; }  # bounded wait
   stamp "staff web app (workspace mode) up at $workspace"
 fi
+# Phase 11 work package 6: the same web app deployed for an institution's verifiers (APP_MODE=verifier; doc phase-4/09).
+if part wallet; then
+  verifier_port=$(free_port); verifier="http://localhost:$verifier_port"
+  (cd "$repo/apps/web" && CIVORA_ENV=test APP_MODE=verifier VERIFIER_CLIENT_ID=verifier.civora-cell.invalid APP_ORIGIN="$verifier" OIDC_ISSUER="$kc/realms/civora-staff" CORE_URL="http://127.0.0.1:$core_port" \
+    OIDC_CLIENT_ID=civora-staff-web OIDC_CLIENT_KEY_FILE="$work/staff-web-client.pem" OIDC_CLIENT_KEY_ID=civora-staff-web-1 \
+    NEXT_TELEMETRY_DISABLED=1 exec node_modules/.bin/next start -p "$verifier_port" -H 127.0.0.1) >"$work/verifier.log" 2>&1 &
+  verifier_pid=$!
+  waited=0; for _ in $(seq 1 60); do curl -sf --noproxy '*' -o /dev/null "$verifier/en" && { waited=1; break; }; sleep 1; done
+  [ "$waited" = 1 ] || { echo "  FAIL verifier web app did not start"; tail -20 "$work/verifier.log"; exit 1; }  # bounded wait
+  stamp "verifier web app (verifier mode) up at $verifier"
+fi
 # Phase 7: the same web app deployed as the clinic demo app (APP_MODE=clinic; doc phase-7/02): the staff realm, its own
 # client (civora-clinic: private_key_jwt, PAR, DPoP) and key, the bridge's address and NO address of the core (P7-C8).
 if part health; then
@@ -483,14 +506,14 @@ part sso && echo "Institution staff SSO through simulated OIDC and SAML identity
 part sso && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   REPO_DIR="$repo" WORK_DIR="$work" NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/sso.cjs" || fail=1; }
 part web && echo "Citizen web app in ${LOCALES:-ar,fr,en}: journeys, status page, mandates and acting on behalf, eID, web security (week 4):"
-part web && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" REPO_DIR="$repo" \
+part web && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" REPO_DIR="$repo" CORE_PID="$core_pid" \
   STEP_UP_MAX_AGE_SECONDS=30 EID_IDS_OUT="$work/eid-ids.txt" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/web.cjs" || fail=1; }
 part sms && echo "SMS sign-in step (doc 17; decision Q3-7, deviation D5): citizens and staff who are not officers, in ${LOCALES:-ar,fr,en}:"
 part sms && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/sms.cjs" || fail=1; }
 part wallet && echo "Digital documents in the citizen web app (Phase 4): the offer QR read by a wallet, the credential issued, revoked by its holder:"
-part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" REPO_DIR="$repo" \
+part wallet && { KC_URL="$kc" CORE_URL="http://127.0.0.1:$core_port" MAIL_URL="$mail" KC_ADMIN_PASSWORD="$kc_pw" WEB_URL="$web" VERIFIER_URL="$verifier" REPO_DIR="$repo" \
   STEP_UP_MAX_AGE_SECONDS=30 ARTIFACT_DIR="${ARTIFACT_DIR:-$work/artifacts}" \
   NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}" node "$here/wallet.cjs" || fail=1; }
 part editor && echo "Services directory editors (P5-D2): sign-in with a security key, a source, a draft, four-eyes approval signed in the HSM, publication:"

@@ -1,0 +1,46 @@
+/* A way to sign in, chosen from the list: a real button that looks as Keycloak's row does (select-authenticator.ftl). */
+button.civora-choice {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+button.civora-choice .select-auth-box-headline {
+  display: block;
+}
+
+/* The "start again" hint: under its button and inside the page, so a narrow screen does not scroll sideways (WCAG 1.4.10). */
+.kc-login-tooltip .kc-tooltip-text {
+  left: auto;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  width: max-content;
+  max-width: 12rem;
+  white-space: normal;
+  opacity: 1;
+  z-index: 1;
+}
+.kc-login-tooltip:hover .kc-tooltip-text,
+.kc-login-tooltip:focus-visible .kc-tooltip-text {
+  visibility: visible;
+  opacity: 1;
+}
+.kc-login-tooltip .kc-tooltip-text::after {
+  display: none;
+}
+
+/* The authenticator apps of an account, when it has more than one (login-otp.ftl). */
+fieldset.civora-devices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+fieldset.civora-devices label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2rem;
+}

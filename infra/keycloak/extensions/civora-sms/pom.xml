@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   CIVORA Keycloak extension: SMS code as a fallback sign-in factor (Phase 3, doc phase-3/17; founder decision Q3-7,
-  ASVS deviation D5). Built against the Keycloak version the cell runs (26.8.1, released 13 Oct 2026); Keycloak's own
+  ASVS deviation D5), and the sign-in theme "civora" (docs/phase-11/07). Built against the Keycloak version the cell runs (26.8.1, released 13 Oct 2026); Keycloak's own
   libraries are "provided" (never bundled). The JAR goes into /opt/keycloak/providers.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -23,6 +23,7 @@
     <dependency><groupId>org.keycloak</groupId><artifactId>keycloak-server-spi</artifactId><version>${keycloak.version}</version><scope>provided</scope></dependency>
     <dependency><groupId>org.keycloak</groupId><artifactId>keycloak-server-spi-private</artifactId><version>${keycloak.version}</version><scope>provided</scope></dependency>
     <dependency><groupId>org.keycloak</groupId><artifactId>keycloak-services</artifactId><version>${keycloak.version}</version><scope>provided</scope></dependency>
+    <dependency><groupId>org.keycloak</groupId><artifactId>keycloak-themes</artifactId><version>${keycloak.version}</version><scope>test</scope></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
   </dependencies>
 

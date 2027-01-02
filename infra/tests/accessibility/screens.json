@@ -1,0 +1,820 @@
+{
+ "about": "Every screen a person can open, and the browser journeys that must check it in Arabic, French and English (docs/phase-11/07). Checked by infra/tests/accessibility/audit.cjs while the journeys run, and by scripts/check-accessibility.mjs against the apps' source.",
+ "standard": "WCAG 2.2 A and AA",
+ "screens": [
+  {
+   "route": "/[lang]",
+   "what": "Home",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "clinic",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web",
+    "workspace",
+    "editor",
+    "health",
+    "wallet"
+   ]
+  },
+  {
+   "route": "/[lang]/(not found)",
+   "what": "An address that does not exist",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/(error)",
+   "what": "The page shown when a page cannot be made",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "clinic",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/profile",
+   "what": "Profile: language, text size, contrast, notifications",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/security",
+   "what": "Security: sessions, second factors, contact details",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web",
+    "workspace",
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/identity",
+   "what": "Link with the (simulated) electronic identity",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/mandates",
+   "what": "Mandates: give, accept, act, revoke",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web",
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/status",
+   "what": "Status of a request without an account",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/recover",
+   "what": "Account recovery",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/recover/phone",
+   "what": "Account recovery: confirm by phone",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/services/search",
+   "what": "Search the services",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web",
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/services/report",
+   "what": "Report an error in a procedure",
+   "apps": [
+    "citizen",
+    "workspace",
+    "editor",
+    "verifier"
+   ],
+   "checkedBy": [
+    "web"
+   ]
+  },
+  {
+   "route": "/[lang]/requests",
+   "what": "My requests",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/requests/new",
+   "what": "New request",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/requests/[id]",
+   "what": "One request",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/appointments",
+   "what": "My appointments",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/appointments/new",
+   "what": "Book an appointment",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/appointments/[id]",
+   "what": "One appointment",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/payments/[id]",
+   "what": "One payment",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/receipts",
+   "what": "My receipts",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/receipts/[id]",
+   "what": "One receipt",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/notifications",
+   "what": "Inbox",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "workspace",
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/benefits",
+   "what": "My social security claims",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/benefits/[id]",
+   "what": "One claim",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/wallet",
+   "what": "Digital documents",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "wallet",
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/wallet/diplomas/[id]",
+   "what": "One diploma",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/verify/[token]",
+   "what": "Check a diploma by its link (public)",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/employer",
+   "what": "Check a diploma without a network (public)",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/guide",
+   "what": "The Guide",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "guide-web"
+   ]
+  },
+  {
+   "route": "/[lang]/guide/notice",
+   "what": "The Guide: a notice explained",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "guide-web",
+    "guide-history"
+   ]
+  },
+  {
+   "route": "/[lang]/guide/handoff",
+   "what": "The Guide: ask a person",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "guide-web"
+   ]
+  },
+  {
+   "route": "/[lang]/guide/history",
+   "what": "The Guide: my history",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "guide-history"
+   ]
+  },
+  {
+   "route": "/[lang]/guide/history/[id]",
+   "what": "The Guide: one conversation",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "guide-history"
+   ]
+  },
+  {
+   "route": "/[lang]/health",
+   "what": "Health: consents (synthetic data)",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "health"
+   ]
+  },
+  {
+   "route": "/[lang]/health/access-log",
+   "what": "Health: who read my record",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "health"
+   ]
+  },
+  {
+   "route": "/[lang]/health/privacy",
+   "what": "Health: draft privacy notice",
+   "apps": [
+    "citizen"
+   ],
+   "checkedBy": [
+    "health"
+   ]
+  },
+  {
+   "route": "/[lang]/clinic",
+   "what": "Clinic: patient record (synthetic data)",
+   "apps": [
+    "clinic"
+   ],
+   "checkedBy": [
+    "health"
+   ]
+  },
+  {
+   "route": "/[lang]/clinic/supervision",
+   "what": "Clinic: supervision of emergency access",
+   "apps": [
+    "clinic"
+   ],
+   "checkedBy": [
+    "health"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace",
+   "what": "Queue",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/cases/[id]",
+   "what": "One request, with the assistant's reading when it is on",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace",
+    "assistant"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/dashboard",
+   "what": "Dashboard",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/alerts",
+   "what": "Alerts",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/appointments",
+   "what": "Office appointments",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/recovery",
+   "what": "Account recovery at the counter",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/reconciliation",
+   "what": "Reconciliation reports",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/reconciliation/[id]",
+   "what": "One reconciliation report",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/payment-alerts",
+   "what": "Payment alerts",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/counter-mandate",
+   "what": "Mandate at the counter",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/minor-mandate",
+   "what": "Guardianship mandate",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/counter-revocation",
+   "what": "Revocation at the counter",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "j3"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/issuer",
+   "what": "Diploma batches",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/issuer/batches/new",
+   "what": "New diploma batch",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/issuer/batches/[id]",
+   "what": "One diploma batch",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "diplomas"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide",
+   "what": "Guide console: sources",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide/feedback",
+   "what": "Guide console: review queue",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide/runs",
+   "what": "Guide console: evaluation runs",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide/runs/[id]",
+   "what": "Guide console: one run",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide/handoffs",
+   "what": "Guide console: questions for a person",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/workspace/guide/handoffs/[id]",
+   "what": "Guide console: one question",
+   "apps": [
+    "workspace"
+   ],
+   "checkedBy": [
+    "guide-console"
+   ]
+  },
+  {
+   "route": "/[lang]/editor",
+   "what": "Directory editors: work in progress",
+   "apps": [
+    "editor"
+   ],
+   "checkedBy": [
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/editor/new",
+   "what": "Directory editors: new procedure",
+   "apps": [
+    "editor"
+   ],
+   "checkedBy": [
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/editor/reports",
+   "what": "Directory editors: error reports",
+   "apps": [
+    "editor"
+   ],
+   "checkedBy": [
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/editor/sources",
+   "what": "Directory editors: sources",
+   "apps": [
+    "editor"
+   ],
+   "checkedBy": [
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/editor/services/[id]/v/[v]",
+   "what": "Directory editors: one version",
+   "apps": [
+    "editor"
+   ],
+   "checkedBy": [
+    "editor"
+   ]
+  },
+  {
+   "route": "/[lang]/verifier",
+   "what": "Verifier: what to ask for",
+   "apps": [
+    "verifier"
+   ],
+   "checkedBy": [
+    "wallet"
+   ]
+  },
+  {
+   "route": "/[lang]/verifier/requests/[id]",
+   "what": "Verifier: one request",
+   "apps": [
+    "verifier"
+   ],
+   "checkedBy": [
+    "wallet"
+   ]
+  },
+  {
+   "route": "/sim-psp/pay/[ref]",
+   "what": "The SIMULATED payment provider's page",
+   "apps": [
+    "core"
+   ],
+   "checkedBy": [
+    "workspace"
+   ]
+  },
+  {
+   "route": "keycloak:login-login",
+   "what": "Sign in: address and password",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login",
+    "sms"
+   ]
+  },
+  {
+   "route": "keycloak:login-login-otp",
+   "what": "Sign in: code of the authenticator app",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "keycloak:login-select-authenticator",
+   "what": "Sign in: choose another way",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login",
+    "sms"
+   ]
+  },
+  {
+   "route": "keycloak:login-webauthn-authenticate",
+   "what": "Sign in: passkey or security key",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "keycloak:login-login-civora-sms",
+   "what": "Sign in: code by SMS",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "sms"
+   ]
+  },
+  {
+   "route": "keycloak:login-error",
+   "what": "Something the sign-in refuses (for example a way that is not for this account)",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "sms"
+   ]
+  },
+  {
+   "route": "keycloak:login-info",
+   "what": "Activation link opened; account ready",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "keycloak:login-login-config-totp",
+   "what": "First sign-in: set up the authenticator app",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "keycloak:login-login-update-password",
+   "what": "First sign-in: choose a password",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "keycloak:login-webauthn-register",
+   "what": "First sign-in: register a passkey or security key",
+   "apps": [
+    "keycloak"
+   ],
+   "checkedBy": [
+    "login"
+   ]
+  },
+  {
+   "route": "directory:*",
+   "what": "Every generated page of the public services directory (home, category, procedure, version, search, notices)",
+   "apps": [
+    "directory"
+   ],
+   "checkedBy": [
+    "directory"
+   ]
+  }
+ ]
+}

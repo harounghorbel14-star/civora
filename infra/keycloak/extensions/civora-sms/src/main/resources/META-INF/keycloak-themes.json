@@ -1,0 +1,5 @@
+{
+  "themes": [
+    { "name": "civora", "types": ["login"] }
+  ]
+}

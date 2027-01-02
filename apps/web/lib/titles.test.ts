@@ -17,7 +17,7 @@ const appDir = resolve(__dirname, '..', '..', 'app', '[lang]');
 
 describe('page titles (WCAG 2.2 SC 2.4.2)', () => {
   it('every page of the app has a title, written in all three languages', () => {
-    const all = pages(appDir);
+    const all = pages(appDir).filter((p) => p !== '[...address]'); // every other address: "not found", tested below
     assert.ok(all.length >= 20, `only ${all.length} pages found`);
     for (const p of all) {
       const key = titleKeyOf(`/fr/${p.replace(/\[[a-z]+\]/g, '0d2b5f3e-1111-4222-8333-444455556666')}`);
@@ -40,7 +40,7 @@ describe('page titles (WCAG 2.2 SC 2.4.2)', () => {
     assert.equal(titleKeyOf('/en/requestsx'), null);
     const t = translator('en');
     assert.equal(pageTitle(t, '/en/workspace/alerts'), `${t.t('ws.alerts.title')} — ${t.t('app.name')}`);
-    assert.equal(pageTitle(t, '/en/unknown'), t.t('app.name'));
+    assert.equal(pageTitle(t, '/en/unknown'), `${t.t('error.notFound')} — ${t.t('app.name')}`);
     assert.match(pageTitle(translator('ar'), '/ar/requests'), /[؀-ۿ]/);
   });
 });

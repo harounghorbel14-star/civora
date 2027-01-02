@@ -26,17 +26,15 @@
  * KC_ADMIN_PASSWORD, WORKSPACE_URL, GUIDE_URL, REPO_DIR, GUIDE_PHONE_OUT.
  */
 const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit: axe, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, TENANT, check, stamp, admin, activationMail, newContext, addAuthenticator, waitFor, visible, submit, activate, tag } = lib;
 
 const WS = process.env.WORKSPACE_URL;
 const GUIDE = process.env.GUIDE_URL;
 const GUIDE_PORT = new URL(GUIDE).port;
 const OTHER_TENANT = '2c9e7a41-0b3d-4e5f-8a6b-7c8d9e0f1a2b';
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const DIR = { ar: 'rtl', fr: 'ltr', en: 'ltr' };
 // A synthetic Tunisian mobile number (the redactor's phone rule): it must never reach the console or a store.
 const PHONE = `2${String(Date.now()).slice(-7)}`;
@@ -85,20 +83,6 @@ async function open(m, p, ready) {
     if (await waitFor(() => visible(m.x.page, '#authenticateWebAuthnButton'), 10000)) await m.x.page.locator('#authenticateWebAuthnButton').click();
   }
   return waitFor(() => visible(m.x.page, ready), 30000);
-}
-
-/**
- * After a form is sent, Next takes the old page's title away a moment before it adds the new one (about 2 ms, more on a
- * busy machine), so the audit waits up to 5 s for a title first, as in workspace.cjs. A page that never gets one still
- * fails: axe then reports document-title.
- */
-async function axe(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.addScriptTag({ content: AXE });
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  return out;
 }
 
 /** Feedback on one answer through guide-ai's public routes (as the citizen web app sends it). */
@@ -308,7 +292,7 @@ const itemWith = (page, text) => page.locator('[data-testid=gc-fb-item]').filter
       && await ap.locator(`[data-testid=gc-ho-item][data-id="${handoff.id}"][data-state=waiting]`).count() === 1, await state(ap, 'agent-queue'));
     const sections = await ap.locator('[data-testid=gc-sections] a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
     check('[fr] the agent\'s console offers the hand-offs only: no corpus, runs or review queue', JSON.stringify(sections) === JSON.stringify(['/fr/workspace/guide/handoffs']), JSON.stringify(sections));
-    await audit(ap, 'fr hand-off queue');
+    a11y.push(...await auditLanguages(ap, 'hand-off queue'));
     await ap.locator(`[data-testid=gc-ho-item][data-id="${handoff.id}"] [data-testid=gc-ho-open]`).click();
     const opened = await waitFor(() => visible(ap, '[data-testid=gc-ho-detail]'));
     const noteShown = opened ? await ap.locator('[data-testid=gc-ho-note]').textContent() ?? '' : '';
@@ -367,7 +351,7 @@ const itemWith = (page, text) => page.locator('[data-testid=gc-fb-item]').filter
     const jars = await Promise.all(people.map((m) => m.x.context.cookies(WS)));
     check('the browser holds no token: the Workspace\'s cookies are HttpOnly and none is a JWT', jars.flat().every((c) => !/^eyJ/.test(c.value) && (c.name.includes('civora') ? c.httpOnly : true)),
       jars.flat().map((c) => c.name).join(' '));
-    check(`axe-core: no WCAG 2.2 A/AA violation on the console's pages (${a11y.length})`, a11y.length === 0, a11y.slice(0, 6).join('; '));
+    finish('guide-console', check, a11y);
   } catch (e) {
     check('the Guide console journey ran to its end', false, e && e.stack ? e.stack.split('\n').slice(0, 4).join(' ') : String(e));
   } finally {

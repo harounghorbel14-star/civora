@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
-import { dirOf, isLang, LANGS, LOCALES, type Lang } from '@/lib/locales';
+import { redirect } from 'next/navigation';
+import { dirOf, isLang, LANGS, LOCALES, negotiateLang, type Lang } from '@/lib/locales';
 import { describeScopes, translator } from '@/lib/messages';
 import { pageTitle } from '@/lib/titles';
 import { formatDate } from '@civora/i18n';
@@ -24,9 +24,11 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
 
 export default async function LangLayout({ children, params }: { children: ReactNode; params: Promise<{ lang: string }> }) {
   const { lang } = await params;
-  if (!isLang(lang)) notFound();
-  const t = translator(lang);
   const h = await headers();
+  // An address without a language, which no route answers: the "not found" page in the visitor's language, not Next.js's
+  // own in English (docs/phase-11/07). Always below this site's own language folder, whatever the address holds.
+  if (!isLang(lang)) redirect(`/${negotiateLang(h.get('accept-language'))}${h.get('x-pathname') ?? '/not-found'}`);
+  const t = translator(lang);
   const path = h.get('x-pathname') ?? `/${lang}`;
   const rest = path.split('/').slice(2).join('/');
   const session = await currentSession();

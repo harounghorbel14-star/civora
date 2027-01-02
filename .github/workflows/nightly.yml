@@ -225,6 +225,10 @@ jobs:
         if: always() && matrix.parts == 'dast'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "dynamic-scan", path: "${{ runner.temp }}/realm-screenshots/dast.json", retention-days: 30, if-no-files-found: ignore }
+      - name: Accessibility results, screen by screen (Phase 11 doc 07)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "accessibility-${{ strategy.job-index }}", path: "${{ runner.temp }}/realm-screenshots/accessibility", retention-days: 30, if-no-files-found: ignore }
       - name: Screenshots of failed steps (synthetic users only)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -24,6 +24,7 @@
   "refreshTokenMaxReuse": 0,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 28800,
+  "loginTheme": "civora",
   "internationalizationEnabled": true,
   "supportedLocales": [
     "ar",

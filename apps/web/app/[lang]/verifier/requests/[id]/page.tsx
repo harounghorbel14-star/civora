@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { formatDate } from '@civora/i18n';
 import { Notice } from '@/components/Notice';
+import { RefreshWhilePending } from '@/components/RefreshWhilePending';
 import { isLang, LOCALES } from '@/lib/locales';
 import { translator } from '@/lib/messages';
 import { outcomeOf, requestQr } from '@/lib/wallet';
@@ -10,8 +11,10 @@ import { submitScanned } from '../../../wallet/actions';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * One presentation request (P4-D3, P4-F3): its QR code for the wallet, the outcome when it comes (the page refreshes
- * itself every 3 s while pending: no script), and a field for a scanner to type the holder's presentation code.
+ * One presentation request (P4-D3, P4-F3): its QR code for the wallet, the outcome when it comes, and a field for a
+ * scanner to type the holder's presentation code. While pending, the content is asked for again every 3 s without a
+ * reload, so nothing typed is lost; without scripts, a link does it. The outcome is said in one live region that is on
+ * the page from the start, so a screen reader announces it (docs/phase-11/07).
  */
 export default async function VerifierRequest({ params, searchParams }: { params: Promise<{ lang: string; id: string }>; searchParams: Promise<Record<string, string | string[]>> }) {
   const { lang, id } = await params;
@@ -28,13 +31,19 @@ export default async function VerifierRequest({ params, searchParams }: { params
   const date = (iso: string) => formatDate(new Date(iso), LOCALES[lang]);
   return (
     <section data-testid="verifier-request" data-status={outcome.status}>
-      {outcome.status === 'pending' && <meta httpEquiv="refresh" content="3" />}
+      {outcome.status === 'pending' && <RefreshWhilePending seconds={3} />}
       <Notice t={t} notice={notice} />
+      <h1>{t.t(outcome.status === 'pending' ? 'verifier.request.title' : 'verifier.title')}</h1>
+      <div role="status" data-testid="verifier-outcome">
+        {outcome.status === 'pending' && <p>{t.t('verifier.request.waiting')}</p>}
+        {outcome.status === 'accepted' && <p className="notice notice-success">{t.t('verifier.result.accepted')}</p>}
+        {outcome.status === 'rejected' && <p className="notice notice-danger" data-reason={outcome.reason}>{t.t('verifier.result.rejected', { reason: t.t(`verifier.reason.${outcome.reason}`) })}</p>}
+        {outcome.status === 'expired' && <p className="notice notice-warning">{t.t('verifier.result.expired')}</p>}
+      </div>
       {outcome.status === 'pending' && (
         <>
-          <h1>{t.t('verifier.request.title')}</h1>
+          <p><a href={here}>{t.t('verifier.request.check')}</a></p>
           {req && <figure className="qr" data-testid="request-qr" dangerouslySetInnerHTML={{ __html: requestQr(req.authorizationRequest, t.t('verifier.request.qrLabel')) }} />}
-          <p role="status">{t.t('verifier.request.waiting')}</p>
           {req?.expiresAt && <p>{t.t('verifier.request.expires', { date: date(req.expiresAt) })}</p>}
           <form action={submitScanned}>
             <input type="hidden" name="lang" value={lang} />
@@ -45,22 +54,9 @@ export default async function VerifierRequest({ params, searchParams }: { params
           </form>
         </>
       )}
-      {outcome.status === 'accepted' && (
-        <>
-          <h1>{t.t('verifier.title')}</h1>
-          <p className="notice notice-success" role="status">{t.t('verifier.result.accepted')}</p>
-          {outcome.claims ? (
-            <table data-testid="claims"><tbody>{outcome.claims.map(([k, v]) => <tr key={k}><th scope="row" dir="ltr">{k}</th><td>{v}</td></tr>)}</tbody></table>
-          ) : <p>{t.t('verifier.result.claimsShown')}</p>}
-        </>
-      )}
-      {outcome.status === 'rejected' && (
-        <>
-          <h1>{t.t('verifier.title')}</h1>
-          <p className="notice notice-danger" role="alert" data-reason={outcome.reason}>{t.t('verifier.result.rejected', { reason: t.t(`verifier.reason.${outcome.reason}`) })}</p>
-        </>
-      )}
-      {outcome.status === 'expired' && <p className="notice notice-warning" role="status">{t.t('verifier.result.expired')}</p>}
+      {outcome.status === 'accepted' && (outcome.claims
+        ? <table data-testid="claims"><tbody>{outcome.claims.map(([k, v]) => <tr key={k}><th scope="row" dir="ltr">{k}</th><td>{v}</td></tr>)}</tbody></table>
+        : <p>{t.t('verifier.result.claimsShown')}</p>)}
       {outcome.status !== 'pending' && <p><a className="button" href={`/${lang}/verifier`}>{t.t('verifier.new')}</a></p>}
     </section>
   );

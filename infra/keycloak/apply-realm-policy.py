@@ -145,6 +145,11 @@ def main():
         with os.fdopen(fd, "w") as f:
             json.dump(sectors, f)
         print(f"  policy: {len(sectors)} pairwise sector(s) written to {a.pairwise_out} (0600)")
+    rep = call(a.server, token, "GET", f"/admin/realms/{realm}")
+    if a.profile in ("citizens", "staff") and rep.get("loginTheme") != "civora":  # a realm imported before the theme (docs/phase-11/07)
+        rep["loginTheme"] = "civora"
+        call(a.server, token, "PUT", f"/admin/realms/{realm}", rep)
+        print("  policy: sign-in pages now use the theme civora")
     if a.smtp_host:
         rep = call(a.server, token, "GET", f"/admin/realms/{realm}")
         # Authentication to the relay, when it needs one, comes from Keycloak's vault (${vault.smtp-password}), never from here.

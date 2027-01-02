@@ -11,6 +11,7 @@
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { auditOnce, finish } = require('../accessibility/audit.cjs');
 const { LANG, LOCALES, TEST_APP, WEB_CB, WS_CB, TENANT, check, stamp, sleep, admin, activationMail, mails, newContext, addAuthenticator, authorize,
   waitFor, codeFrom, exchange, core, visible, submit, activate, tag, pageLanguage, mailMatching, NOTICE, userByEmail } = lib;
 
@@ -48,12 +49,15 @@ const pageText = (page) => page.locator('body').innerText().then((t) => t.replac
 async function chooseSms(page, lang) {
   if (!(await waitFor(() => visible(page, '#try-another-way'), 8000))) return { offered: false, options: [] };
   await page.locator('#try-another-way').click();
-  await waitFor(() => visible(page, '[role=button]'), 8000);
-  const options = await page.locator('[role=button]').allInnerTexts();
-  const sms = page.locator('[role=button]', { hasText: TEXT[lang].option }).last();
+  await waitFor(() => visible(page, 'button.civora-choice'), 8000);
+  await lib.signInPage(page, 'another way');
+  const options = await page.locator('button.civora-choice').allInnerTexts();
+  const sms = page.locator('button.civora-choice', { hasText: TEXT[lang].option }).last();
   if (!(await sms.count())) return { offered: false, options };
-  await sms.click();
+  await sms.focus();
+  await page.keyboard.press('Enter');
   await sleep(500);
+  await lib.signInPage(page, 'SMS');
   return { offered: true, options, page: await visible(page, '#civora-sms-code') };
 }
 
@@ -74,6 +78,7 @@ async function passwordStep(page, who) {
 }
 
 (async () => {
+  lib.setOnSignInPage(auditOnce); // docs/phase-11/07
   const browser = await chromium.launch({ args: ['--no-proxy-server'] });
   try {
     for (const lang of LOCALES) {
@@ -161,7 +166,7 @@ async function passwordStep(page, who) {
       }
     }
 
-    for (const lang of ['en', 'ar']) {
+    for (const lang of LOCALES) {
       stamp(`[${lang}] staff: security key, or a code by SMS for staff who are not officers; officers never`);
       const make = async (officer) => {
         const email = `sms.${officer ? 'officer' : 'agent'}.${lang}.${tag()}@example.invalid`;
@@ -215,6 +220,7 @@ async function passwordStep(page, who) {
         !pick.page && text.includes(TEXT[lang].unavailable) && noSms && !!keyCode, JSON.stringify({ pick, noSms, key: !!keyCode, text: text.slice(0, 120) }));
       await off.x.context.close();
     }
+    finish('sms', check);
   } finally {
     await browser.close();
   }
