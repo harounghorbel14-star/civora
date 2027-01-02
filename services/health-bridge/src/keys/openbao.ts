@@ -34,6 +34,14 @@ export class KeyServiceError extends Error {
 
 const SEALED_TRANSIT = 2;
 const KEYS_TTL_MS = 60_000;
+/** How long a call may take. */
+const LIMIT_MS = 5_000;
+/**
+ * After a call that got no answer and was slow to fail, the next ones are refused at once for this long (S11-19): one
+ * request asks several times, and each person would wait LIMIT_MS for each. A quick refusal costs nothing: asked again.
+ */
+const SLOW_MS = 1_000;
+const PAUSE_MS = 5_000;
 const b64 = (s: string | Buffer): string => Buffer.from(s).toString('base64');
 
 /** `vault:v<n>:<payload>` → [n, payload]. */
@@ -48,6 +56,7 @@ export class OpenBaoKeys implements KeyService {
   private token: { value: string; renewAt: number } | null = null;
   private loggingIn: Promise<string> | null = null;
   private keys: { at: number; value: SigningKeys } | null = null;
+  private awayUntil = 0;
 
   constructor(private readonly s: OpenBaoSettings, private readonly fetchImpl: typeof fetch = fetch, private readonly clock: () => number = Date.now) {
     this.s = { ...s, addr: s.addr.replace(/\/+$/, '') };
@@ -56,7 +65,11 @@ export class OpenBaoKeys implements KeyService {
   private async raw(method: string, path: string, body: unknown, token: string | null): Promise<Record<string, any>> {
     // No answer is the key service's own error too (finding S11-19): the API then answers 503 and counts the dependency,
     // and nobody takes "cannot be checked now" for "not valid".
+    const from = this.clock();
+    if (from < this.awayUntil) throw new KeyServiceError(0, `${method} ${path}`, 'not asked: no answer a moment ago');
     const away = (e: unknown): never => {
+      const now = this.clock();
+      if (now - from >= SLOW_MS) this.awayUntil = now + PAUSE_MS;
       throw new KeyServiceError(0, `${method} ${path}`, e instanceof Error && e.name === 'TimeoutError' ? 'time limit' : 'unreachable');
     };
     const res = await this.fetchImpl(`${this.s.addr}${path}`, {
@@ -64,7 +77,7 @@ export class OpenBaoKeys implements KeyService {
       headers: { 'content-type': 'application/json', ...(token ? { 'x-vault-token': token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(LIMIT_MS),
     }).catch(away);
     // The path names the operation and the key, never a value; the body of an error is not kept.
     if (!res.ok) throw new KeyServiceError(res.status, `${method} ${path}`);

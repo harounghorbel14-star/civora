@@ -452,7 +452,7 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
 
     // ------------------------------------------------------------- loss drill (P11-T4): the health key service goes away
     const KEYS = 'civora-health-health-openbao-1';
-    stamp(`[${L2}] loss drill: a consent and an emergency access are open; then the health key service stops`);
+    stamp(`[${L2}] loss drill: a consent and an emergency access are open; then the health key service hangs, and is stopped`);
     r = await withStepUp(hedi, grantForm(hedi, KARIM, ['AllergyIntolerance']), '[data-testid=health-grant]');
     check(`[${L2}] before the loss: a consent for Dr Karim`, r.notice === 'healthGranted', JSON.stringify(r));
     await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-identity-form]');
@@ -465,32 +465,41 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     const consentsOf = async () => hedi.x.page.locator('[data-testid^=consent-]').count();
     await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-consents]');
     const before = await consentsOf();
-    loss.docker('stop', KEYS);
+    // Hanging first (paused: connected, never an answer): every page is opened while it lasts. Then stopped.
+    loss.docker('pause', KEYS);
     try {
       // The bridge keeps the public keys for 60 s: the drill waits until it has to ask for them again.
       await sleep(62000);
       await withStepUp(hedi, grantForm(hedi, LEILA, ['AllergyIntolerance']), '[data-testid=health-grant]');
-      await grantForm(hedi, LEILA, ['AllergyIntolerance'])();
-      const asked = await loss.timed(() => send(hedi.x.page, '[data-testid=health-grant]'));
-      check(`[${L2}] key service gone: a new consent is refused with "not available now" (healthUnavailable) in ${loss.seconds(loss.GONE_MS)}`, asked.value === 'healthUnavailable' && asked.ms < loss.GONE_MS, `${asked.value} ${asked.ms} ms`);
+      const refused = async (how) => {
+        await grantForm(hedi, LEILA, ['AllergyIntolerance'])();
+        const asked = await loss.timed(() => send(hedi.x.page, '[data-testid=health-grant]'));
+        check(`[${L2}] key service ${how}: a new consent is refused with "not available now" (healthUnavailable) in ${loss.seconds(loss.GONE_MS)}`, asked.value === 'healthUnavailable' && asked.ms < loss.GONE_MS, `${asked.value} ${asked.ms} ms`);
+      };
+      await sleep(5500); // and until the bridge asks the key service again: the longest wait, not the shortest
+      await refused('hanging');
       await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-consents]');
-      check(`[${L2}] key service gone: no consent was half made`, (await consentsOf()) === before, String(await consentsOf()));
-      await leila.x.page.goto(`${CLINIC}/${L2}/clinic`);
-      await waitFor(() => visible(leila.x.page, '[data-testid=clinic]'), 20000);
-      check(`[${L2}] key service gone: the clinic page says the record is not available now, and keeps the emergency access (it has not ended)`,
-        await visible(leila.x.page, '[data-testid=clinic-record-unavailable]') && (await notice(leila.x.page)) !== 'clinicAccessEnded', String(await notice(leila.x.page)));
+      check(`[${L2}] key service hanging: no consent was half made`, (await consentsOf()) === before, String(await consentsOf()));
+      const clinic = await loss.timed(async () => { await leila.x.page.goto(`${CLINIC}/${L2}/clinic`); return waitFor(() => visible(leila.x.page, '[data-testid=clinic]'), 20000); });
+      check(`[${L2}] key service hanging: the clinic page says the record is not available now, and keeps the emergency access (it has not ended), in ${loss.seconds(loss.GONE_MS)}`,
+        await visible(leila.x.page, '[data-testid=clinic-record-unavailable]') && !(await visible(leila.x.page, '[data-notice=clinicAccessEnded]')) && clinic.ms < loss.GONE_MS, `${clinic.ms} ms`);
       await sup.x.page.goto(`${CLINIC}/${L2}/clinic/supervision`);
       await waitFor(() => visible(sup.x.page, '[data-testid=supervision]'), 20000);
-      const told = await attr(sup.x.page, '[data-testid=supervision-integrity]', 'data-checkpoints').catch(() => null);
-      check(`[${L2}] key service gone: the supervising authority reads that the access log cannot be checked now, not that it was altered`,
-        told !== 'broken' && await visible(sup.x.page, '[data-testid=supervision-integrity-unavailable]'), String(told));
+      check(`[${L2}] key service hanging: the supervising authority reads that the access log cannot be checked now, not that it was altered`,
+        await visible(sup.x.page, '[data-testid=supervision-integrity-unavailable]') && !(await visible(sup.x.page, '[data-testid=supervision-integrity]')));
       r = await withStepUp(hedi, async () => { if (!(await visible(hedi.x.page, `[data-testid=revoke-${KARIM}]`))) await open(hedi, `${WEB}/${L2}/health`, `[data-testid=revoke-${KARIM}]`); }, `[data-testid=revoke-${KARIM}]`);
-      check(`[${L2}] key service gone: the patient can still withdraw a consent, at once`, r.notice === 'healthRevoked', JSON.stringify(r));
+      check(`[${L2}] key service hanging: the patient can still withdraw a consent, at once`, r.notice === 'healthRevoked', JSON.stringify(r));
       for (const lang of LOCALES) {
         await hedi.x.page.goto(`${WEB}/${lang}/health?notice=healthUnavailable`);
         check(`[${lang}] the page says it in ${lang}`, LANG[lang].script.test(await text(hedi.x.page, '[data-notice=healthUnavailable]')));
       }
-    } finally { loss.docker('start', KEYS); }
+      loss.docker('unpause', KEYS);
+      loss.docker('stop', KEYS);
+      await refused('gone');
+    } finally {
+      try { loss.docker('unpause', KEYS); } catch { /* not paused */ }
+      loss.docker('start', KEYS);
+    }
     const back = await waitFor(async () => {
       await leila.x.page.goto(`${CLINIC}/${L2}/clinic`);
       return /peanut/i.test(await text(leila.x.page, '[data-testid=clinic-record]'));

@@ -410,6 +410,32 @@ describe('key service on OpenBao Transit (S7-3; client contract against a fake T
     await assert.rejects(tokens.verifyScoped(`${token.slice(0, -6)}AAAAAA`), TokenRefused);
     assert.equal(await checkpointValid(tokens, { ...cp, seq: 8 }), false);
   });
+  it('S11-19: after a call that hangs, the key service is not asked again for 5 s, so that one request does not wait for each', async () => {
+    const settings = { addr: 'http://bao.test', roleId: 'r', secretId: 's', mount: 'transit', signingKey: 'health-signing', fieldKey: 'health-field', codeKey: 'health-code', codeKeyVersion: 1 };
+    let now = 1_000_000, asked = 0, takes = 5_000;
+    let hangs = true;
+    const fake = (async (url: string) => {
+      asked++;
+      now += takes;
+      if (hangs) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return String(url).endsWith('/login') ? Response.json({ auth: { client_token: 't', lease_duration: 900 } }) : Response.json({ data: { ciphertext: 'vault:v1:AAAA' } });
+    }) as unknown as typeof fetch;
+    const keys = new OpenBaoKeys(settings, fake, () => now);
+    await assert.rejects(keys.seal('x', 'c'), KeyServiceError);
+    await assert.rejects(keys.seal('x', 'c'), /not asked/);
+    await assert.rejects(keys.signingKeys(), KeyServiceError);
+    assert.deepEqual([asked, now], [1, 1_005_000], 'one wait, however many questions');
+    // Asked again after 5 s; once it answers, everything works, without a restart.
+    now += 5_000; hangs = false; takes = 10;
+    await keys.seal('x', 'c');
+    assert.equal(asked, 3, 'the sign-in and the call');
+    // A refusal that comes at once (stopped, restarting) is not followed by a pause: the next call may already succeed.
+    hangs = true;
+    await assert.rejects(keys.seal('x', 'c'), KeyServiceError);
+    hangs = false;
+    await keys.seal('x', 'c');
+    assert.equal(asked, 5);
+  });
   it('refuses to run on an exportable signing key', async () => {
     exportable = true;
     try {
