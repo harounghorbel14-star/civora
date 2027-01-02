@@ -139,11 +139,10 @@ check "catalogue migrated on pg-public only, on its own table" \
 # (as the account over the pod's local socket: its grants are what is checked; the core's login is checked above)
 check "catalogue: the application account reads published content, not drafts" \
   "kc -n $ns exec pg-public-0 -- psql -U civora_core_app -d civora_public -v ON_ERROR_STOP=1 -Atc 'select count(*) from catalogue.published_version' && ! kc -n $ns exec pg-public-0 -- psql -U civora_core_app -d civora_public -v ON_ERROR_STOP=1 -Atc 'select 1 from catalogue.service_version limit 1'"
-# (each probe's output is captured before grep: grep -q ending a pipe early would fail the probe under pipefail)
 check "directory: 2 replicas ready, each serving a verified site built from the core (read through both network policies)" \
-  "kc -n $ns get deploy civora-directory -o jsonpath='{.status.readyReplicas}' | grep -qx 2 && m=\$(probe civora-smoke /metrics civora-directory) && { grep -qx 'civora_directory_site_loaded 1' <<<\"\$m\" || { echo \"ready: \$(kc -n $ns get deploy civora-directory -o jsonpath='{.status.readyReplicas}')\"; head -c 400 <<<\"\$m\"; exit 1; }; }"
+  "kc -n $ns get deploy civora-directory -o jsonpath='{.status.readyReplicas}' | grep -qx 2 && probe_has civora-smoke /metrics '^civora_directory_site_loaded 1\$' civora-directory"
 check "directory: the index in ar/fr/en and its offices page, from an allowed namespace" \
-  "for l in ar:ar-TN fr:fr-TN en:en; do p=\${l%%:*}; page=\$(probe civora-smoke /\$p/services/ civora-directory) && grep -q \"<html lang=\\\"\${l#*:}\\\"\" <<<\"\$page\" || { echo \"\$p services\"; exit 1; }; page=\$(probe civora-smoke /\$p/offices/ civora-directory) && grep -q '<html' <<<\"\$page\" || { echo \"\$p offices\"; exit 1; }; done"
+  "for l in ar:ar-TN fr:fr-TN en:en; do p=\${l%%:*}; probe_has civora-smoke /\$p/services/ \"<html lang=\\\"\${l#*:}\\\"\" civora-directory || { echo \"\$p services\"; exit 1; }; probe_has civora-smoke /\$p/offices/ '<html' civora-directory || { echo \"\$p offices\"; exit 1; }; done"
 check "directory: network policy blocks other namespaces" "! probe default /fr/services/ civora-directory"
 check "directory: no way to the databases (egress allows the core only)" \
   "kc -n $ns exec deploy/civora-directory -- node -e \"const s=require('net').connect(5432,'pg-core');s.setTimeout(4000,()=>process.exit(0));s.on('connect',()=>process.exit(1));s.on('error',()=>process.exit(0))\""
