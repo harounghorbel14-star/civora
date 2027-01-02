@@ -78,6 +78,7 @@
   {"id": "S11-11", "title": "Messages of all tenants wait in one queue", "severity": "low", "opened": "2027-01-01", "status": "open", "owner": "engineering", "record": "docs/phase-11/03-threat-model-refresh.md"},
   {"id": "S11-12", "title": "Nobody is warned when a member of staff opens many requests", "severity": "low", "opened": "2027-01-01", "status": "open", "owner": "engineering", "record": "docs/phase-11/03-threat-model-refresh.md"},
   {"id": "S11-13", "title": "A zero byte in an address or a text made the core and the Guide answer with an internal error", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
-  {"id": "S11-14", "title": "Nobody is told when the core or the Guide answers with internal errors", "severity": "low", "opened": "2027-01-01", "status": "open", "owner": "engineering", "record": "docs/phase-11/05-dynamic-scan.md"}
+  {"id": "S11-14", "title": "Nobody is told when the core or the Guide answers with internal errors", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
+  {"id": "S11-15", "title": "Prometheus would have read none of the services, so none of their alerts could fire", "severity": "medium", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/06-internal-error-alerts.md"}
  ]
 }

@@ -2,7 +2,8 @@
 # Certificates). Application alerts (API availability burn, latency, queue age, security, regulatory deadlines)
 # need application metrics and remain Phase 3 work, as §15.2 states; the services directory's integrity and freshness
 # alerts (Phase 5, docs/phase-5/04) are the first application group, the payment webhooks (Phase 8) the second, the Guide's
-# abuse monitoring (Phase 10, P10-SEC4) the last. Unit tests: tests/ (promtool), run by
+# abuse monitoring (Phase 10, P10-SEC4) the third, the services' own failures (Phase 11, S11-14) the last. Unit tests:
+# tests/ (promtool), run by
 # infra/scripts/test-alert-rules.sh in CI. Severity: page = on-call now; ticket = next working day.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -125,10 +126,18 @@ spec:
           annotations:
             summary: "Fewer than half of {{ $labels.namespace }}/{{ $labels.deployment }}{{ $labels.statefulset }} replicas are ready."
         - alert: CivoraCertificateExpiringSoon
-          expr: certmanager_certificate_expiration_timestamp_seconds - time() < 21 * 86400
+          expr: min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time() < 21 * 86400
           labels: { severity: ticket }
           annotations:
             summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in less than 21 days."
+        - alert: CivoraCertificatesNotMonitored
+          # A cell always has certificates: no number at all means that cert-manager is not read.
+          expr: absent(certmanager_certificate_expiration_timestamp_seconds)
+          for: 1h
+          labels: { severity: ticket }
+          annotations:
+            summary: "Prometheus reads nothing from cert-manager: an expiring certificate would not be reported."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §3"
     # Services directory (Phase 5, doc phase-5/04): the integrity monitor in civora-core. Every core replica runs it and
     # exports the same gauges, hence `max by (namespace)`.
     - name: civora-services-directory
@@ -368,3 +377,44 @@ spec:
           annotations:
             summary: "The public Guide's model quota is used up in {{ $labels.namespace }}: it answers only by quoting until the period ends."
             runbook: "docs/phase-10/12-security-self-review-and-10a-checklist.md §3"
+    - name: civora-services
+      # Phase 11 (findings S11-14 and S11-15, docs/phase-11/06): the core's and the Guide's own failures, and a service that
+      # Prometheus does not read (then none of its alerts can fire). The health bridge has its own group, in its own
+      # cluster. Thresholds PROPOSED, to be set with the traffic of a pilot.
+      rules:
+        - alert: CivoraInternalError
+          # An answer 500 is always a fault of ours: everything we refuse on purpose has another code. So one is enough.
+          expr: >-
+            sum by (namespace, job) (increase(civora_core_http_requests_total{code="500"}[1h])) > 0
+            or sum by (namespace, job) (increase(civora_guide_http_requests_total{code="500"}[1h])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ $labels.job }} in {{ $labels.namespace }} answered with an internal error in the last hour: its error log names the route."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §2"
+        - alert: CivoraServerErrorsHigh
+          # Any 5xx, an unavailable dependency (503) included. Not below 6 requests a minute: one failure would be a high share.
+          expr: >-
+            (sum by (namespace, job) (rate(civora_core_http_requests_total{code=~"5.."}[10m]))
+              / sum by (namespace, job) (rate(civora_core_http_requests_total[10m])) > 0.05
+              and sum by (namespace, job) (rate(civora_core_http_requests_total[10m])) > 0.1)
+            or
+            (sum by (namespace, job) (rate(civora_guide_http_requests_total{code=~"5..",route!~"live|ready"}[10m]))
+              / sum by (namespace, job) (rate(civora_guide_http_requests_total{route!~"live|ready"}[10m])) > 0.05
+              and sum by (namespace, job) (rate(civora_guide_http_requests_total{route!~"live|ready"}[10m])) > 0.1)
+          for: 10m
+          labels: { severity: page }
+          annotations:
+            summary: "More than 5 % of the requests to {{ $labels.job }} in {{ $labels.namespace }} fail with a server error."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §2"
+        - alert: CivoraServiceNotMonitored
+          # The service is deployed and Prometheus reads none of its replicas: every other alert on its numbers is silent.
+          # A ServiceMonitor's job is the name of the Service it reads.
+          expr: >-
+            max by (namespace, deployment) (kube_deployment_spec_replicas{deployment=~"civora-core|civora-directory|civora-guide"} > 0)
+            unless on (namespace, deployment)
+            label_replace(up{job=~"civora-core|civora-directory|civora-guide-metrics"} == 1, "deployment", "$1", "job", "(civora-(?:core|directory|guide)).*")
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "Prometheus reads nothing from {{ $labels.deployment }} in {{ $labels.namespace }}: no alert on its numbers can fire."
+            runbook: "docs/phase-11/06-internal-error-alerts.md §3"
