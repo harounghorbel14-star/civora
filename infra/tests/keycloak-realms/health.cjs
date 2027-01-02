@@ -30,7 +30,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
-const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp, pw, pageLanguage } = lib;
+const loss = require('./loss.cjs');
+const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp, pw, pageLanguage, LANG } = lib;
 
 const WEB = process.env.WEB_URL;
 const CLINIC = process.env.CLINIC_URL;
@@ -448,6 +449,57 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
     check(`[${L2}] the access log shows the removal by the supervising authority, with its reason`,
       await visible(hedi.x.page, '[data-testid=health-log-entries] tr[data-action=account-unlinked]'));
     check(`[${L2}] its hash chain is still verified`, (await attr(hedi.x.page, '[data-testid=health-log-chain]', 'data-verified')) === 'yes');
+
+    // ------------------------------------------------------------- loss drill (P11-T4): the health key service goes away
+    const KEYS = 'civora-health-health-openbao-1';
+    stamp(`[${L2}] loss drill: a consent and an emergency access are open; then the health key service stops`);
+    r = await withStepUp(hedi, grantForm(hedi, KARIM, ['AllergyIntolerance']), '[data-testid=health-grant]');
+    check(`[${L2}] before the loss: a consent for Dr Karim`, r.notice === 'healthGranted', JSON.stringify(r));
+    await open(leila, `${CLINIC}/${L2}/clinic`, '[data-testid=clinic-identity-form]');
+    if (await visible(leila.x.page, '[data-testid=clinic-close]')) await send(leila.x.page, '[data-testid=clinic-close]');
+    await lookUp(leila, BG_PATIENT);
+    await leila.x.page.locator('#justification').fill(JUSTIFICATION);
+    await sleep(3500);
+    n = await send(leila.x.page, '[data-testid=clinic-emergency]');
+    check(`[${L2}] before the loss: an emergency access is open and its record is read`, n === 'clinicEmergencyOpened' && /peanut/i.test(await text(leila.x.page, '[data-testid=clinic-record]')), String(n));
+    const consentsOf = async () => hedi.x.page.locator('[data-testid^=consent-]').count();
+    await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-consents]');
+    const before = await consentsOf();
+    loss.docker('stop', KEYS);
+    try {
+      // The bridge keeps the public keys for 60 s: the drill waits until it has to ask for them again.
+      await sleep(62000);
+      await withStepUp(hedi, grantForm(hedi, LEILA, ['AllergyIntolerance']), '[data-testid=health-grant]');
+      await grantForm(hedi, LEILA, ['AllergyIntolerance'])();
+      const asked = await loss.timed(() => send(hedi.x.page, '[data-testid=health-grant]'));
+      check(`[${L2}] key service gone: a new consent is refused with "not available now" (healthUnavailable) in ${loss.seconds(loss.GONE_MS)}`, asked.value === 'healthUnavailable' && asked.ms < loss.GONE_MS, `${asked.value} ${asked.ms} ms`);
+      await open(hedi, `${WEB}/${L2}/health`, '[data-testid=health-consents]');
+      check(`[${L2}] key service gone: no consent was half made`, (await consentsOf()) === before, String(await consentsOf()));
+      await leila.x.page.goto(`${CLINIC}/${L2}/clinic`);
+      await waitFor(() => visible(leila.x.page, '[data-testid=clinic]'), 20000);
+      check(`[${L2}] key service gone: the clinic page says the record is not available now, and keeps the emergency access (it has not ended)`,
+        await visible(leila.x.page, '[data-testid=clinic-record-unavailable]') && (await notice(leila.x.page)) !== 'clinicAccessEnded', String(await notice(leila.x.page)));
+      await sup.x.page.goto(`${CLINIC}/${L2}/clinic/supervision`);
+      await waitFor(() => visible(sup.x.page, '[data-testid=supervision]'), 20000);
+      const told = await attr(sup.x.page, '[data-testid=supervision-integrity]', 'data-checkpoints').catch(() => null);
+      check(`[${L2}] key service gone: the supervising authority reads that the access log cannot be checked now, not that it was altered`,
+        told !== 'broken' && await visible(sup.x.page, '[data-testid=supervision-integrity-unavailable]'), String(told));
+      r = await withStepUp(hedi, async () => { if (!(await visible(hedi.x.page, `[data-testid=revoke-${KARIM}]`))) await open(hedi, `${WEB}/${L2}/health`, `[data-testid=revoke-${KARIM}]`); }, `[data-testid=revoke-${KARIM}]`);
+      check(`[${L2}] key service gone: the patient can still withdraw a consent, at once`, r.notice === 'healthRevoked', JSON.stringify(r));
+      for (const lang of LOCALES) {
+        await hedi.x.page.goto(`${WEB}/${lang}/health?notice=healthUnavailable`);
+        check(`[${lang}] the page says it in ${lang}`, LANG[lang].script.test(await text(hedi.x.page, '[data-notice=healthUnavailable]')));
+      }
+    } finally { loss.docker('start', KEYS); }
+    const back = await waitFor(async () => {
+      await leila.x.page.goto(`${CLINIC}/${L2}/clinic`);
+      return /peanut/i.test(await text(leila.x.page, '[data-testid=clinic-record]'));
+    }, 90000);
+    check(`[${L2}] key service back: the same emergency access reads the record again, the bridge not restarted`, !!back);
+    await sup.x.page.goto(`${CLINIC}/${L2}/clinic/supervision`);
+    check(`[${L2}] key service back: the access log and its signed checkpoints are verified`, !!(await waitFor(() => visible(sup.x.page, '[data-testid=supervision-integrity][data-chain=ok][data-checkpoints=ok]'), 30000)));
+    r = await withStepUp(hedi, grantForm(hedi, KARIM, ['AllergyIntolerance']), '[data-testid=health-grant]');
+    check(`[${L2}] key service back: a consent can be given again`, r.notice === 'healthGranted', JSON.stringify(r));
 
     check(`axe-core: no WCAG 2.2 A/AA violation on the health pages in ${LOCALES.join(', ')}`, a11y.length === 0, a11y.slice(0, 8).join('\n       '));
     check('no Content Security Policy violation in the browser console', csp.length === 0, csp.slice(0, 3).join('\n       '));

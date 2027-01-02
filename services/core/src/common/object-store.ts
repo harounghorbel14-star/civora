@@ -83,19 +83,25 @@ export function signV4(x: { method: string; url: URL; headers: Record<string, st
   return `AWS4-HMAC-SHA256 Credential=${x.accessKeyId}/${scope}, SignedHeaders=${signed}, Signature=${createHmac('sha256', key).update(toSign, 'utf8').digest('hex')}`;
 }
 
-/** Any S3-compatible store, path-style (SeaweedFS, MinIO, the provider's S3 API). Requests time out after 15 s. */
+/**
+ * How long the store may take (ms). Reading and deleting end well before the web app's own limits (15 s for a page or a
+ * download, 60 s for an upload), so that a store that hangs is answered with "not available now" and not cut off (S11-21).
+ */
+const LIMIT = { PUT: 15_000, GET: 10_000, DELETE: 5_000 } as const;
+
+/** Any S3-compatible store, path-style (SeaweedFS, MinIO, the provider's S3 API). */
 export class S3ObjectStore implements ObjectStore {
   readonly kind = 's3' as const;
   constructor(private readonly cfg: S3Config, private readonly now: () => Date = () => new Date()) {}
 
-  private async request(method: string, path: string, body?: Buffer, headers: Record<string, string> = {}): Promise<Response> {
+  private async request(method: keyof typeof LIMIT, path: string, body?: Buffer, headers: Record<string, string> = {}): Promise<Response> {
     const url = new URL(`${this.cfg.endpoint.replace(/\/$/, '')}${path}`);
     const payloadHash = sha256hex(body ?? '');
     const amzDate = this.now().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const authorization = signV4({ method, url, headers, payloadHash, region: this.cfg.region, service: 's3', accessKeyId: this.cfg.accessKeyId,
       secretAccessKey: this.cfg.secretAccessKey, amzDate });
     return fetch(url, { method, body, headers: { ...headers, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate, authorization },
-      signal: AbortSignal.timeout(15_000) });
+      signal: AbortSignal.timeout(LIMIT[method]) });
   }
 
   private objectPath(key: string): string {

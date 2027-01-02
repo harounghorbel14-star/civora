@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -47,6 +49,23 @@ describe('object storage (ADR-020)', () => {
     assert.throws(() => loadObjectStore({ OBJECT_STORE: 's3', S3_ENDPOINT: 'http://s3.example.test', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's', CIVORA_ENV: 'staging' }), /TLS/);
     assert.equal(loadObjectStore({ OBJECT_STORE: 's3', S3_ENDPOINT: 'https://s3.example.test', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'a', S3_SECRET_ACCESS_KEY: 's', CIVORA_ENV: 'staging' })!.kind, 's3');
     assert.throws(() => loadObjectStore({ OBJECT_STORE: 'ftp' }), /filesystem or s3/);
+  });
+
+  it('S11-21: a store that hangs is given up in time: reading after 10 s and deleting after 5 s, within the web app\'s limits', async () => {
+    const asked: string[] = [];
+    const hangs = createServer((req) => { asked.push(req.method ?? ''); });
+    await new Promise<void>((r) => hangs.listen(0, '127.0.0.1', r));
+    const s = new S3ObjectStore({ endpoint: `http://127.0.0.1:${(hangs.address() as AddressInfo).port}`, region: 'us-east-1', bucket: 'b', accessKeyId: 'a', secretAccessKey: 's' });
+    const key = `cases/${randomUUID()}/${randomUUID()}/${randomUUID()}`;
+    const late = async (what: Promise<unknown>): Promise<number> => { const at = Date.now(); await assert.rejects(what, { name: 'TimeoutError' }); return Date.now() - at; };
+    try {
+      const [get, del] = await Promise.all([late(s.get(key)), late(s.delete(key))]);
+      assert.ok(get >= 9_900 && get < 14_000 && del >= 4_900 && del < 9_000, `${get} ${del}`);
+      assert.deepEqual(asked.sort(), ['DELETE', 'GET']);
+    } finally {
+      hangs.closeAllConnections();
+      await new Promise((r) => hangs.close(r));
+    }
   });
 
   it('S3-compatible store (SeaweedFS): signed put, get, delete; a wrong secret is refused', { skip: !S3 && 'S3_TEST_ENDPOINT not set' }, async () => {

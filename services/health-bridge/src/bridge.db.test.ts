@@ -18,7 +18,8 @@ import { HealthBridge, Problem } from './bridge';
 import type { BridgeConfig } from './config';
 import { Repository } from './db/repository';
 import { keyService } from './keys';
-import { LocalKeys } from './keys/key-service';
+import { type KeyService, LocalKeys } from './keys/key-service';
+import { KeyServiceError } from './keys/openbao';
 import { declareLogBreak, rewrapFields } from './maintenance';
 import { FhirStoreError, MemoryStore } from './fhir/store';
 import { createBridgeServer } from './http';
@@ -95,6 +96,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
   let cfg: BridgeConfig;
   let repo: Repository;
   let tokens: OwnTokens;
+  let keys: KeyService;
   let eid: SimulatedEid;
   let kcKey: CryptoKey;
   let dpopKey: { privateKey: CryptoKey; jwk: JWK; jkt: string };
@@ -218,7 +220,7 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     eidJwks = { keys: [{ ...(await exportJWK(e.publicKey)), kid: 'eid-test', alg: 'ES256', use: 'sig' }] };
     eid = new SimulatedEid(cfg.eid!, { keys: createLocalJWKSet(eidJwks), fetch: eidFetch, now: () => clock.now().getTime() });
     repo = new Repository(pool);
-    const keys = keyService(cfg.keys);
+    keys = keyService(cfg.keys);
     tokens = new OwnTokens(keys, cfg.selfIssuer);
     ownJwks = await tokens.jwks();
     bridge = new HealthBridge(cfg, repo, new HttpRecordSource(sourceUrl, secret), store, HealthPolicyEngine.load(), tokens, keys, clock, eid);
@@ -840,6 +842,17 @@ describe('health-bridge end to end (Phase 7)', { skip: !adminUrl && 'TEST_DATABA
     assert.deepEqual({ chain: before.chain, checkpointsValid: before.checkpointsValid }, { chain: true, checkpointsValid: true });
     const integrity = await call('GET', '/v1/supervision/log-integrity', { token: await kc(SUPERVISOR) });
     assert.equal(integrity.body.chain, true);
+    // S11-20: without the key service the check cannot be made: 503, and never "broken"; the chain itself still reads.
+    const real = keys.signingKeys;
+    keys.signingKeys = () => Promise.reject(new KeyServiceError(0, 'GET /v1/transit/keys/health-signing', 'unreachable'));
+    try {
+      const away = await call('GET', '/v1/supervision/log-integrity', { token: await kc(SUPERVISOR) });
+      assert.deepEqual([away.status, away.body.code ?? away.body.title], [503, 'key-service-unavailable']);
+      await assert.rejects(bridge.verifyLog(), KeyServiceError, 'the scheduled check fails as a job, and does not report a broken log');
+    } finally {
+      keys.signingKeys = real;
+    }
+    assert.equal((await call('GET', '/v1/supervision/log-integrity', { token: await kc(SUPERVISOR) })).body.checkpointsValid, true);
     // Someone with the database owner's rights changes an entry: the chain no longer verifies.
     await owner.query('alter table health.access_log disable trigger access_log_append_only');
     await owner.query(`update health.access_log set outcome = 'allowed', reason = null where seq = (select min(seq) from health.access_log where outcome = 'refused')`);

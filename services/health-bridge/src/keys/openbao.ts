@@ -25,9 +25,10 @@ export interface OpenBaoSettings {
   codeKeyVersion: number;
 }
 
+/** The key service refused, or (status 0) did not answer: unreachable, or not within the time limit. */
 export class KeyServiceError extends Error {
-  constructor(readonly status: number, what: string) {
-    super(`key service: ${what} answered ${status}`);
+  constructor(readonly status: number, what: string, cause?: string) {
+    super(status ? `key service: ${what} answered ${status}` : `key service: ${what} had no answer (${cause ?? 'unreachable'})`);
   }
 }
 
@@ -53,16 +54,21 @@ export class OpenBaoKeys implements KeyService {
   }
 
   private async raw(method: string, path: string, body: unknown, token: string | null): Promise<Record<string, any>> {
+    // No answer is the key service's own error too (finding S11-19): the API then answers 503 and counts the dependency,
+    // and nobody takes "cannot be checked now" for "not valid".
+    const away = (e: unknown): never => {
+      throw new KeyServiceError(0, `${method} ${path}`, e instanceof Error && e.name === 'TimeoutError' ? 'time limit' : 'unreachable');
+    };
     const res = await this.fetchImpl(`${this.s.addr}${path}`, {
       method,
       headers: { 'content-type': 'application/json', ...(token ? { 'x-vault-token': token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.timeout(5_000),
-    });
+    }).catch(away);
     // The path names the operation and the key, never a value; the body of an error is not kept.
     if (!res.ok) throw new KeyServiceError(res.status, `${method} ${path}`);
-    return (await res.json()) as Record<string, any>;
+    return (await res.json().catch(away)) as Record<string, any>;
   }
 
   private async tokenValue(): Promise<string> {

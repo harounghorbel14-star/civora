@@ -36,6 +36,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const loss = require('./loss.cjs');
 const { KC, WS_CB, TENANT, LANG, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, codeFrom,
   exchange, authorize, core, visible, submit, activate, tag, freshTotp, claims } = lib;
 
@@ -305,6 +306,45 @@ async function upload(page, code, name, mimeType, buffer) {
   await page.locator('[data-testid=request-upload-file]').setInputFiles({ name, mimeType, buffer });
   await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => undefined), page.locator('[data-testid=request-upload-submit]').click()]);
   return waitFor(() => notice(page), 10000);
+}
+
+/**
+ * Loss drill (P11-T4): the object store of the case documents goes away while a citizen and an officer are at work:
+ * stopped (the connection is refused), then hanging (paused: connected, never an answer), then back.
+ */
+async function storeLoss(who, req, off) {
+  const { page } = who.x;
+  const l = who.lang;
+  const at = `/${l}/requests/${req.id}`;
+  const documents = () => page.locator('a[href^="/case-documents/"]').count();
+  const objects = () => /(\d+) files?\b/.exec(loss.docker('exec', 'kr-s3', 'sh', '-c', 'echo "fs.tree /buckets/civora-case-documents" | weed shell 2>/dev/null'))?.[1] ?? '?';
+  await citizenOpen(who, at, '[data-testid=request]');
+  const stored = await upload(page, 'applicant-id', 'avant.pdf', 'application/pdf', pdf('before-loss'));
+  const link = await page.locator('a[href^="/case-documents/"]').first().getAttribute('href').catch(() => null);
+  if (!check(`loss drill, file storage: a document stored before the loss`, stored === 'documentAdded' && !!link, String(stored))) return;
+  const get = (base, x, href) => loss.timed(async () => { const r = await x.page.request.get(`${base}${href}`, { maxRedirects: 0, timeout: 60000 }); return { status: r.status(), body: await r.body() }; });
+  const shown = await documents();
+  for (const [how, stop, start, limit] of [['gone', 'stop', 'start', loss.GONE_MS], ['hanging', 'pause', 'unpause', loss.HANGS_MS]]) {
+    stamp(`loss drill: the file storage is ${how}`);
+    loss.docker(stop, 'kr-s3');
+    try {
+      await citizenOpen(who, at, '[data-testid=request]');
+      const sent = await loss.timed(() => upload(page, 'proof-of-relationship', 'pendant.pdf', 'application/pdf', pdf(`during-${how}`)));
+      check(`file storage ${how}: a new document is refused with "not stored, try again later" (documentUnavailable), in ${loss.seconds(limit)}`,
+        sent.value === 'documentUnavailable' && sent.ms < limit, `${sent.value} ${sent.ms} ms`);
+      check(`file storage ${how}: the request does not list it: nothing is half done`, (await documents()) === shown, String(await documents()));
+      const got = await get(WEB, who.x, link);
+      check(`file storage ${how}: a stored document answers "not available now" (503), not an error, in ${loss.seconds(limit)}`, got.value.status === 503 && got.ms < limit, `${got.value.status} ${got.ms} ms`);
+      check(`file storage ${how}: the officer's queue and the request still work`, await staffOpen(off, `/${l}/workspace?filter=unassigned`, `[data-testid="ws-row-${req.reference}"]`)
+        && await staffOpen(off, `/${l}/workspace/cases/${req.id}`, '[data-testid=ws-case]'));
+    } finally { loss.docker(start, 'kr-s3'); }
+    const back = await waitFor(async () => (await get(WEB, who.x, link)).value.status === 200, 60000);
+    check(`file storage back: the document stored before is served whole, the core not restarted`, !!back && (await get(WEB, who.x, link)).value.body.includes(MARKER));
+  }
+  await citizenOpen(who, at, '[data-testid=request]');
+  const after = await upload(page, 'proof-of-relationship', 'apres.pdf', 'application/pdf', pdf('after-loss'));
+  check('file storage back: a new document is stored again', after === 'documentAdded' && (await documents()) === shown + 1, `${after} ${await documents()}`);
+  info(`objects in the store: ${objects()} (an upload cut off while the store hangs may leave one that no request lists: sealed, unreadable without its record)`);
 }
 
 /** Files a request from the form (a birth extract unless told otherwise); returns the request page's id and reference. */
@@ -632,6 +672,7 @@ async function chooseSlot(page, not) {
     const second = await fileRequest(last, { relationship: 'parent', fullName: 'Enfant Synthétique', birthDate: '2015-06-01', birthMunicipality: 'Ville de test', copies: 2, delivery: 'pickup' });
     check('a second request is filed', second.sent && !!second.id);
     const lang = last.lang;
+    await storeLoss(last, second, off);
     const supSees = await staffOpen(sup, `/${lang}/workspace?filter=unassigned`, `[data-testid="ws-row-${second.reference}"]`);
     check('the supervisor signs in and sees it unassigned', supSees,
       `${second.reference} ${sup.x.page.url()} rows=${await sup.x.page.locator('[data-testid^=ws-row-]').count()} ${await notice(sup.x.page)}`);

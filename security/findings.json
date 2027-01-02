@@ -79,6 +79,10 @@
   {"id": "S11-12", "title": "Nobody is warned when a member of staff opens many requests", "severity": "low", "opened": "2027-01-01", "status": "open", "owner": "engineering", "record": "docs/phase-11/03-threat-model-refresh.md"},
   {"id": "S11-13", "title": "A zero byte in an address or a text made the core and the Guide answer with an internal error", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
   {"id": "S11-14", "title": "Nobody is told when the core or the Guide answers with internal errors", "severity": "low", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/05-dynamic-scan.md"},
-  {"id": "S11-15", "title": "Prometheus would have read none of the services, so none of their alerts could fire", "severity": "medium", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/06-internal-error-alerts.md"}
+  {"id": "S11-15", "title": "Prometheus would have read none of the services, so none of their alerts could fire", "severity": "medium", "opened": "2027-01-01", "status": "closed", "closed": "2027-01-01", "record": "docs/phase-11/06-internal-error-alerts.md"},
+  {"id": "S11-19", "title": "Losing the health key service ended a clinician's open emergency access", "severity": "medium", "opened": "2027-01-02", "status": "closed", "closed": "2027-01-02", "record": "docs/phase-11/09-loss-drills.md"},
+  {"id": "S11-20", "title": "With the health key service away, the supervising authority was told that the access log had been altered", "severity": "medium", "opened": "2027-01-02", "status": "closed", "closed": "2027-01-02", "record": "docs/phase-11/09-loss-drills.md"},
+  {"id": "S11-21", "title": "With the file storage away, a stored document answered 'not found', and a hanging storage kept people waiting", "severity": "low", "opened": "2027-01-02", "status": "closed", "closed": "2027-01-02", "record": "docs/phase-11/09-loss-drills.md"},
+  {"id": "S11-22", "title": "When the Guide hung, a person waited 105 seconds to be told so", "severity": "low", "opened": "2027-01-02", "status": "closed", "closed": "2027-01-02", "record": "docs/phase-11/09-loss-drills.md"}
  ]
 }

@@ -132,6 +132,19 @@ describe('calling guide-ai', () => {
     assert.equal(clientAddress(null), null);
   });
 
+  it('S11-22: only an answer or an explanation may take a minute; a start, a feedback or a hand-off is given up soon', async () => {
+    const limits: number[] = [];
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = (ms: number) => { limits.push(ms); return real.call(AbortSignal, ms); };
+    try {
+      const fetchFn = (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch;
+      for (const p of ['conversations/x/messages', 'notices:explain', 'conversations', 'feedback', 'conversations/x/handoff', 'conversations/x/handoff:withdraw']) await guidePost(cfg, `/v1/guide/${p}`, {}, {}, fetchFn);
+    } finally {
+      AbortSignal.timeout = real;
+    }
+    assert.deepEqual(limits, [90_000, 90_000, 10_000, 15_000, 15_000, 15_000]);
+  });
+
   it('a POST carries the conversation’s token, the address and the request id only when given; no redirect is followed', async () => {
     const seen: { url: string; init: RequestInit }[] = [];
     const fetchFn = (async (url: string, init: RequestInit) => { seen.push({ url, init }); return new Response(JSON.stringify({ ok: true }), { status: 201 }); }) as unknown as typeof fetch;

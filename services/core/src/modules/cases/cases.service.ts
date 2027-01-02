@@ -7,6 +7,7 @@ import type { DraftAction, PolicyEngine, ServiceCaseAction } from '@civora/polic
 import { EnvelopeError, type EnvelopeCipher } from '../../common/envelope';
 import { type MalwareScanner, ScannerUnavailable } from '../../common/malware-scanner';
 import type { ObjectStore } from '../../common/object-store';
+import { documentMetrics } from './cases.metrics';
 import { type Caller, type CaseRow, CasesError, type CasesRepository, type DocumentRow, type EventRow, type OfficeRow } from './cases.repository';
 import type { AgentIdentity } from '../identity-access/public-api';
 import { cleanFileName, EXTENSION, MAX_DOCUMENT_BYTES, sha256, sniffMediaType, type DocumentMediaType } from './documents';
@@ -504,7 +505,10 @@ export class Cases {
     try {
       scan = await d.scanner.scan(file.buffer);
     } catch (e) {
-      if (e instanceof ScannerUnavailable) throw new CasesError('unavailable', 'the malware scan could not run; nothing was stored; try again later');
+      if (e instanceof ScannerUnavailable) {
+        documentMetrics.failed('malware-scanner');
+        throw new CasesError('unavailable', 'the malware scan could not run; nothing was stored; try again later');
+      }
       throw e;
     }
     if (scan.verdict === 'infected') {
@@ -520,8 +524,7 @@ export class Cases {
     } catch (e) {
       // The store refused or could not be reached (full, down): nothing is recorded, the applicant may try again. The
       // cause goes to the operators' log only (it may name the store's host).
-      process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', service: 'civora-core', context: 'cases', event: 'cases.document-store-failed',
-        caseId: row.id, error: e instanceof Error ? e.message.slice(0, 300) : 'unknown' }) + '\n');
+      this.storeFailed('put', e, row.id);
       await d.store.delete(objectKey).catch(() => undefined);
       throw new CasesError('unavailable', 'the document could not be stored; nothing was recorded; try again later');
     }
@@ -535,9 +538,23 @@ export class Cases {
     }
   }
 
+  /** One line for the operators: the object store did not do what was asked (it may name the store's host). */
+  private storeFailed(operation: 'put' | 'get', e: unknown, caseId?: string): void {
+    documentMetrics.failed('object-store');
+    process.stdout.write(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', service: 'civora-core', context: 'cases', event: 'cases.document-store-failed',
+      operation, ...(caseId ? { caseId } : {}), error: e instanceof Error ? e.message.slice(0, 300) : 'unknown' }) + '\n');
+  }
+
   /** The stored object, decrypted and checked against the digest recorded at upload. */
   private async openDocument(d: DocumentServices, doc: { objectKey: string; sha256: Buffer }): Promise<Buffer> {
-    const sealed = await d.store.get(doc.objectKey);
+    let sealed: Buffer | null;
+    try {
+      sealed = await d.store.get(doc.objectKey);
+    } catch (e) {
+      // The store refused or could not be reached (S11-21): "not available now", not an error of this service.
+      this.storeFailed('get', e);
+      throw new CasesError('unavailable', 'the document cannot be read now; try again later');
+    }
     if (!sealed) throw new CasesError('unavailable', 'the stored document is missing');
     let content: Buffer;
     try {

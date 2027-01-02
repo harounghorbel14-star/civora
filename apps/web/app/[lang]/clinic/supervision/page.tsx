@@ -48,7 +48,7 @@ export default async function SupervisionPage({ params, searchParams }: { params
       <Notice t={t} notice={notice} />
 
       <h2>{t.t('supervision.integrity.title')}</h2>
-      {!integrity ? <p role="status">{t.t('health.unavailable')}</p> : (
+      {!integrity ? <p role="status" data-testid="supervision-integrity-unavailable">{t.t('health.unavailable')}</p> : (
         <p data-testid="supervision-integrity" data-chain={integrity.chain ? 'ok' : 'broken'} data-checkpoints={integrity.checkpointsValid ? 'ok' : 'broken'}>
           {t.t(integrity.chain && integrity.checkpointsValid ? 'supervision.integrity.ok' : 'supervision.integrity.broken',
             { entries: integrity.entries, checkpoints: integrity.checkpoints })}

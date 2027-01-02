@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const loss = require('./loss.cjs');
 const { KC, check, stamp, sleep, admin, activationMail, newContext, waitFor, core, visible, submit, activate, tag, freshTotp, userByEmail } = lib;
 
 const WEB = process.env.WEB_URL;
@@ -252,6 +253,35 @@ async function axe(page, label) {
       && await ap.locator('[data-testid=gn-result]').getAttribute('data-kept') === 'no' && await visible(ap, '[data-testid=gn-history-off]'));
     await a11y.push(...await axe(ap, 'fr notice not kept'));
     check('[ar] the other citizen\'s history is untouched', await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]') && await bp.locator('[data-testid=gh-item]').count() === 2);
+
+    // ------------------------------------------------------------------ loss drill (P11-T4): guide-ai goes away, then hangs
+    const asking = 'كيف أحصل على شهادة الجنسية؟';
+    for (const [how, limit] of [['gone', loss.GONE_MS], ['hanging', loss.HANGS_MS]]) {
+      stamp(`loss drill: guide-ai is ${how}`);
+      // A new conversation: the next question has to start one.
+      await open(b, `${WEB}/ar/guide`, '[data-testid=guide-form]');
+      loss.guide.signal(how === 'gone' ? 'SIGKILL' : 'SIGSTOP');
+      let back = false;
+      try {
+        await b.x.context.clearCookies({ name: /guide/i });
+        const page = await loss.timed(() => open(b, `${WEB}/ar/guide`, '[data-testid=guide-form]'));
+        check(`[ar] guide-ai ${how}: the Guide's page opens all the same`, page.value && page.ms < loss.GONE_MS, `${page.ms} ms`);
+        await bp.locator('[data-testid=guide-question]').fill(asking);
+        const asked = await loss.timed(async () => { await bp.locator('[data-testid=guide-submit]').click(); return waitFor(() => visible(bp, '[data-testid=guide-error-unavailable]'), 150000); });
+        check(`[ar] guide-ai ${how}: "the Guide cannot answer now", the question kept, in ${loss.seconds(limit)}`, asked.value && asked.ms < limit
+          && await bp.locator('[data-testid=guide-question]').inputValue() === asking, `${asked.value} ${asked.ms} ms`);
+        await a11y.push(...await axe(bp, `ar guide-ai ${how}`));
+        const h = await loss.timed(() => open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-unavailable], [data-testid=gh-list], [data-testid=gh-connect]'));
+        check(`[ar] guide-ai ${how}: the history says it is not available now (not that it is empty, not a new sign-in), in ${loss.seconds(limit)}`, await visible(bp, '[data-testid=gh-unavailable]') && h.ms < limit, `${h.ms} ms`);
+        const other = await loss.timed(() => open(b, `${WEB}/ar/requests`, '[data-testid=requests], [data-testid=requests-empty], main h1'));
+        check(`[ar] guide-ai ${how}: the person's requests open as before`, other.value && other.ms < loss.GONE_MS, `${other.ms} ms`);
+      } finally {
+        if (how === 'gone') back = await loss.guide.start(process.env.GUIDE_URL); else { loss.guide.signal('SIGCONT'); back = true; }
+      }
+      check(`[ar] guide-ai back after it was ${how}: a question is answered and kept in the history, the web app not restarted`, back && await ask(b, asking) && await visible(bp, '[data-testid=guide-kept]'));
+      check(`[ar] guide-ai back after it was ${how}: nothing of the history was lost`, await open(b, `${WEB}/ar/guide/history`, '[data-testid=gh-list]')
+        && await bp.locator('[data-testid=gh-item]').count() >= 2 && await bp.locator('[data-testid=gh-item]', { has: bp.locator('[data-testid=gh-kind-notice]') }).count() === 1, String(await bp.locator('[data-testid=gh-item]').count()));
+    }
 
     const people = [a, b];
     check('the browser never calls guide-ai', people.every((p) => p.guideCalls.length === 0), people.flatMap((p) => p.guideCalls).slice(0, 3).join(' '));
