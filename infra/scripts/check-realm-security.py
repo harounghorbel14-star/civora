@@ -356,6 +356,9 @@ def _violations(r, profile, require_approved_keys=False):
     if int(r.get("failureFactor", 30)) > 5:
         v.append("lockout after at most 5 failures")
     if profile in ("citizens", "staff"):
+        # Keycloak's own pages leave fields without a name and choices the keyboard cannot press (docs/phase-11/07, WCAG 2.2 A).
+        if r.get("loginTheme") != "civora":
+            v.append("the sign-in pages must use the theme 'civora'")
         # Sign-in events feed the person's security notices (ASVS V6.3.5, V6.3.7; Phase 3 doc 15 §7): stored briefly.
         types = set(r.get("enabledEventTypes") or [])
         if not r.get("eventsEnabled") or not {"LOGIN", "LOGIN_ERROR", "UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"} <= types:
@@ -746,8 +749,10 @@ def mutations(profile, live=False, approved=False):
             m["agent's account with user management"] = account(lambda u: u.update(clientRoles={"realm-management": ["manage-users"]}))
             m["agent's account with another agent's role"] = account(lambda u: u.update(realmRoles=["ai-agent-guide"]))
             m["agent's account without its role"] = account(lambda u: u.update(realmRoles=[]))
-            m["an agent's role for another service"] = lambda r: next(u for u in r["users"] if u.get("serviceAccountClientId")).update(realmRoles=["ai-agent-workspace-assistant"])
+            m["an agent's role for another service"] = lambda r: next(u for u in r["users"] if u.get("serviceAccountClientId")
+                and "ai-agent-workspace-assistant" not in u.get("realmRoles", [])).update(realmRoles=["ai-agent-workspace-assistant"])
             m["staff web app without the tenant claim"] = lambda r: sweb(r).update(protocolMappers=[x for x in sweb(r)["protocolMappers"] if x["name"] != "tenant"])
+        m["Keycloak's own sign-in pages"] = lambda r: r.pop("loginTheme", None)
         m["sign-in events not stored"] = lambda r: r.update(eventsEnabled=False)
         m["sign-in events kept forever"] = lambda r: r.pop("eventsExpiration", None)
         m["failed sign-ins not recorded"] = lambda r: r.update(enabledEventTypes=["LOGIN"])

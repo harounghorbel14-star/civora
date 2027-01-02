@@ -219,7 +219,15 @@ async function core(token, p = '/v1/me', init = {}) {
   return { status: r.status, body, raw: text, ms: Date.now() - t0, type: r.headers.get('content-type') };
 }
 const visible = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);
+/**
+ * A journey may look at every sign-in page it passes (infra/tests/accessibility): called with the page, and the step,
+ * just before the step is sent.
+ */
+let onSignInPage = null;
+const setOnSignInPage = (fn) => { onSignInPage = fn; };
+const signInPage = async (page, step) => { if (onSignInPage && page.url().startsWith(KC)) await onSignInPage(page, step); };
 async function submit(page, sel = '#kc-login, input[type=submit], button[type=submit]') {
+  await signInPage(page, 'form');
   await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator(sel).first().click()]);
 }
 async function shot(page, name) {
@@ -234,14 +242,21 @@ const setPasskeyExecution = (id) => { passkeyExecution = id; };
 /** Citizens' login page offers e-mail + password; the passkey is chosen from "Try another way" (no username asked first). */
 async function choosePasskey(page) {
   if (!(await waitFor(() => visible(page, '#try-another-way'), 8000))) return false;
+  await signInPage(page, 'second step');
   await Promise.all([page.waitForNavigation(), page.locator('#try-another-way').click()]);
-  await Promise.all([page.waitForNavigation(), page.locator(`form:has(input[name=authenticationExecution][value="${passkeyExecution}"])`).evaluate((f) => f.submit())]);
-  return !!(await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 8000));
+  await signInPage(page, 'another way');
+  // With the keyboard, as someone without a mouse does: Keycloak's own list cannot be (docs/phase-11/07, WCAG 2.1.1).
+  await page.locator(`form:has(input[name=authenticationExecution][value="${passkeyExecution}"]) button[type=submit]`).focus();
+  await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+  const shown = !!(await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 8000));
+  if (shown) await signInPage(page, 'passkey');
+  return shown;
 }
 
 /** Follows an activation or invitation link and completes its steps; returns the order in which they were asked. */
 async function activate(page, link) {
   await page.goto(link);
+  await signInPage(page, 'link');
   await Promise.all([page.waitForNavigation(), page.locator('a[href*="login-actions"]').first().click()]);
   const seen = [];
   const langs = []; // the language of each Keycloak page on the way
@@ -258,6 +273,7 @@ async function activate(page, link) {
       await page.locator('#totp').fill(await freshTotp(secret));
       await submit(page, '#saveTOTPBtn, input[type=submit], button[type=submit]');
     } else if (step === 'SECURITY-KEY') {
+      await signInPage(page, 'security key');
       await Promise.all([page.waitForNavigation({ timeout: 15000 }).catch(() => undefined), page.locator('#registerWebAuthn').click()]);
     } else {
       await page.locator('#password-new').fill(password);
@@ -288,7 +304,7 @@ async function signIn(ctx, { realm, client, cb, email, password, secret, passkey
   return code ? (await exchange(realm, client, code, a.verifier, cb)).body : {};
 }
 
-module.exports = { mailMatching, NOTICE,
+module.exports = { mailMatching, NOTICE, setOnSignInPage, signInPage,
   signIn,
   KC, CORE, MAIL, ARTIFACTS, LOCALES, WEB_CB, WS_CB, RP1_CB, RP2_CB, TENANT, TEST_AAGUID, POLICY, LANG,
   TEST_APP, check, failures, info, stamp, b64url, rnd, tag, claims, pw, sleep, median, form, refreshAdmin, admin, adminToken: () => adminToken,

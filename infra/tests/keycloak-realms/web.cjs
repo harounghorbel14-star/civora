@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, finish } = require('../accessibility/audit.cjs');
 const { KC, LANG, LOCALES, check, info, stamp, sleep, admin, freshTotp, activationMail, mails, newContext, addAuthenticator, waitFor, core, visible,
   submit, activate, tag, pw, pageLanguage, recoveryMails } = lib;
 
@@ -150,17 +151,21 @@ async function journey(browser, lang, caseIndex) {
   const s = await webSignIn(x, lang, who);
   check(`[${lang}] sign-in through the web app: Keycloak page in ${lang}, back signed in`, s.ok && s.kcPage.lang === lang, JSON.stringify(s.kcPage));
   let h = await html(x.page);
+  await audit(x.page, `${lang} home, signed in`);
   check(`[${lang}] page: lang=${PACK[lang]}, dir=${LANG[lang].dir}, navigation translated`, h.lang === PACK[lang] && h.dir === LANG[lang].dir && LANG[lang].script.test(h.nav), JSON.stringify(h));
 
   await x.page.goto(`${WEB}/${lang}/profile`);
+  await audit(x.page, `${lang} profile`);
   await x.page.locator('[data-testid=pref-textSize]').selectOption('large');
   await x.page.locator('[data-testid=pref-highContrast]').check();
   await x.page.locator('[data-testid=pref-save]').click();
   await waitFor(async () => (await notice(x.page)) === 'saved', 10000);
   h = await html(x.page);
+  await audit(x.page, `${lang} profile saved, large text and high contrast`);
   check(`[${lang}] preferences saved through the core and applied to the page (large text, high contrast)`, h.textSize === 'large' && h.contrast === 'high', JSON.stringify(h));
 
   await x.page.goto(`${WEB}/${lang}/security`);
+  await audit(x.page, `${lang} security`);
   const rows = await x.page.locator('[data-testid=sessions] > li').evaluateAll((els) => els.map((e) => e.getAttribute('data-current')));
   const kinds = await x.page.locator('[data-testid=authenticators] > li').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
   check(`[${lang}] security page: this device's session marked; the authenticator app listed, never the password`, rows.includes('yes') && kinds.join() === 'totp', `${rows} ${kinds}`);
@@ -169,7 +174,17 @@ async function journey(browser, lang, caseIndex) {
   const contact = dataset.customers.find((c) => c.id === kase.customerId).email;
   const before = (await mails(contact)).length;
   const st = await newContext(browser, lang); // a customer without an account
+  // The pages anyone can open, without an account (docs/phase-11/07).
+  for (const [p, label] of [['', 'home'], ['/services/search', 'service search'], ['/services/search?q=extrait', 'service search, an answer'],
+    ['/services/report?code=TN-CIV-001&v=1&slug=extrait', 'report an error'], ['/recover', 'recovery'], ['/no-such-page', 'not found']]) {
+    await st.page.goto(`${WEB}/${lang}${p}`);
+    await audit(st.page, `${lang} ${label}`);
+  }
+  const lost = await st.page.goto(`${WEB}/no-language/no-such-page`);
+  check(`[${lang}] an address without a language, which nothing answers: 404, the app's own page in ${lang}`,
+    lost.status() === 404 && new URL(st.page.url()).pathname === `/${lang}/no-language/no-such-page` && await st.page.locator('[data-testid=not-found]').count() === 1, `${lost.status()} ${st.page.url()}`);
   await st.page.goto(`${WEB}/${lang}/status`);
+  await audit(st.page, `${lang} status`);
   await st.page.locator('[data-testid=status-reference]').fill(`SYN-RC-9-${String(90000 + caseIndex)}`);
   await st.page.locator('[data-testid=status-send]').click();
   const unknownSent = await waitFor(() => visible(st.page, '[data-testid=status-sent]'), 10000);
@@ -183,9 +198,11 @@ async function journey(browser, lang, caseIndex) {
   await st.page.locator('[data-testid=status-code]').fill(code === '000000' ? '000001' : '000000');
   await st.page.locator('[data-testid=status-show]').click();
   const wrong = await waitFor(() => visible(st.page, '[data-testid=status-wrong]'), 10000);
+  await audit(st.page, `${lang} status, a wrong code`);
   await st.page.locator('[data-testid=status-code]').fill(code ?? '');
   await st.page.locator('[data-testid=status-show]').click();
   await waitFor(() => visible(st.page, '[data-testid=status-result]'), 10000);
+  await audit(st.page, `${lang} status, the answer`);
   const result = await st.page.locator('[data-testid=status-result]').textContent().catch(() => '');
   check(`[${lang}] a wrong code is refused; the right one shows the case status in ${lang}`, !!wrong && result.includes(kase.reference) && LANG[lang].script.test(result), result);
   // Scripts off: the form is a plain post to the server action, and must still work (it answered 500 before 27 Nov).
@@ -389,12 +406,14 @@ async function signOutChecks(x, lang, who) {
       await webSignIn(p, ml, principal);
       await webSignIn(a, ml, agent);
       await p.page.goto(`${WEB}/${ml}/mandates`);
+      await audit(p.page, `${ml} mandates`);
       await p.page.locator('[data-scope="cases:read"]').check();
       await p.page.locator('[data-scope="payments:read"]').check();
       await p.page.locator('[data-testid=mandate-submit]').click();
       await waitFor(() => visible(p.page, '[data-testid=mandate-code]'), 10000);
       const mandateId = await p.page.locator('[data-testid=mandate-id]').textContent();
       const code = await p.page.locator('[data-testid=mandate-invitation]').textContent();
+      await audit(p.page, `${ml} mandates, the code shown once`);
       await p.page.reload();
       const shownOnce = !(await visible(p.page, '[data-testid=mandate-code]'));
       check(`[${ml}] the principal gives a mandate: id and one-time code shown once (not in the URL, gone after reload)`, /^[0-9a-f-]{36}$/.test(mandateId ?? '') && /^[A-Za-z0-9_-]{43}$/.test(code ?? '') && shownOnce && !p.page.url().includes(code));
@@ -406,6 +425,7 @@ async function signOutChecks(x, lang, who) {
       await a.page.locator(`[data-mandate="${mandateId}"] [data-testid=act]`).click();
       await waitFor(() => visible(a.page, '[data-testid=acting-banner]'), 10000);
       const banner = await a.page.locator('[data-testid=acting-banner]').textContent();
+      await audit(a.page, `${ml} acting for someone`);
       check(`[${ml}] the agent accepts and acts on behalf of the principal: banner with the scopes in ${ml}`, LANG[ml].script.test(banner ?? '') && (banner ?? '').includes(mandateId.slice(0, 8)), banner);
       await p.page.goto(`${WEB}/${ml}/mandates`);
       const events = await p.page.locator(`[data-mandate="${mandateId}"] [data-action]`).evaluateAll((els) => els.map((e) => e.getAttribute('data-action')));
@@ -430,6 +450,7 @@ async function signOutChecks(x, lang, who) {
       opened.push(e);
       await webSignIn(e, il, owner);
       await e.page.goto(`${WEB}/${il}/identity`);
+      await audit(e.page, `${il} identity`);
       const simulatedNotice = await e.page.locator('.notice-info').first().textContent();
       await e.page.locator('[data-testid=eid-link]').click();
       await waitFor(() => visible(e.page, '#username'), 10000);
@@ -439,6 +460,7 @@ async function signOutChecks(x, lang, who) {
       await submit(e.page);
       await waitFor(async () => (await notice(e.page)) === 'eidLinked', 15000);
       const linked = await e.page.locator('[data-testid=identity-state]').getAttribute('data-linked');
+      await audit(e.page, `${il} identity, linked`);
       check(`[${il}] the page says the eID is simulated; the simulator in ${il}; back on the app: linked (level substantial)`,
         LANG[il].script.test(simulatedNotice ?? '') && eidPage.lang === il && linked === 'yes', JSON.stringify({ eidPage, linked }));
 
@@ -514,6 +536,7 @@ async function signOutChecks(x, lang, who) {
         await x.page.locator('[data-testid=contact-new-email]').fill(moved);
         await x.page.locator('[data-testid=contact-change-email]').click();
       }, ['codeSent', 'error', 'invalid']);
+      await audit(x.page, `${cl} security, a code to type`);
       const codeMail = await mailMatching(moved, 0, CONTACT[cl].code);
       const code = sixDigits(codeMail?.text);
       const oldBefore = (await mails(who.email)).length;
@@ -577,8 +600,10 @@ async function signOutChecks(x, lang, who) {
       if (link) await r.page.goto(link);
       await waitFor(() => visible(r.page, '[data-testid=recover-phone-send]'), 10000);
       const clean = r.page.url() === `${WEB}/${cl}/recover/phone`;
+      await audit(r.page, `${cl} recovery by phone`);
       await r.page.locator('[data-testid=recover-phone-send]').click();
       await waitFor(async () => ((await notice(r.page)) === 'recoveryCodeSent' ? 1 : null), 10000);
+      await audit(r.page, `${cl} recovery by phone, a code to type`);
       const ending = (await r.page.locator('[data-testid=recover-phone-sent]').textContent().catch(() => '')) ?? '';
       const recSms = await mailMatching(smsBox(phone), smsBefore, /SMS/);
       const recCode = sixDigits(recSms?.text);
@@ -625,6 +650,30 @@ async function signOutChecks(x, lang, who) {
         JSON.stringify({ ok: back.ok, removed, mail: removedMail?.subject, attrs: Object.keys(attrsAfter) }));
     }
     for (const ctx of opened2) await ctx.context.close();
+
+    // The core stops answering (paused, not ended): what a signed-in person then sees, in their language, with a way on.
+    stamp('the page shown when the core does not answer');
+    {
+      const down = [];
+      for (const dl of LOCALES) { const d = await newContext(browser, dl); await webSignIn(d, dl, await citizen(browser, dl)); down.push([dl, d]); }
+      process.kill(Number(process.env.CORE_PID), 'SIGSTOP');
+      try {
+        await Promise.all(down.map(([dl, d]) => d.page.goto(`${WEB}/${dl}/security`, { timeout: 60000 }).catch(() => undefined)));
+        for (const [dl, d] of down) {
+          const shown = await waitFor(() => visible(d.page, '[data-testid=error-page]'), 10000);
+          const e = await d.page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, text: document.body.innerText }));
+          check(`[${dl}] the app's own error page in ${dl}, with a button to try again, and nothing of the error itself`,
+            !!shown && e.lang === PACK[dl] && e.dir === LANG[dl].dir && LANG[dl].script.test(e.text) && await visible(d.page, '[data-testid=error-retry]') && !/TimeoutError|digest|stack/i.test(e.text), JSON.stringify(e).slice(0, 300));
+          await audit(d.page, `${dl} the core does not answer`);
+        }
+      } finally { process.kill(Number(process.env.CORE_PID), 'SIGCONT'); }
+      const [dl, d] = down[0];
+      await waitFor(async () => (await core(undefined, '/health')).status === 200, 15000);
+      await d.page.locator('[data-testid=error-retry]').click();
+      check(`[${dl}] the core answers again: "try again" shows the page`, await waitFor(() => visible(d.page, '[data-testid=sessions]'), 20000), d.page.url());
+      for (const [, x] of down) await x.context.close();
+    }
+    finish('web', check);
   } finally {
     await browser.close();
     if (process.env.EID_IDS_OUT && createdEid.length) fs.appendFileSync(process.env.EID_IDS_OUT, createdEid.join('\n') + '\n');

@@ -11,6 +11,7 @@
  */
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, TENANT, check, info, stamp, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag } = lib;
 
 const ED = process.env.EDITOR_URL;
@@ -78,6 +79,11 @@ async function act(m, action, extra) {
     check('the session is the staff realm\'s, through the staff client: the core accepts it (the worklist answered)',
       !(await visible(ed.x.page, '[data-testid=editor-unavailable]')), await ed.x.page.locator('main').innerText().catch(() => ''));
 
+    await auditLanguages(ed.x.page, 'editor worklist');
+    for (const [p, ready, label] of [['', '[data-testid=sign-out]', 'editor home'], ['/security', '[data-testid=sessions]', 'editor security']]) {
+      await open(ed, `/fr${p}`, ready);
+      await auditLanguages(ed.x.page, label);
+    }
     stamp('a source, then a procedure citing it');
     await open(ed, '/fr/editor/sources', '[data-testid=source-form]');
     const url = `https://procedures.civora-cell.invalid/source-${tag()}`;
@@ -86,6 +92,7 @@ async function act(m, action, extra) {
     await ed.x.page.locator('[data-testid=source-url]').fill(url);
     await ed.x.page.locator('[data-testid=source-add]').click();
     check('the source is registered (notice, listed with its identifier)', await hasNotice(ed.x.page, 'editorSaved'));
+    await auditLanguages(ed.x.page, 'editor sources');
     const sourceId = await ed.x.page.locator(`li:has(a[href="${url}"]) [data-testid=source-id]`).innerText().catch(() => '');
     check('its identifier is shown, to cite it', /^[0-9a-f-]{36}$/.test(sourceId), sourceId);
 
@@ -103,6 +110,7 @@ async function act(m, action, extra) {
       office_ids: [],
     };
     await open(ed, '/fr/editor/new', '[data-testid=new-form]');
+    await auditLanguages(ed.x.page, 'editor new procedure');
     await ed.x.page.locator('[data-testid=new-code]').fill(code);
     await ed.x.page.locator('[data-testid=new-slug]').fill(`editor-test-${n}`);
     await ed.x.page.locator('[data-testid=new-category]').fill('civil-status');
@@ -110,6 +118,7 @@ async function act(m, action, extra) {
     await ed.x.page.locator('[data-testid=new-create]').click();
     check('a draft that is not JSON is refused, and kept in the form', await hasNotice(ed.x.page, 'editorDraftNotJson')
       && (await ed.x.page.locator('[data-testid=draft-text]').inputValue()) === '{ not json');
+    await audit(ed.x.page, 'editor new procedure, refused');
     await ed.x.page.locator('[data-testid=new-code]').fill(code);
     await ed.x.page.locator('[data-testid=new-slug]').fill(`editor-test-${n}`);
     await ed.x.page.locator('[data-testid=new-category]').fill('civil-status');
@@ -117,6 +126,7 @@ async function act(m, action, extra) {
     await ed.x.page.locator('[data-testid=new-create]').click();
     check('the procedure is created with its first draft (version page, notice)', await hasNotice(ed.x.page, 'editorSaved') && (await state(ed.x.page)) === 'draft');
     const versionUrl = ed.x.page.url().split('?')[0];
+    await auditLanguages(ed.x.page, 'editor draft');
     check('the content checks: nothing blocks the approval', await visible(ed.x.page, '[data-testid=qa-clear]'));
     check('the test source is flagged for the reviewers (not an official .tn address)', await visible(ed.x.page, '[data-testid=qa-reviews]'));
     check('nothing is missing before review', !(await visible(ed.x.page, '[data-testid=missing]')));
@@ -140,6 +150,7 @@ async function act(m, action, extra) {
     check('resubmitted', await act(ed, 'submit') && await hasNotice(ed.x.page, 'editorSubmitted'));
     await open(ap, versionUrl.slice(ED.length), '[data-testid=editor-version]');
     check('the approval asks for the attestation of the human review and legal verification', await visible(ap.x.page, '[data-testid=attestation]'));
+    await auditLanguages(ap.x.page, 'editor version to approve');
     const attest = async (f) => {
       for (const k of ['sources', 'legal', 'findings']) await f.locator(`[data-testid=attest-${k}]`).check();
       await f.locator('[data-testid=attest-note]').fill('Chaque partie comparée à sa source ; texte en vigueur (données de test).');
@@ -147,6 +158,7 @@ async function act(m, action, extra) {
     check('approved: attested, then signed with the cell\'s content key', await act(ap, 'approve', attest) && await hasNotice(ap.x.page, 'editorApproved', 20000) && (await state(ap.x.page)) === 'approved');
     check('published', await act(ap, 'publish') && await hasNotice(ap.x.page, 'editorPublished') && (await state(ap.x.page)) === 'published');
 
+    await auditLanguages(ap.x.page, 'editor version published');
     const pub = await core(undefined, `/v1/services/${code}/versions/1/content`);
     const keys = await core(undefined, '/v1/catalogue/keys');
     check('the public API serves the published version and its detached signature', pub.status === 200 && /^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$/.test(pub.body?.signature ?? ''), pub.raw.slice(0, 200));
@@ -160,6 +172,7 @@ async function act(m, action, extra) {
     await open(ed, '/fr/editor/reports', '[data-testid=editor-reports]');
     const item = ed.x.page.locator('li.card', { hasText: 'Le montant du timbre a changé.' });
     if (check('the editor sees the report', await waitFor(() => item.isVisible().catch(() => false), 10000))) {
+      await auditLanguages(ed.x.page, 'editor reports');
       await item.locator('input[name=note]').fill('Corrigé dans la version 2.');
       await item.locator('button[value=accept]').click();
       check('the report is accepted with a note', await hasNotice(ed.x.page, 'editorReportDecided'));
@@ -173,6 +186,9 @@ async function act(m, action, extra) {
       const h = await ed.x.page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir }));
       check(`the worklist in ${lang}: ${locale}, ${dir}`, h.lang === locale && h.dir === dir, JSON.stringify(h));
     }
+    await open(ed, '/fr/services/search?q=attestation', '[data-testid=services-search-results]');
+    await auditLanguages(ed.x.page, 'service search with results');
+    finish('editor', check);
     check('no Content Security Policy violation on the editors\' pages', csp.length === 0, csp.slice(0, 2).join(' | '));
     info(`procedure ${code} (synthetic) published by the journey`);
     for (const m of [ed, ap]) await m.x.context.close();

@@ -33,9 +33,9 @@
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, TENANT, LANG, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, codeFrom,
   exchange, authorize, core, visible, submit, activate, tag, freshTotp, claims } = lib;
 
@@ -53,8 +53,6 @@ const CONSULAR = 'CT-TN-CON-BIRTH-TRANSCRIPTION';
 const CONSUL_AREA = 'FR-75';
 const TZ = 'Africa/Tunis';
 const localDay = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
 const hasNotice = (page, n, ms = 15000) => waitFor(async () => (await notice(page)) === n, ms);
@@ -211,24 +209,6 @@ async function citizenOpen(who, p, ready) {
   return waitFor(() => visible(who.x.page, ready), 15000);
 }
 
-/**
- * axe-core on the page as it is now; returns the violations as lines. After a form is sent, Next.js puts the new page's
- * title in a moment after its content (streamed metadata), so the audit waits up to 5 s for a title first. A page
- * that never gets one still fails: axe then reports document-title.
- */
-async function audit(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.evaluate(AXE);
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  if (r.violations.some((v) => v.id === 'document-title')) {
-    const t = await page.evaluate(() => ({ title: document.title, elements: document.querySelectorAll('title').length, inHead: document.head.querySelectorAll('title').length, url: location.pathname + location.search }));
-    out.push(`${label}: title ${JSON.stringify(t)}`);
-  }
-  return out;
-}
-
 /** Signs in again on Keycloak's pages (password, then the security key) after a step-up link (prompt=login). */
 async function staffReauth(m) {
   const page = m.x.page;
@@ -240,7 +220,8 @@ async function staffReauth(m) {
   }
   if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
   m.signedInAt = Date.now();
-  return waitFor(() => page.url().startsWith(WS), 15000);
+  // Not the in-between page of /auth/callback, which goes on by itself and would cut off what the journey opens next.
+  return waitFor(() => page.url().startsWith(WS) && !new URL(page.url()).pathname.startsWith('/auth/'), 15000);
 }
 
 /**
@@ -660,6 +641,10 @@ async function chooseSlot(page, not) {
       const h = await sup.x.page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir }));
       check(`[${l}] Workspace page: ${PACK[l]}, ${LANG[l].dir}`, h.lang === PACK[l] && h.dir === LANG[l].dir, JSON.stringify(h));
     }
+    for (const [p, ready, label] of [['', '[data-testid=sign-out]', 'home'], ['/security', '[data-testid=sessions]', 'security']]) {
+      if (await staffOpen(sup, `/${lang}${p}`, ready)) a11y.push(...await auditLanguages(sup.x.page, `workspace ${label}`));
+      else a11y.push(`workspace ${label}: did not open`);
+    }
     await staffOpen(off, `/${lang}/workspace/dashboard`, '[data-testid=ws-dashboard]');
     check('the officer sees their own figures and the office\'s, but not the workload of each colleague (supervisors only)',
       await visible(off.x.page, '[data-testid=ws-dash-mine]') && await visible(off.x.page, `[data-testid=ws-office-${unitId}]`) && !(await visible(off.x.page, '[data-testid=ws-fig-workload]')));
@@ -851,7 +836,7 @@ async function chooseSlot(page, not) {
         const office = await pg.locator('[data-testid=appointment-new-office]').innerText().catch(() => '');
         check(`[${l}] J4: the booking page names the consulate and the request, and shows times by day in French`,
           ready && forReq.includes(con.reference) && /Consulat \(test\)/.test(office) && (await pg.locator('[data-testid=slots] fieldset legend').count()) > 0, `${office} | ${forReq}`);
-        a11y.push(...await audit(pg, `citizen ${l} booking`));
+        a11y.push(...await auditLanguages(pg, 'citizen booking'));
         startsAt = await chooseSlot(pg);
         check(`[${l}] J4: an open time is offered`, !!startsAt);
         if (startsAt) {
@@ -863,7 +848,7 @@ async function chooseSlot(page, not) {
             && (await attr(pg, '[data-testid=appointment]', 'data-state')) === 'booked' && (await attr(pg, '[data-testid=appointment]', 'data-starts')) === new Date(startsAt).toISOString()
             && (await pg.locator('[data-testid=appointment-request]').innerText().catch(() => '')).includes(con.reference),
           `${pg.url()} ${await notice(pg)} ${apptRef} ${await attr(pg, '[data-testid=appointment]', 'data-starts')} ${startsAt}`);
-          a11y.push(...await audit(pg, `citizen ${l} appointment`));
+          a11y.push(...await auditLanguages(pg, 'citizen appointment'));
         }
       }
       if (apptId) {
@@ -897,7 +882,7 @@ async function chooseSlot(page, not) {
         const caseLink = await attr(consul.x.page, `[data-testid="ws-appt-${apptRef}"] [data-testid=ws-appt-case]`, 'href');
         check(`[${l}] J4: the consulate's agent sees it in the office's day in the Workspace, with a link to the request`, seen && (caseLink ?? '').includes(con.id),
           `${consul.x.page.url()} ${caseLink}`);
-        a11y.push(...await audit(consul.x.page, `workspace ${l} appointments`));
+        a11y.push(...await auditLanguages(consul.x.page, 'workspace appointments'));
         await staffOpen(off, `/${l}/workspace/appointments?date=${movedDay}`, '[data-testid=ws-appointments]');
         check(`[${l}] an officer of another office of the same institution does not see the consulate's appointments`,
           !(await visible(off.x.page, `[data-testid=ws-appt-office-${consulUnit}]`)) && !(await visible(off.x.page, `[data-testid="ws-appt-${apptRef}"]`)));
@@ -947,7 +932,7 @@ async function chooseSlot(page, not) {
       let res = await counterRecover(sup, l, good);
       check(`[${l}] a staff member without the recovery role is refused (403), after a fresh sign-in`, res.notice === 'wsRecoveryNotAllowed', JSON.stringify(res));
       check(`[${l}] the core asked for a recent sign-in first (step-up, then the same form again)`, res.stepUp, JSON.stringify(res));
-      a11y.push(...await audit(sup.x.page, `workspace ${l} counter recovery`));
+      a11y.push(...await auditLanguages(sup.x.page, 'workspace counter recovery'));
       const credsBefore = await lib.credentialTypes('civora-citizens', kcUser.id);
 
       res = await counterRecover(off, l, { ...good, lastName: 'Ben Salem' });
@@ -982,7 +967,7 @@ async function chooseSlot(page, not) {
       }
     }
 
-    check('no WCAG 2.2 A/AA violation found by axe-core on the request and Workspace pages, in every language', a11y.length === 0, a11y.slice(0, 8).join(' | '));
+    finish('workspace', check, a11y);
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
     if (process.env.DOC_MARKER_OUT) fs.writeFileSync(process.env.DOC_MARKER_OUT, MARKER);
     info(`office ${unitId}; ${people.length} citizens, ${people.length + 1} requests (synthetic)`);

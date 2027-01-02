@@ -25,14 +25,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, visible, submit, activate, tag,
   freshTotp, core } = lib;
 
 const WEB = process.env.WEB_URL;
 const WS = process.env.WORKSPACE_URL;
 const UNIVERSITY = process.env.UNIVERSITY_TENANT;
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const jsQR = require(require.resolve('jsqr', { paths: [path.join(process.env.REPO_DIR, 'apps', 'web')] }));
 const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
 const attr = (page, sel, name) => page.locator(sel).first().getAttribute(name).catch(() => null);
@@ -40,15 +39,6 @@ const post = (body) => ({ method: 'POST', headers: { 'content-type': 'applicatio
 const COLUMNS = ['given_name', 'family_name', 'birth_date', 'degree_level', 'degree_title', 'field_of_study', 'award_date', 'diploma_number', 'honours'];
 /** What a link and a QR code show unless the graduate chooses otherwise (apps/web/lib/diploma-share.ts, PV-29). */
 const DEFAULT_SHOWN = ['given_name', 'family_name', 'degree_level', 'degree_title', 'field_of_study', 'award_date'];
-
-async function audit(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.evaluate(AXE);
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  return out;
-}
 
 /** Decodes the QR code a page drew: the SVG path's modules → pixels → jsQR (not the encoder that drew it). */
 function decodeSvg(svg) {
@@ -90,7 +80,8 @@ async function staffKeycloak(m) {
     await submit(page);
   }
   if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
-  return waitFor(() => page.url().startsWith(WS), 15000);
+  // Not the in-between page of /auth/callback, which goes on by itself and would cut off what the journey opens next.
+  return waitFor(() => page.url().startsWith(WS) && !new URL(page.url()).pathname.startsWith('/auth/'), 15000);
 }
 async function staffOpen(m, p, ready) {
   await m.x.page.goto(`${WS}${p}`);
@@ -167,7 +158,7 @@ async function send(page, button) {
       await staffOpen(officer, '/fr/workspace/issuer', '[data-testid=ws-issuer]') && await visible(officer.x.page, '[data-testid=dipl-issuer]')
       && await visible(officer.x.page, '[data-testid=dipl-simulated]') && await visible(officer.x.page, '[data-testid=dipl-new]'),
       await officer.x.page.locator('[data-testid=ws-issuer]').innerText().catch(() => officer.x.page.url()));
-    a11y.push(...await audit(officer.x.page, 'workspace fr issuer'));
+    a11y.push(...await auditLanguages(officer.x.page, 'workspace issuer'));
     const run = crypto.randomBytes(3).toString('hex').toUpperCase();
     const numbers = [`SIM-CHR-${run}-1`, `SIM-CHR-${run}-2`];
     const rows = [
@@ -179,7 +170,7 @@ async function send(page, button) {
     const file = path.join(dir, 'diplomes.csv');
     fs.writeFileSync(file, `${COLUMNS.join(',')}\r\n${rows.map((r) => COLUMNS.map((c) => r[c]).join(',')).join('\r\n')}\r\n`);
     check('the officer opens the form to send a file', await staffOpen(officer, '/fr/workspace/issuer/batches/new', '[data-testid=dipl-send]'));
-    a11y.push(...await audit(officer.x.page, 'workspace fr new batch'));
+    a11y.push(...await auditLanguages(officer.x.page, 'workspace new batch'));
     await officer.x.page.locator('[data-testid=dipl-file]').setInputFiles(file);
     await Promise.all([officer.x.page.waitForNavigation({ timeout: 20000 }).catch(() => undefined), officer.x.page.locator('[data-testid=dipl-send-submit]').click()]);
     check('the file is sent: its batch, awaiting a second person', await waitFor(() => visible(officer.x.page, '[data-testid=dipl-summary][data-status=prepared]'), 15000)
@@ -194,7 +185,7 @@ async function send(page, button) {
     const approver = await staffMember(browser, 'diploma-approver');
     watch(approver.x.page);
     check('the approver is offered the decision', await staffOpen(approver, batchPath, '[data-testid=dipl-decide]'));
-    a11y.push(...await audit(approver.x.page, 'workspace fr batch to decide'));
+    a11y.push(...await auditLanguages(approver.x.page, 'workspace batch to decide'));
     const ok = await staffAct(approver, batchPath, '[data-testid=dipl-decide]', '[data-testid=dipl-approve]');
     info(`approval needed a fresh sign-in: ${ok.stepUp ? 'yes' : 'no'}`);
     check('the approver approves the file: every diploma signed, the codes ready to download', ok.notice === 'diplomaBatchApproved'
@@ -224,14 +215,14 @@ async function send(page, button) {
     await page.goto(`${WEB}/fr/wallet`);
     await page.locator('[data-testid=diploma-code]').fill(String(code).toLowerCase().replace(/-/g, ' '));
     check('the right code, typed in lower case with spaces: the diploma is in the wallet', (await send(page, '[data-testid=diploma-collect-submit]')) === 'diplomaCollected', await notice(page));
-    a11y.push(...await audit(page, 'citizen fr wallet with a diploma'));
+    a11y.push(...await auditLanguages(page, 'citizen wallet with a diploma'));
     const openId = (await attr(page, '[data-testid^=diploma-open-]', 'data-testid'))?.replace('diploma-open-', '');
     check('the wallet lists it, with a link to its page', /^[0-9a-f-]{36}$/.test(openId || ''), String(openId));
     const diplomaPage = `${WEB}/fr/wallet/diplomas/${openId}`;
     await page.goto(diplomaPage);
     check('the diploma\'s page: valid, from the SIMULATED university', await waitFor(() => visible(page, '[data-testid=diploma-status][data-status=valid]'), 10000)
       && await visible(page, '[data-testid=diploma-simulated]'));
-    a11y.push(...await audit(page, 'citizen fr diploma'));
+    a11y.push(...await auditLanguages(page, 'citizen diploma'));
 
     // 4. A link, shown once; opened with no session.
     const defaults = await page.locator('[data-testid^=share-claim-]').evaluateAll((els) => els.map((e) => [e.value, e.checked]));
@@ -264,6 +255,10 @@ async function send(page, button) {
     check('the check page in Arabic, right to left', rtl === 'rtl' && await waitFor(() => visible(employer.page, '[data-testid=verify-result][data-result=valid]'), 10000), rtl);
     checksExpected.unshift('link:valid');
     a11y.push(...await audit(employer.page, 'public ar verify'));
+    await employer.page.goto(link.replace('/fr/verify/', '/en/verify/'));
+    await waitFor(() => visible(employer.page, '[data-testid=verify-result][data-result=valid]'), 10000);
+    checksExpected.unshift('link:valid');
+    a11y.push(...await audit(employer.page, 'public en verify'));
 
     // 5. The QR code, checked with no network on the employer's page.
     await page.goto(diplomaPage);
@@ -290,7 +285,7 @@ async function send(page, button) {
     await employer.page.locator('[data-testid=trust-refresh]').click();
     check('the trust list is kept, with the revocations known until a date to come', await waitFor(() => visible(employer.page, '[data-testid=trust-kept]'), 10000)
       && (await attr(employer.page, '[data-testid=trust-until]', 'data-stale')) === 'false', await employer.page.locator('[data-testid=trust-list]').innerText().catch(() => ''));
-    a11y.push(...await audit(employer.page, 'public fr employer'));
+    a11y.push(...await auditLanguages(employer.page, 'public employer'));
     const controlled = async () => waitFor(() => employer.page.evaluate(() => !!navigator.serviceWorker?.controller).catch(() => false), 10000);
     let sw = await controlled();
     if (!sw) { await employer.page.reload(); sw = await controlled(); }
@@ -364,9 +359,9 @@ async function send(page, button) {
     check('the log names no one who opened the link', logText !== '' && !/example\.invalid|127\.0\.0\.1|localhost|::1/.test(logText));
     check('the diploma\'s page shows it revoked, with nothing to share it by', await visible(page, '[data-testid=diploma-status][data-status=revoked]')
       && await visible(page, '[data-testid=diploma-not-shareable]') && !(await visible(page, '[data-testid=diploma-qr-form]')));
-    a11y.push(...await audit(page, 'citizen fr diploma revoked'));
+    a11y.push(...await auditLanguages(page, 'citizen diploma revoked'));
 
-    check('axe-core (WCAG 2.2 A and AA): no violation on these pages', a11y.length === 0, a11y.slice(0, 6).join(' | '));
+    finish('diplomas', check, a11y);
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -21,7 +21,7 @@ html[data-contrast="high"] a { text-decoration-thickness: 2px; }
 html[data-motion="reduced"] * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg-canvas); color: var(--text); line-height: 1.55;
+body { margin: 0; background: var(--bg-canvas); color: var(--text); line-height: 1.55; overflow-wrap: break-word;
   font-family: system-ui, "Segoe UI", "Noto Sans", "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, sans-serif; }
 html[dir="rtl"] body { line-height: 1.75; }
 a { color: var(--link); }
@@ -37,8 +37,10 @@ a { color: var(--link); }
 .tagline { color: var(--text-2); margin-inline-start: .75rem; font-size: .9rem; }
 .top nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: 0; padding: 0; }
 .top nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
-.account { display: flex; gap: 1rem; align-items: center; }
-.langs { display: flex; gap: .75rem; }
+/* Everything in the header wraps: at 320 CSS px, and with x-large text, the page never scrolls sideways (WCAG 1.4.10). */
+.top > * { min-inline-size: 0; }
+.account { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.langs { display: flex; flex-wrap: wrap; gap: .5rem .75rem; }
 .langs a[aria-current="true"] { font-weight: 700; color: var(--text); text-decoration: none; }
 
 main { max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
@@ -51,19 +53,20 @@ button, .button { display: inline-block; font: inherit; padding: .55rem 1.1rem; 
 button:hover, .button:hover { background: var(--brand-hover); }
 button.secondary { background: var(--bg-surface); color: var(--brand); }
 button.link { background: none; border: none; color: var(--link); text-decoration: underline; padding: 0; min-height: auto; }
-input, select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); min-height: 44px; }
+input, select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg-surface); color: var(--text); min-height: 44px; max-inline-size: 100%; }
 input[type="checkbox"] { min-height: auto; inline-size: 1.15rem; block-size: 1.15rem; }
 label { display: block; }
 label.check { display: flex; gap: .5rem; align-items: center; margin-block: .35rem; }
-fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem; }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem; min-inline-size: 0; }
 .stack > * + * { margin-block-start: .9rem; }
 .stack label > input, .stack label > select { display: block; margin-block-start: .25rem; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.row > * { min-inline-size: 0; }
 
 .list { list-style: none; padding: 0; margin: 0; }
 .list > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; align-items: center;
   background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem; margin-block-end: .5rem; }
-.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; }
+.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .75rem; }
 .cards a { display: block; padding: 1rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); font-weight: 600; text-decoration: none; }
 
 .notice { padding: .75rem 1rem; border-radius: var(--radius); border-inline-start: 4px solid; }
@@ -89,7 +92,8 @@ ul.plain { list-style: none; padding: 0; }
 code.code { font-size: 1.5rem; letter-spacing: .25em; }
 button.danger { background: var(--bad-t); border-color: var(--bad-t); }
 /* Editors' screens (P5-D2): the worklist scrolls sideways on narrow screens instead of the page (WCAG 1.4.10 allows it for tables). */
-.worklist { inline-size: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+/* `relative`: a hidden caption inside scrolls with the table; placed from the page, it would widen the page. */
+.worklist { inline-size: 100%; border-collapse: collapse; display: block; overflow-x: auto; position: relative; }
 .worklist th, .worklist td { padding: .5rem .6rem; border-block-end: 1px solid var(--border, #ccc); text-align: start; vertical-align: top; }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 textarea#draft, pre[data-testid="draft-read"] { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: .9rem; }
@@ -109,8 +113,9 @@ label.choice { display: block; margin-block: .35rem; }
 .draft-verdict input { flex: none; margin: 0; }
 .draft-list { margin: 0; padding-inline-start: 1.1rem; }
 [data-deadline="late"] { color: var(--bad-t); font-weight: 600; }
-.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; }
 .figures table { inline-size: 100%; }
+.figures th, .figures td { overflow-wrap: anywhere; }
 .unread { font-weight: 600; }
 
 /* Phase 7: a small form inside a list item (mark a notice read), and a row of links (filters). */

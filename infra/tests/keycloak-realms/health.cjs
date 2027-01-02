@@ -26,10 +26,9 @@
  *   the cell; no Content Security Policy violation.
  * Run by run.sh (WEB_URL, CLINIC_URL, KC_URL, CORE_URL, MAIL_URL, KC_ADMIN_PASSWORD, REPO_DIR).
  */
-const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, core, visible, submit, activate, tag, freshTotp, pw, pageLanguage } = lib;
 
 const WEB = process.env.WEB_URL;
@@ -45,8 +44,6 @@ const J6_PATIENT = '99000001';
 const BG_PATIENT = '99000004';
 const JUSTIFICATION = 'Unconscious patient brought in by ambulance, no relative present (synthetic test)';
 const STEP_UP = Number(process.env.STEP_UP_MAX_AGE_SECONDS || 30);
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
 const attr = (page, sel, name) => page.locator(sel).first().getAttribute(name).catch(() => null);
@@ -205,24 +202,6 @@ const grantForm = (who, licence, types, hours = '24') => async () => {
   for (const t of types) await page.locator(`[data-testid=grant-type-${t}]`).check();
   await page.locator('#hours').selectOption(hours);
 };
-
-/**
- * axe-core on the page as it is now; returns the violations as lines. After a form is sent, Next.js puts the new page's
- * title in a moment after its content (streamed metadata), so the audit waits up to 5 s for a title first. A page
- * that never gets one still fails: axe then reports document-title.
- */
-async function audit(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.evaluate(AXE);
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  if (r.violations.some((v) => v.id === 'document-title')) {
-    const t = await page.evaluate(() => ({ title: document.title, elements: document.querySelectorAll('title').length, inHead: document.head.querySelectorAll('title').length, url: location.pathname + location.search }));
-    out.push(`${label}: title ${JSON.stringify(t)}`);
-  }
-  return out;
-}
 
 /** The record lines the clinic page shows for a kind of record. */
 const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li`).allInnerTexts().catch(() => []);
@@ -449,7 +428,9 @@ const lines = (page, type) => page.locator(`[data-testid=clinic-type-${type}] li
       await visible(hedi.x.page, '[data-testid=health-log-entries] tr[data-action=account-unlinked]'));
     check(`[${L2}] its hash chain is still verified`, (await attr(hedi.x.page, '[data-testid=health-log-chain]', 'data-verified')) === 'yes');
 
-    check(`axe-core: no WCAG 2.2 A/AA violation on the health pages in ${LOCALES.join(', ')}`, a11y.length === 0, a11y.slice(0, 8).join('\n       '));
+    await sup.x.page.goto(`${CLINIC}/${L2}`);
+    a11y.push(...await auditLanguages(sup.x.page, 'clinic home'));
+    finish('health', check, a11y);
     check('no Content Security Policy violation in the browser console', csp.length === 0, csp.slice(0, 3).join('\n       '));
   } catch (e) {
     check('health journeys ran to the end', false, e.stack);

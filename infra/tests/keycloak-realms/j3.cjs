@@ -26,9 +26,9 @@
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, auditLanguages, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, TENANT, LANG, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, visible, submit,
   activate, tag, freshTotp, core } = lib;
 
@@ -37,8 +37,6 @@ const WS = process.env.WORKSPACE_URL;
 const SECRET = Buffer.from(process.env.STATUS_FEED_SIM_SECRET || '', 'utf8');
 const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
 const DAY = 86_400_000;
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
 const attr = (page, sel, name) => page.locator(sel).first().getAttribute(name).catch(() => null);
@@ -80,16 +78,6 @@ async function registerApps() {
   await admin('PUT', `civora-citizens/clients/${c.id}`, { ...c, redirectUris: [...new Set([...c.redirectUris, `${WEB}/auth/callback`])] });
 }
 
-/** axe-core on the page as it is now; returns the violations as lines (see workspace.cjs). */
-async function audit(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.evaluate(AXE);
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  return out;
-}
-
 /** The counter agent: a staff account of the synthetic institution, enrolled with a security key, then the Workspace. */
 async function counterAgent(browser) {
   const email = `j3.agent.${tag()}@example.invalid`;
@@ -118,7 +106,8 @@ async function staffKeycloak(m) {
   }
   if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
   m.signedInAt = Date.now();
-  return waitFor(() => page.url().startsWith(WS), 15000);
+  // Not the in-between page of /auth/callback, which goes on by itself and would cut off what the journey opens next.
+  return waitFor(() => page.url().startsWith(WS) && !new URL(page.url()).pathname.startsWith('/auth/'), 15000);
 }
 
 /** The counter form: fills and sends it; signs in again once when the core asks for a recent sign-in. */
@@ -303,7 +292,7 @@ async function inboxHas(who, re) {
     stamp('J3 step 1: the mandate is set up at a counter');
     let res = await counterMandate(agent, 'ar', { ...good, lastName: 'Ben Amor' });
     check('[ar] other names than the profile\'s give "no match"; no mandate is created', res.notice === 'wsCounterMandateNoMatch' && !res.created, JSON.stringify(res));
-    a11y.push(...await audit(agent.x.page, 'workspace ar counter mandate'));
+    a11y.push(...await auditLanguages(agent.x.page, 'workspace counter mandate'));
     res = await counterMandate(agent, 'ar', { ...good, email: `nobody.${tag()}@example.invalid` });
     check('[ar] an address without an account gives the same "no match" (no account enumeration)', res.notice === 'wsCounterMandateNoMatch', JSON.stringify(res));
     const smsBefore = (await lib.mails(smsBox(phone))).length;
@@ -345,11 +334,11 @@ async function inboxHas(who, re) {
     const row = `[data-testid="claim-${reference}"]`;
     await citizenOpen(daughter, '/fr/benefits', '[data-testid=claim-follow]');
     check('[fr] she follows Hédi\'s claim with the reference and check code the fund gave him', !!claimId && await waitFor(() => visible(dp, row), 15000), dp.url());
-    a11y.push(...await audit(dp, 'citizen fr claims (acting)'));
+    a11y.push(...await auditLanguages(dp, 'citizen claims (acting)'));
     await citizenOpen(daughter, `/fr/benefits/${claimId}`, '[data-testid=claim]');
     check('[fr] the claim page shows its status and the steps at the fund', /^(received|under-review)$/.test(await attr(dp, '[data-testid=claim]', 'data-status') ?? '')
       && await visible(dp, '[data-testid=claim-history]'), await attr(dp, '[data-testid=claim]', 'data-status'));
-    a11y.push(...await audit(dp, 'citizen fr claim (acting)'));
+    a11y.push(...await auditLanguages(dp, 'citizen claim (acting)'));
 
     stamp('J3 step 3: the fund asks for a document, then pays');
     const handle = fund.handle(reference, followedAt);
@@ -369,7 +358,7 @@ async function inboxHas(who, re) {
     check('Hédi is told in Arabic by SMS and e-mail; the text names the claim', !!s1 && s1.text.includes(reference) && !!m1 && m1.text.includes(reference), `${s1?.text?.slice(0, 80)} | ${m1?.subject}`);
     check('his daughter is told in French by e-mail, without his name', !!d1 && d1.text.includes(reference) && !/H[ée]di|Ammar/i.test(d1.text), d1?.subject);
     check('both inboxes list it, each in their language', await inboxHas(hedi, /ينتظر/) && await inboxHas(daughter, /attend une action/));
-    a11y.push(...await audit(hedi.x.page, 'citizen ar inbox'), ...await audit(dp, 'citizen fr inbox (acting)'));
+    a11y.push(...await audit(hedi.x.page, 'citizen ar inbox'), ...await auditLanguages(dp, 'citizen inbox (acting)'));
     const smsAfterAction = (await lib.mails(smsBox(phone))).length;
     const paidAt = new Date().toISOString();
     cb = await fund.callback(handle, { status: 'paid', statusAt: paidAt, amount: 84_500, currency: 'TND',
@@ -389,7 +378,7 @@ async function inboxHas(who, re) {
     const actions = await hp.locator(`[data-mandate="${mandateId}"] [data-testid=mandate-events] li`).evaluateAll((els) => els.map((e) => e.getAttribute('data-action')));
     check('[ar] his log shows: set up at a counter, accepted, and each use by his daughter (benefits)',
       actions.includes('created-at-counter') && actions.includes('accepted') && actions.some((a) => /^benefits:/.test(a ?? '')), actions.join(','));
-    a11y.push(...await audit(hp, 'citizen ar mandates'));
+    a11y.push(...await auditLanguages(hp, 'citizen mandates'));
     check('[ar] he revokes it', (await send(hp, `[data-mandate="${mandateId}"] [data-testid=revoke]`)) === 'mandateRevoked', await notice(hp));
     await citizenOpen(daughter, '/fr/benefits', '[data-testid=claims]');
     check('[fr] his daughter no longer sees his claims (the mandate is revoked)', await waitFor(() => visible(dp, '[data-testid=claims-not-allowed]'), 10000)
@@ -401,7 +390,7 @@ async function inboxHas(who, re) {
     const second = res.id;
     let rv = await counterRevoke(agent, 'ar', { ...good, lastName: 'Ben Amor', mandateId: second });
     check('[ar] revocation at the counter with other names than the profile\'s: "no match", nothing revoked', rv.notice === 'wsCounterMandateNoMatch' && !rv.done, JSON.stringify(rv));
-    a11y.push(...await audit(agent.x.page, 'workspace ar counter revocation'));
+    a11y.push(...await auditLanguages(agent.x.page, 'workspace counter revocation'));
     const smsBefore2 = (await lib.mails(smsBox(phone))).length;
     const mailBefore2 = (await lib.mails(hedi.email)).length;
     rv = await counterRevoke(agent, 'ar', { ...good, mandateId: second });
@@ -426,7 +415,7 @@ async function inboxHas(who, re) {
     let mm = await minorMandate(agent, 'ar', guardian);
     check('[ar] the guardianship mandate is granted at once; Hédi told by SMS and e-mail',
       mm.done && mm.basis === 'guardianship' && /^[0-9a-f-]{36}$/.test(mm.id ?? '') && mm.sms && mm.email, JSON.stringify(mm));
-    a11y.push(...await audit(agent.x.page, 'workspace ar minor mandate granted'));
+    a11y.push(...await audit(agent.x.page, 'workspace ar minor mandate granted'), ...await auditLanguages(agent.x.page, 'workspace minor mandate'));
     check('[ar] the SMS (simulated) and the e-mail reached Hédi', !!(await newMail(smsBox(phone), smsBefore3, /./)) && !!(await newMail(hedi.email, mailBefore3, /./)), hedi.email);
     const minorId = mm.id;
     mm = await minorMandate(agent, 'ar', guardian);
@@ -438,7 +427,7 @@ async function inboxHas(who, re) {
         && await visible(hp, `[data-mandate="${minorId}"] [data-testid=mandate-basis]`), await minor$.evaluate((e) => e.outerHTML.slice(0, 300)).catch(() => 'missing'));
     a11y.push(...await audit(hp, 'citizen ar mandates with a guardianship mandate'));
 
-    check('no WCAG 2.2 A/AA violation found by axe-core on the J3 pages', a11y.length === 0, a11y.slice(0, 8).join(' | '));
+    finish('j3', check, a11y);
     check('no Content Security Policy violation on these pages', csp.length === 0, csp.slice(0, 2).join(' | '));
     info(`J3: claim ${reference} at the SIMULATED fund; mandate ${mandateId?.slice(0, 8)} (synthetic)`);
     for (const x of [agent.x, hedi.x, daughter.x]) await x.context.close();

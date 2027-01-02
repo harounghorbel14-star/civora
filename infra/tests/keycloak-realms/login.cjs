@@ -13,6 +13,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const lib = require('./lib.cjs');
+const { audit, auditOnce, finish } = require('../accessibility/audit.cjs');
 const {
   KC, CORE, MAIL, ARTIFACTS, LOCALES, WEB_CB, WS_CB, RP1_CB, RP2_CB, TENANT, TEST_AAGUID, POLICY, LANG, check, info, stamp, b64url, rnd, tag, claims, pw, sleep, median, form, refreshAdmin, admin, credentialTypes, userByEmail, freshTotp, mails, activationMail, newContext, addAuthenticator, authorize, waitFor, codeFrom, exchange, core, visible, submit, shot, pageLanguage, choosePasskey, activate,
  TEST_APP } = lib;
@@ -41,6 +42,11 @@ async function citizenJourney(browser, lang) {
   let n = captured.length;
   await context.clearCookies();
   await a.go();
+  await page.locator('#username').fill(email);
+  await page.locator('#password').fill(pw());
+  await submit(page);
+  await waitFor(() => visible(page, '[id^=input-error]'), 8000);
+  await audit(page, `${lang} sign-in with a wrong password`);
   const login = await pageLanguage(page);
   check(`[${lang}] login page: lang=${lang}, dir=${L.dir}, realm name and button translated`,
     login.lang === lang && login.dir === L.dir && login.header === L.citizens && L.script.test(login.button) && (lang === 'en' || login.button !== 'Sign In') && !login.title.includes('${'),
@@ -62,7 +68,7 @@ async function citizenJourney(browser, lang) {
   a = authorize(page, 'civora-citizens', TEST_APP, WEB_CB, { kc_action: 'webauthn-register-passwordless', ui_locales: lang });
   n = captured.length;
   await a.go();
-  if (await waitFor(() => visible(page, '#registerWebAuthn'), 10000)) await page.locator('#registerWebAuthn').click();
+  if (await waitFor(() => visible(page, '#registerWebAuthn'), 10000)) { await lib.signInPage(page, 'passkey'); await page.locator('#registerWebAuthn').click(); }
   await codeFrom(captured, n);
   check(`[${lang}] passkey added from the app`, (await credentialTypes('civora-citizens', user.id)).includes('webauthn-passwordless'));
   await context.clearCookies();
@@ -101,7 +107,7 @@ async function staffJourney(browser, lang) {
   await page.locator('#username').fill(email);
   await page.locator('#password').fill(act.password);
   await submit(page);
-  if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) await page.locator('#authenticateWebAuthnButton').click();
+  if (await waitFor(() => visible(page, '#authenticateWebAuthnButton'), 10000)) { await lib.signInPage(page, 'security key'); await page.locator('#authenticateWebAuthnButton').click(); }
   const code = await codeFrom(captured, n);
   const tok = code ? await exchange('civora-staff', 'civora-workspace', code, a.verifier, WS_CB) : { body: {} };
   const me = tok.body.access_token ? await core(tok.body.access_token) : { status: 0, body: {} };
@@ -360,10 +366,43 @@ async function securityChecks(browser, citizen, officer) {
   check('K2 core refuses a request without a token: 401', (await core(undefined)).status === 401);
 }
 
+/**
+ * An account with two authenticator apps (docs/phase-11/07): which one to use is chosen with the keyboard. On Keycloak's
+ * own page only a mouse can choose (WCAG 2.1.1), and the code of the second app is refused.
+ */
+async function twoAuthenticators(browser, lang) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const base32 = (text) => (Buffer.from(text).reduce((b, x) => b + x.toString(2).padStart(8, '0'), '').match(/.{1,5}/g)).map((x) => A[parseInt(x.padEnd(5, '0'), 2)]).join('');
+  const email = `two.apps.${lang}.${tag()}@example.invalid`;
+  const password = pw();
+  const apps = ['Telephone', 'Tablet'].map((label) => ({ label, raw: rnd(20).slice(0, 20) }));
+  await admin('POST', 'civora-citizens/users', { username: email, email, enabled: true, emailVerified: true, credentials: [{ type: 'password', value: password, temporary: false },
+    ...apps.map((x) => ({ type: 'otp', userLabel: x.label, secretData: JSON.stringify({ value: x.raw }), credentialData: JSON.stringify({ subType: 'totp', digits: 6, counter: 0, period: 30, algorithm: 'HmacSHA1' }) }))] });
+  const { page, context, captured } = await newContext(browser, lang);
+  const a = authorize(page, 'civora-citizens', TEST_APP, WEB_CB, { ui_locales: lang });
+  const n = captured.length;
+  await a.go();
+  await page.locator('#username').fill(email);
+  await page.locator('#password').fill(password);
+  await submit(page);
+  await waitFor(() => visible(page, '#otp'), 8000);
+  await audit(page, `${lang} sign-in with two authenticator apps`);
+  const other = page.locator('input[name=selectedCredentialId]:not(:checked)');
+  const label = await other.count() === 1 ? (await page.locator('label', { has: other }).innerText()).trim() : null;
+  await page.locator('input[name=selectedCredentialId]:checked').focus();
+  await page.keyboard.press('ArrowDown');
+  const moved = label !== null && (await page.locator('label', { has: page.locator('input[name=selectedCredentialId]:checked') }).innerText()).trim() === label;
+  const app = apps.find((x) => x.label === label);
+  if (app) { await page.locator('#otp').fill(await freshTotp(base32(app.raw))); await submit(page); }
+  check(`[${lang}] an account with two authenticator apps: the other one is chosen with the keyboard, and its code signs in`, moved && !!(await codeFrom(captured, n)), JSON.stringify({ label, moved }));
+  await context.close();
+}
+
 (async () => {
   await refreshAdmin();
   lib.setPasskeyExecution((await admin('GET', 'civora-citizens/authentication/flows/citizens-forms/executions'))
     .find((e) => e.providerId === 'webauthn-authenticator-passwordless').id);
+  lib.setOnSignInPage(auditOnce); // each sign-in page, the first time it is seen in each language (docs/phase-11/07)
   const browser = await chromium.launch({ args: ['--no-proxy-server'] }); // nothing leaves the machine
   try {
     let citizen;
@@ -373,6 +412,9 @@ async function securityChecks(browser, citizen, officer) {
       const o = await staffJourney(browser, lang);
       if (lang === 'en' || !citizen) { if (citizen) await citizen.context.close(); citizen = c; officer = o; } else await c.context.close();
     }
+    for (const lang of LOCALES) await twoAuthenticators(browser, lang);
+    lib.setOnSignInPage(null);
+    finish('login', check);
     await securityChecks(browser, citizen, officer);
     await citizen.context.close();
   } finally {

@@ -29,14 +29,14 @@ const GUIDE = path.join(REPO, 'services', 'guide');
 const WEB = path.join(REPO, 'apps', 'web');
 const { Client } = require(require.resolve('pg', { paths: [GUIDE] }));
 const { chromium } = require('playwright');
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(REPO, 'apps', 'directory')] }), 'utf8');
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const { audit, finish, origins } = require('../accessibility/audit.cjs');
 
 const ADMIN = process.env.GUIDE_E2E_ADMIN_URL;
 if (!ADMIN) { process.stderr.write('GUIDE_E2E_ADMIN_URL is not set (a PostgreSQL superuser URL)\n'); process.exit(64); }
 const GUIDE_PORT = Number(process.env.GUIDE_E2E_GUIDE_PORT ?? 3390);
 const WEB_PORT = Number(process.env.GUIDE_E2E_WEB_PORT ?? 3391);
 const WEB_URL = `http://localhost:${WEB_PORT}`;
+origins.citizen = WEB_URL; // for the shared accessibility check: whose pages these are
 const TENANT = '7d1f3c2a-5b6e-4f80-9a1b-2c3d4e5f6a7b';
 const SUFFIX = `${Date.now()}_${process.pid}`;
 const PASSWORDS = { civora_guide_app: 'test-only-guide-web-app', civora_guide_store_app: 'test-only-guide-web-store' };
@@ -81,20 +81,6 @@ const dbUrl = (db, role) => {
 };
 
 /**
- * After a form is sent, Next takes the old page's title away a moment before it adds the new one (about 2 ms, more on a
- * busy machine), so the audit waits up to 5 s for a title first, as in workspace.cjs. A page that never gets one still
- * fails: axe then reports document-title.
- */
-async function axe(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.addScriptTag({ content: AXE });
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  return out;
-}
-
-/**
  * The audit of a page served to a browser without scripts: axe needs scripts, so the HTML the server sent is served
  * again, at its own address, to a page that has them; its stylesheets load, its scripts are refused (nothing hydrates).
  */
@@ -106,7 +92,7 @@ async function axeHtml(browser, url, html, label) {
     return r.request().resourceType() === 'script' ? r.abort() : r.continue();
   });
   await page.goto(url, { waitUntil: 'load' });
-  const out = await axe(page, label);
+  const out = await audit(page, label);
   await context.close();
   return out;
 }
@@ -187,7 +173,7 @@ async function main() {
       check(`${lang}: the page is in its language and direction (${p.dir})`, html.dir === p.dir && html.lang.startsWith(lang), JSON.stringify(html));
       check(`${lang}: the disclaimer is shown before any question`, (await page.textContent('[data-testid=guide-disclaimer]'))?.length > 40);
       check(`${lang}: the Guide is in the navigation, marked as the current page`, await page.locator(`nav a[href="/${lang}/guide"][aria-current=page]`).count() === 1);
-      a11y.push(...await axe(page, `${lang} empty`));
+      a11y.push(...await audit(page, `${lang} empty`));
 
       const first = await ask(page, p.docs);
       const outcome = await first.getAttribute('data-outcome');
@@ -206,7 +192,7 @@ async function main() {
         await first.locator('[data-testid=guide-cite]').first().click();
         check(`${lang}: following a citation reaches its passage`, await page.evaluate(() => !!document.querySelector(':target')));
       }
-      a11y.push(...await axe(page, `${lang} answered`));
+      a11y.push(...await audit(page, `${lang} answered`));
 
       // Feedback into the review queue.
       await first.locator('[data-testid=guide-feedback-reason]').selectOption('incomplete');
@@ -218,7 +204,7 @@ async function main() {
         && await second.locator(`[data-testid=guide-contact] a[href="/${lang}/offices/"]`).count() === 1);
       check(`${lang}: the page keeps the conversation (2 exchanges)`, await page.locator('[data-testid=guide-exchange]').count() === 2);
       if (process.env.GUIDE_E2E_SHOTS) await page.screenshot({ path: path.join(process.env.GUIDE_E2E_SHOTS, `guide-${lang}.png`), fullPage: true });
-      a11y.push(...await axe(page, `${lang} refused`));
+      a11y.push(...await audit(page, `${lang} refused`));
 
       if (p.dialect) {
         const third = await ask(page, p.dialect);
@@ -285,7 +271,7 @@ async function main() {
           && await page.evaluate(() => document.documentElement.dir) === PAGES[lang].dir);
         check(`${lang}: signed out, the notice page offers no "keep", only the way to sign in`, await page.locator('[data-testid=gn-keep]').count() === 0
           && await page.locator('[data-testid=gn-sign-in]').count() === 1);
-        a11y.push(...await axe(page, `${lang} notice form`));
+        a11y.push(...await audit(page, `${lang} notice form`));
         await page.fill('[data-testid=gn-notice]', n.text);
         await page.click('[data-testid=gn-submit]');
         await page.waitForSelector('[data-testid=gn-result], [role=alert][data-testid^=gn-error-]', { timeout: 90_000 });
@@ -306,7 +292,7 @@ async function main() {
           const kinds = await result.locator('[data-testid=gn-point]').allTextContents();
           check(`${lang}: the notice's own request and deadline are quoted from it, not reworded`, kinds.length >= 1 && kinds.some((k) => /15 jours|30 يوما/.test(k)), JSON.stringify(kinds));
         }
-        a11y.push(...await axe(page, `${lang} notice explained`));
+        a11y.push(...await audit(page, `${lang} notice explained`));
         await context.close();
       }
       check('guide-ai stored nothing of the notices (no history asked)', await count() === stored, `${stored}`);
@@ -354,18 +340,18 @@ async function main() {
         check(`${lang}: the Guide page links to "talk to a person", in its language, with what the agent sees`, new URL(page.url()).pathname === `/${lang}/guide/handoff`
           && await page.evaluate(() => document.documentElement.dir) === PAGES[lang].dir && (await page.textContent('[data-testid=ho-privacy]'))?.length > 60
           && await page.locator('[data-testid=ho-form] [data-testid=ho-consent][required]').count() === 1);
-        a11y.push(...await axe(page, `${lang} hand-off form`));
+        a11y.push(...await audit(page, `${lang} hand-off form`));
         await page.fill('[data-testid=ho-note]', `Ma CIN est ${SYNTHETIC_CIN}, merci.`);
         await page.check('[data-testid=ho-consent]');
         await Promise.all([page.waitForURL(/notice=handoffRequested/, { timeout: 15_000 }).catch(() => undefined), page.click('[data-testid=ho-submit]')]);
         check(`${lang}: the request is sent and waits for an agent; the page says to come back`, await page.locator('[data-testid=ho-status][data-state=waiting]').count() === 1
           && await page.locator('[data-notice=handoffRequested]').count() === 1 && await page.locator('[data-testid=ho-come-back]').count() === 1);
-        a11y.push(...await axe(page, `${lang} hand-off waiting`));
+        a11y.push(...await audit(page, `${lang} hand-off waiting`));
         check(`${lang}: an agent answers (the store, as the console leaves it)`, await answerAs(lang, ANSWERS[lang]) === 1);
         await page.goto(`${WEB_URL}/${lang}/guide/handoff`);
         check(`${lang}: the agent's answer is on the page, said to be information and not a decision`, (await page.textContent('[data-testid=ho-answer-text]')) === ANSWERS[lang]
           && await page.locator('[data-testid=ho-answer-note]').count() === 1 && await page.locator('[data-testid=ho-withdraw]').count() === 0);
-        a11y.push(...await axe(page, `${lang} hand-off answered`));
+        a11y.push(...await audit(page, `${lang} hand-off answered`));
         await context.close();
       }
       const c = new Client({ connectionString: dbUrl(store) });
@@ -416,11 +402,11 @@ async function main() {
       await ask(page, PAGES.fr.docs);
       check('guide-ai down: the page says the Guide cannot answer now, and keeps the question', await page.locator('[data-testid=guide-error-unavailable]').count() === 1
         && await page.inputValue('[data-testid=guide-question]') === PAGES.fr.docs);
-      a11y.push(...await axe(page, 'fr unavailable'));
+      a11y.push(...await audit(page, 'fr unavailable'));
       await context.close();
     }
 
-    check(`axe-core (WCAG 2.2 A and AA): no violation on the Guide's pages in ar, fr and en (${a11y.length})`, a11y.length === 0, a11y.slice(0, 6).join(' | '));
+    finish('guide-web', check, a11y);
   } finally {
     if (browser) await browser.close().catch(() => undefined);
     for (const c of children) c.child.kill('SIGTERM');

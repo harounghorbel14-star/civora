@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const lib = require('./lib.cjs');
+const { audit, finish } = require('../accessibility/audit.cjs');
 const { KC, WS_CB, TENANT, LANG, LOCALES, check, info, stamp, sleep, admin, activationMail, newContext, addAuthenticator, waitFor, codeFrom,
   exchange, authorize, core, visible, submit, activate, tag, freshTotp } = lib;
 
@@ -26,8 +27,6 @@ const WS = process.env.WORKSPACE_URL;
 const PACK = { ar: 'ar-TN', fr: 'fr-TN', en: 'en' };
 const BIRTH = 'CT-TN-CIV-BIRTH-EXTRACT';
 const AREA = 'TN-11';
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js', { paths: [path.join(process.env.REPO_DIR, 'apps', 'directory')] }), 'utf8');
 const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const notice = (page) => page.locator('[data-notice]').first().getAttribute('data-notice').catch(() => null);
 const hasNotice = (page, n, ms = 15000) => waitFor(async () => (await notice(page)) === n, ms);
@@ -143,24 +142,6 @@ async function citizenOpen(who, p, ready) {
     await who.x.page.goto(`${WEB}${p}`);
   }
   return waitFor(() => visible(who.x.page, ready), 15000);
-}
-
-/**
- * axe-core on the page as it is now; returns the violations as lines. After a form is sent, Next.js puts the new page's
- * title in a moment after its content (streamed metadata), so the audit waits up to 5 s for a title first. A page
- * that never gets one still fails: axe then reports document-title.
- */
-async function audit(page, label) {
-  await page.waitForFunction(() => document.title.trim() !== '', null, { timeout: 5000 }).catch(() => undefined);
-  await page.evaluate(AXE);
-  const r = await page.evaluate(async (tags) => globalThis.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'passes'], preload: false }), TAGS);
-  const out = r.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`);
-  if (r.passes.length < 10) out.push(`${label}: axe ran only ${r.passes.length} checks`);
-  if (r.violations.some((v) => v.id === 'document-title')) {
-    const t = await page.evaluate(() => ({ title: document.title, elements: document.querySelectorAll('title').length, inHead: document.head.querySelectorAll('title').length, url: location.pathname + location.search }));
-    out.push(`${label}: title ${JSON.stringify(t)}`);
-  }
-  return out;
 }
 
 /** Uploads a file from the request page; returns the notice. */
@@ -309,7 +290,7 @@ const text = (page, sel) => page.locator(sel).first().innerText().catch(() => ''
       check(`[${lang}] that list says a program read the document`, await visible(who.x.page, '[data-testid=request-reads] tr[data-purpose=assistant][data-what=document]'));
       await who.x.context.close();
     }
-    check(`axe-core (WCAG 2.2 A and AA): no violation on the officer's page in any state (${a11y.length})`, a11y.length === 0, a11y.slice(0, 6).join(' | '));
+    finish('assistant', check, a11y);
     check(`no Content Security Policy violation (${csp.length})`, csp.length === 0, csp.slice(0, 3).join(' | '));
     if (process.env.MARKERS_OUT) fs.writeFileSync(process.env.MARKERS_OUT, `${MARKERS.join('\n')}\n`);
   } catch (e) {

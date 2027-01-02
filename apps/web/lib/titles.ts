@@ -45,6 +45,10 @@ const TITLES: [prefix: string, key: string][] = [
   ['workspace/appointments', 'ws.appt.title'],
   ['workspace/reconciliation', 'recon.title'],
   ['workspace/payment-alerts', 'payAlerts.title'],
+  // Phase 9 week 6: an institution issuing diplomas (docs/phase-9/09).
+  ['workspace/issuer/batches/new', 'dipl.new.title'],
+  ['workspace/issuer/batches', 'dipl.batch.title'],
+  ['workspace/issuer', 'dipl.title'],
   // Phase 10 work package 8b: the Guide console (docs/phase-10/09).
   ['workspace/guide/handoffs', 'gc.ho.title'],
   ['workspace/guide/runs', 'gc.runs.title'],
@@ -69,9 +73,7 @@ export function titleKeyOf(path: string): string | null {
   return best ? best[1] : null;
 }
 
-/** "Page — App"; the app's name alone when the page is unknown. */
+/** "Page — App". An address that no page answers has the title of the "not found" page (app/[lang]/[...address]). */
 export function pageTitle(t: { t: (key: string) => string }, path: string): string {
-  const key = titleKeyOf(path);
-  const app = t.t('app.name');
-  return key ? `${t.t(key)} — ${app}` : app;
+  return `${t.t(titleKeyOf(path) ?? 'error.notFound')} — ${t.t('app.name')}`;
 }
