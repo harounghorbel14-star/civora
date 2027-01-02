@@ -158,6 +158,8 @@ The drill:
 5. verifies every page checksum (`pg_checksums`);
 6. deletes the copy.
 
+Write the zone as `+00`: PostgreSQL refuses a time ending in `Z`.
+
 Measured: 2 s on the test data set. Real drills take as long as the data needs; record the time.
 
 **Restoring the production cluster itself** (corruption, human error, or loss of the main site) means building a **new** Patroni cluster from a repository (§8 below), then pointing `pg-router` at it.
@@ -182,9 +184,19 @@ Measured: 2 s on the test data set. Real drills take as long as the data needs; 
 4. Update `pg-router`'s `servers` (Helm values, through Argo CD) to the new servers. Applications reconnect by themselves.
 5. Remove `postgresql_ha_bootstrap_from_repo` from the inventory afterwards: it only matters when a cluster is first created.
 6. Check:
+   - **how far it got**: the first server's log says `last completed transaction was at log time ...`. A restore "to the latest point" with a piece of the log missing starts all the same, with less data and no error: compare that time with the last one seen before the loss;
    - `pgbackrest check` (the new timeline is archived);
    - take a new full backup;
    - plan the re-creation of the lost site's repository.
+
+**Before the services start: what going back in time undoes.** Needed after a restore to a moment in the past, and whenever step 6 shows that data is missing. Nothing in the restored database says what was undone ([record](../../phase-11/08-restore-drills.md)).
+
+| Database | Comes back | What to do |
+|---|---|---|
+| `pg-core` | Cancelled mandates; revoked credentials, which verifiers read as valid again | **No step is decided** (S11-17). Keep the core stopped and ask the incident lead |
+| `pg-health` | Withdrawn consents; links removed by the authority | Runbook [R-6](../../phase-7/11-health-security-runbooks.md) |
+| `pg-public` | The version of a service page that a correction had replaced, with a valid signature; sources withdrawn from the Guide | The editors publish the corrections again and withdraw the sources again, from their own records. No check can find them |
+| Guide store | Histories that people deleted; agents that the operator stopped | In guide-ai's image: `node dist/src/tools/after-restore.js --incident <reference>`. It deletes every kept history and stops every agent; the operator resumes them. The call centre asks about open requests, which may have been withdrawn |
 
 **Measured** (`infra/ansible/tests/postgresql-ha/dr.sh`, both sites on containers; nightly on GitHub):
 

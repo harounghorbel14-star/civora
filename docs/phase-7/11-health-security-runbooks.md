@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Drafts**, written by engineering on 10 Dec 2026 for the synthetic prototype; on 11 Dec 2026 the unlink (R-3), declared breaks (R-5), rewrap, eID reconfirmation and 90-day rotation (R-2) were built and tested ([12](12-runbook-gaps-and-asvs-close-out.md)); the re-import of R-6 is still not built. They are **not tested in a drill** and must be reviewed by the security lead, the DPO (when appointed) and counsel before any real data. Every step that depends on law (who must be notified, how fast, in what form) is marked **[counsel]**: no deadline or article is given here because none has been verified for this processing (Q1(d), Q9) |
+| Status | **Drafts**, written by engineering on 10 Dec 2026 for the synthetic prototype; on 11 Dec 2026 the unlink (R-3), declared breaks (R-5), rewrap, eID reconfirmation and 90-day rotation (R-2) were built and tested ([12](12-runbook-gaps-and-asvs-close-out.md)); the re-import of R-6 is not possible (corrected on 2 January 2027). Only R-6 is drilled, by a script and without people; the others are **not tested in a drill**. They must be reviewed by the security lead, the DPO (when appointed) and counsel before any real data. Every step that depends on law (who must be notified, how fast, in what form) is marked **[counsel]**: no deadline or article is given here because none has been verified for this processing (Q1(d), Q9) |
 | Scope | The health cluster: the bridge, pg-health, the health OpenBao, Medplum, the health gateway and the health parts of the web app. The alert runbooks are in [08](08-key-service-gateway-monitoring-and-deployment.md) §4.3 to §4.5; the database's own runbook is [Phase 2's](../phase-2/runbooks/database-operations.md); platform incident paths are in [Phase 2 doc 07](../phase-2/07-security-and-privacy-architecture.md) §7.8 |
 | Roles | **Incident lead**: the on-call engineer until the security lead takes over. **Security lead**: decides containment. **DPO**: decides whether personal data was affected. **Supervising authority**: reviews emergency accesses (Q7-6: not yet designated). **Health key custodians**: unseal and rotate keys (named by the founder at the key ceremony: not yet held). **Founder**: external communication |
 
@@ -94,19 +94,37 @@ Follow [08](08-key-service-gateway-monitoring-and-deployment.md) §4.3 (`CivoraH
 
 ## R-6 Restore pg-health from a backup
 
-pg-health follows the platform's database runbook ([Phase 2](../phase-2/runbooks/database-operations.md) §6 to §8:
-backups, monthly restore drills, rebuild from the repository). For the health data, after a restore to a point in time:
+*Corrected on 2 January 2027 (finding S11-16, [record](../phase-11/08-restore-drills.md)). The first version said that
+Medplum's copies of the consents and of the access log survive. They do not: Medplum's database is on the same server
+and goes back to the same moment.*
 
-1. **The access log** ends at the restore point. Entries written after it are lost from the database but **their
-   AuditEvent copies are still in Medplum**: list the AuditEvents newer than the restored log's last entry and keep
-   them as the record of that window (a re-import is **not built**).
-2. **Consents** revoked after the restore point are active again in the restored database: **revoke them again**
-   from the Medplum Consent copies (status `inactive` after the restore point) before the bridge serves traffic.
-3. **Link attempts and identity checks** of the lost window are simply gone (they expire in 10 minutes).
-4. Verify the chain (`/v1/supervision/log-integrity`), run the cluster checks (`check-health-cluster.sh`), then open
-   the gateway.
-5. **A restore drill of pg-health with these steps has not been run.** Before real data it must be (01 §6: "a drill
-   before acceptance").
+pg-health follows the platform's database runbook ([Phase 2](../phase-2/runbooks/database-operations.md) §6 to §8:
+backups, monthly restore drills, rebuild from the repository). **Restore to the latest point** whenever the data is
+sound: then nothing below is lost. A moment in the past is for data that was damaged. Keep the bridge stopped until step 2
+is done. Then start it with the gateway's supervision routes only (`/v1/supervision/*`; a change to `apisix.yaml`,
+through Git); the routes for patients and clinicians open at step 5.
+
+1. **Check how far the restore got** (database runbook §8, step 6). If it reached the last transaction before the loss,
+   go to step 4.
+2. **End every consent that is still open.** One withdrawn after that moment is open again, and nothing left says which.
+   As the database's owner, in the bridge's image:
+   `node dist/src/tools/after-restore.js --restored-to <UTC, ISO 8601> --incident <reference>`
+   (`HEALTH_DATABASE_OWNER_URL_FILE` set). Each patient sees it in their access log and their notices, and may give the
+   consent again. The step can be repeated safely. **PROPOSED**: it costs every patient a new consent; the alternative,
+   leaving withdrawn consents open, was not found acceptable.
+3. **Repeat the removals of wrong links** (R-3) made after that moment, from the incident records: the supervising
+   authority removes each again. An account whose link came back could read that record, so this too is done before
+   patients are let in.
+4. **Verify the access log** (`/v1/supervision/log-integrity`) and run the cluster checks (`check-health-cluster.sh`).
+   Entries written after the restore point are lost for good, unless the damaged server can still be read: keep its disk
+   as evidence. Emergency accesses of that window, and their reviews, are in no record: the lead asks the clinics.
+5. Open the other routes. Write in the incident record which window was lost, and tell the DPO **[counsel]**.
+
+The encrypted notes come back only with the health key service: a backup of pg-health without OpenBao's own is not
+enough (S11-18).
+
+**Drilled** every night on synthetic data, steps 1 to 4 (`infra/tests/restore-drills`). Not with people, nor in a hosted
+cell (S7-13).
 
 ## R-7 Isolation between the core and the health cluster is in doubt (T-48)
 

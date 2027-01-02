@@ -57,7 +57,7 @@ flowchart LR
 | PostgreSQL (`pg-core`, `pg-public`, `pg-consent-audit`, Keycloak DB) | **pgBackRest**: full weekly, differential daily, continuous WAL archiving (PITR) | WAL every ≤ 60 s or 16 MB | Repository 1 on the backup node (site A); repository 2 at the second in-country site | pgBackRest repository encryption; keys separate from production keys |
 | `pg-consent-audit` | As above + **WORM-style** retention on repository 2 | Same | Same | Same |
 | Object storage | Bucket versioning; object lock on evidence buckets; replication to site B | Continuous | 2 | Envelope encryption (per-tenant keys) |
-| OpenBao | Raft snapshots | Hourly | 2 sites | Snapshots encrypted; unseal keys under M-of-N |
+| OpenBao | Raft snapshots | Hourly | 2 sites | Snapshots encrypted; unseal keys under M-of-N. **Not built** (S11-18) |
 | Redis | Not backed up as a system of record (queues are rebuilt from the outbox; sessions expire) | — | — | — |
 | Kubernetes state | etcd snapshots (RKE2 `etcd-snapshot-schedule-cron` every 6 h, 28 retained — in the Ansible template) + GitOps (Git is the source of truth) | 6 h | 2 | — |
 | Audit-chain anchors | Daily signed chain head stored outside the cluster (and optionally time-stamped by a qualified service) | Daily | 2 | Signed (HSM) |

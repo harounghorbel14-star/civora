@@ -161,6 +161,24 @@ jobs:
       - name: Valkey HA
         run: infra/tests/valkey-ha/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
+  restore-drills:
+    # Phase 11 WP7 (doc phase-11/08): pg-core, pg-health, pg-public and the guide store backed up, destroyed and restored,
+    # to the latest point and to a moment; the applications' own code checks the result. Synthetic data only.
+    name: Restore drill of the four databases, and what must be done after going back in time
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "22", cache: pnpm }
+      - name: Build the services
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Restore drill
+        timeout-minutes: 8
+        run: infra/tests/restore-drills/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
   identity-realms:
     # Groups in parallel, each with its own Keycloak, core and web app (run.sh PARTS): the whole run took 24 of its
     # 25 minutes on 26 Nov, and the contact-detail and SMS checks of 27 Nov add more.

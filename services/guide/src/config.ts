@@ -62,7 +62,7 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
  * A credential from NAME, or from the file NAME_FILE names: in a cluster, a Secret mounted as a file (not an environment
  * variable, which other processes and crash reports can show). Never both, so which one counts is never a guess.
  */
-function secret(env: NodeJS.ProcessEnv, name: string): string {
+export function secret(env: NodeJS.ProcessEnv, name: string): string {
   const file = env[`${name}_FILE`];
   if (file && env[name]) throw new Error(`${name} and ${name}_FILE are both set`);
   if (!file) return required(env, name);

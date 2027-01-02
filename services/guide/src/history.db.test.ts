@@ -15,7 +15,8 @@ import { dropDatabase, freshGuideDatabase, freshStoreDatabase, migrate, migrateS
 import { createGuideServer } from './http';
 import { Metrics } from './metrics';
 import { Retriever } from './retrieval/retriever';
-import { AgentStops } from './store/agent-stops';
+import { guideStoreAfterRestore } from './store/after-restore';
+import { AgentStops, ALL_TENANTS } from './store/agent-stops';
 import { GuideStore, HISTORY_DAYS } from './store/guide-store';
 
 /**
@@ -280,5 +281,27 @@ describe('the opt-in history on PostgreSQL (10b, P10-D8, P10-DB6)', { skip: !adm
     assert.deepEqual([status, n], [429, 61]);
     assert.ok(/^civora_guide_rate_limited_total\{limit="history"\} 1$/m.test(metrics.render()));
     assert.ok(/^civora_guide_http_requests_total\{code="429",route="me"\} 1$/m.test(metrics.render()));
+  });
+
+  it('after a restore: every kept history goes, every agent stops, the rest stays; a second run changes nothing (S11-16)', async () => {
+    const store = new GuideStore(storePool);
+    const dora = 'dada0000-1111-3222-8333-444455556666';
+    await store.historyOn(dora);
+    const mine = await store.createConversation(dora);
+    const anonymous = await store.createConversation();
+    const before = (await storeOwner.query('SELECT (SELECT count(*) FROM guide_store.person)::int AS p, (SELECT count(*) FROM guide_store.conversation WHERE owner IS NOT NULL)::int AS c')).rows[0] as { p: number; c: number };
+    await assert.rejects(guideStoreAfterRestore(storePool, 'not a reference'), /incident/);
+    assert.ok(await store.person(dora), 'a refusal changes nothing');
+    const n = await guideStoreAfterRestore(storePool, 'INC-T-6');
+    assert.deepEqual([n.stopped, n.histories, n.conversations], [2, before.p, before.c]);
+    assert.ok(before.p >= 1 && before.c >= 1);
+    assert.equal(await store.person(dora), null);
+    await assert.rejects(store.open(mine.id, mine.token), /no such conversation/);
+    assert.equal((await store.open(anonymous.id, anonymous.token)).id, anonymous.id, 'a conversation nobody owns is not touched');
+    const stops = new AgentStops(storePool);
+    for (const agent of ['guide', 'workspace-assistant'] as const) assert.equal(await stops.stopped(agent, OPERATOR), true);
+    assert.deepEqual(await guideStoreAfterRestore(storePool, 'INC-T-6'), { ...n, stopped: 0, histories: 0, conversations: 0 });
+    await stops.resume('guide', ALL_TENANTS, 'staff:operator', 'checked after the restore');
+    assert.equal(await stops.stopped('guide', OPERATOR), false);
   });
 });
