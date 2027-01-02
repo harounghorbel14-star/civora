@@ -181,6 +181,8 @@ jobs:
         run: infra/scripts/validate-manifests.sh
       - name: Alert rules (promtool check + unit tests, official Prometheus image)
         run: infra/scripts/test-alert-rules.sh
+      - name: Limits of the deployment rehearsal (a call that never answers is stopped and named)
+        run: infra/scripts/test-deploy-limits.sh
       - name: Checkov (Kubernetes, Helm, Dockerfile, Terraform, Ansible, GitHub Actions)
         run: |
           mkdir -p rendered
