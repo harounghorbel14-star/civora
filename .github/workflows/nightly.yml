@@ -66,6 +66,7 @@ jobs:
           docker build -f services/core/Dockerfile -t civora-core:dev .
           docker build -f apps/directory/Dockerfile -t civora-directory:dev .
       - name: Air-gapped k3s cell from scratch, timed
+        timeout-minutes: 15 # about 2 minutes as a rule; below the job's own limit, so that the log is kept
         run: infra/scripts/deploy-from-scratch.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
   postgresql-ha-role:

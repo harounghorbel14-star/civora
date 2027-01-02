@@ -19,7 +19,29 @@ port=16443
 work="$(mktemp -d)"
 start=$(date +%s)
 stamp() { echo "[$(( $(date +%s) - start ))s] $*"; }
-cleanup() { if [[ "${KEEP:-0}" != "1" ]]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi; }
+# Every call of docker (kubectl runs through it) and of helm is stopped after a limit, and says which call it was. Without
+# this, one call that never answers holds the job until GitHub's own limit, and the log may then be lost (2 January 2027).
+# The message goes to the script's own output (3), because many calls below discard theirs.
+exec 3>&1
+limited() { # seconds command...
+  local s=$1 rc=0 from; shift; from=$(date +%s)
+  timeout --foreground -s KILL "$s" "$@" || rc=$?
+  # 137 is also what a killed container gives: the time tells them apart. Nothing from the first secret on is printed.
+  if [ "$rc" = 137 ] && [ $(( $(date +%s) - from )) -ge "$s" ]; then
+    local said="${*%%--from-literal*}"; echo "  STOPPED [$(( $(date +%s) - start ))s] no answer after $s s: ${said:0:160}" >&3; fi
+  return "$rc"
+}
+docker() { limited "${CALL_LIMIT:-330}" docker "$@"; }
+helm() { limited "${CALL_LIMIT:-330}" helm "$@"; }
+cleanup() {
+  local rc=$?
+  if [ "$rc" != 0 ]; then   # why it failed, before the cluster is removed
+    echo "The cluster when the rehearsal failed (pods not running, last warnings):"
+    { CALL_LIMIT=20 docker exec "$name" kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded
+      CALL_LIMIT=20 docker exec "$name" kubectl get events -A --field-selector=type=Warning --sort-by=.lastTimestamp | tail -8 | cut -c1-400; } 2>&1 || true
+  fi
+  if [[ "${KEEP:-0}" != "1" ]]; then CALL_LIMIT=60 docker rm -f "$name" >/dev/null 2>&1 || true; fi
+}
 [[ "${1:-}" == "--keep" ]] && KEEP=1
 trap cleanup EXIT
 docker rm -f "$name" >/dev/null 2>&1 || true
@@ -35,9 +57,9 @@ docker run -d --name "$name" --privileged --tmpfs /run --tmpfs /var/run \
   -p "127.0.0.1:$port:6443" -e K3S_KUBECONFIG_MODE=644 -v "$work/images.tar:/var/lib/rancher/k3s/agent/images/civora-images.tar:ro" \
   "$k3s_image" server --disable=traefik --disable=metrics-server --tls-san=127.0.0.1 >/dev/null
 kc() { docker exec -i "$name" kubectl "$@"; }
-waited=0; for _ in $(seq 1 90); do kc get --raw /readyz >/dev/null 2>&1 && { waited=1; break; }; sleep 2; done
+waited=0; for _ in $(seq 1 90); do CALL_LIMIT=10 kc get --raw /readyz >/dev/null 2>&1 && { waited=1; break; }; sleep 2; done
 [ "$waited" = 1 ] || { echo "  FAIL timed out after 180 s waiting for: kc get --raw /readyz"; exit 1; }  # bounded wait
-waited=0; for _ in $(seq 1 90); do kc get nodes -o name 2>/dev/null | grep -q node && { waited=1; break; }; sleep 2; done
+waited=0; for _ in $(seq 1 90); do CALL_LIMIT=10 kc get nodes -o name 2>/dev/null | grep -q node && { waited=1; break; }; sleep 2; done
 [ "$waited" = 1 ] || { echo "  FAIL timed out after 180 s waiting for: kc get nodes -o name 2>/dev/null | grep -q node"; exit 1; }  # bounded wait
 kc wait --for=condition=Ready node --all --timeout=180s >/dev/null
 docker exec "$name" cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://127.0.0.1:$port#" > "$work/kubeconfig"
@@ -45,7 +67,7 @@ export KUBECONFIG="$work/kubeconfig" NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,
 stamp "cluster ready"
 
 # 2. Images: k3s imports every tarball in agent/images at start-up (air-gap mode).
-waited=0; for _ in $(seq 1 90); do docker exec "$name" ctr -n k8s.io images ls -q 2>/dev/null | grep -q civora-core && { waited=1; break; }; sleep 2; done
+waited=0; for _ in $(seq 1 90); do CALL_LIMIT=10 docker exec "$name" ctr -n k8s.io images ls -q 2>/dev/null | grep -q civora-core && { waited=1; break; }; sleep 2; done
 [ "$waited" = 1 ] || { echo "  FAIL timed out after 180 s waiting for: docker exec $name ctr -n k8s.io images ls -q 2>/dev/null | grep -q civora-core"; exit 1; }  # bounded wait
 stamp "images imported"
 
@@ -93,7 +115,7 @@ stamp "civora-directory deployed"
 # 5. Smoke tests from an allowed namespace and from a denied one (network policy enforcement)
 fail=0
 probe() { # namespace path [service]
-  kc -n "$1" run "probe-$RANDOM" --rm -i --restart=Never --image=postgres:16-alpine --image-pull-policy=IfNotPresent \
+  CALL_LIMIT="${CALL_LIMIT:-60}" kc -n "$1" run "probe-$RANDOM" --rm -i --restart=Never --image=postgres:16-alpine --image-pull-policy=IfNotPresent \
     --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":70,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"p","image":"postgres:16-alpine","imagePullPolicy":"IfNotPresent","command":["wget","-qO-","-T","5","http://'"${3:-civora-core}"'.'"$ns"'.svc'"$2"'"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>/dev/null
 }
 # probe_has namespace path pattern [service]: a positive check through a probe pod. The whole response is read before it
